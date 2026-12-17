@@ -32,6 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
@@ -39,6 +40,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.transition.AutoTransition;
@@ -228,11 +230,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.motionRoot, (v, insets) -> {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.drawerLayout, (v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             binding.headerContainer.setPadding(
-                    dp(20), sysBars.top + dp(12), dp(20), dp(8));
+                    dp(10), sysBars.top + dp(12), dp(10), dp(8));
             binding.sheetCard.setPadding(0, 0, 0, sysBars.bottom);
+            View drawerScroll = binding.navigationDrawer.getChildAt(0);
+            if (drawerScroll != null) {
+                drawerScroll.setPadding(
+                        dp(16), sysBars.top + dp(16), dp(16), sysBars.bottom + dp(20));
+            }
             return insets;
         });
 
@@ -258,7 +265,32 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initHighlightsAndBusinessButtons();
         initEmergencyChips();
         initVoiceButton();
+        initBackNavigation();
         ensureUidAuth();
+    }
+
+    private void initBackNavigation() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    binding.drawerLayout.closeDrawer(GravityCompat.START);
+                } else if (binding.motionRoot.getCurrentState() == R.id.end
+                        || binding.motionRoot.getProgress() > 0.1f) {
+                    binding.motionRoot.transitionToStart();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
+    }
+
+    private void closeDrawerIfOpen() {
+        if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+        }
     }
 
     private void initCategoryMaps() {
@@ -336,6 +368,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     // 1) أزرار الشريط العلوي
     private void initHeaderButtons() {
+        binding.btnOpenDrawer.setOnClickListener(v ->
+                binding.drawerLayout.openDrawer(GravityCompat.START));
+
         binding.btnHeaderAdd.setOnClickListener(v -> showAddBusinessDialog());
 
         binding.btnHeaderAlerts.setOnClickListener(v -> {
@@ -461,6 +496,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             showingAssistantResults = false;
             updateFeatureChipStyles();
             loadServicesByCategory(currentCategory);
+            closeDrawerIfOpen();
         });
     }
 
@@ -502,10 +538,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             openNowOnly = !openNowOnly;
             updateFeatureChipStyles();
             applyLocalFiltersAndRender();
+            closeDrawerIfOpen();
             toast(openNowOnly ? "تم تفعيل: المفتوح الآن فقط" : "تم عرض الكل");
         });
 
         binding.btnFeatNearest.setOnClickListener(v -> {
+            closeDrawerIfOpen();
             if (!nearestSortEnabled) {
                 if (!hasLocationPermission()) {
                     pendingLocationAction = this::activateNearestSort;
@@ -524,25 +562,37 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
 
-        binding.btnFeatPrices.setOnClickListener(v -> showMarketPricesDialog());
-        binding.btnFeatPrayer.setOnClickListener(v -> showPrayerTimesDialog());
+        binding.btnFeatPrices.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showMarketPricesDialog();
+        });
+
+        binding.btnFeatPrayer.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showPrayerTimesDialog();
+        });
 
         binding.btnFeatDelivery.setOnClickListener(v -> {
             favoritesOnlyMode = false;
             showingAssistantResults = false;
             updateFeatureChipStyles();
             binding.chipGroupFilters.check(R.id.chip_transport);
+            closeDrawerIfOpen();
             binding.motionRoot.transitionToEnd();
             toast("تم فتح قسم المواصلات والدليفري والنقل");
         });
 
-        binding.btnFeatReport.setOnClickListener(v -> showCitizenReportDialog("بلاغ مواطن"));
+        binding.btnFeatReport.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showCitizenReportDialog("بلاغ مواطن");
+        });
 
         binding.btnFeatLost.setOnClickListener(v -> {
             favoritesOnlyMode = false;
             showingAssistantResults = false;
             updateFeatureChipStyles();
             binding.chipGroupFilters.check(R.id.chip_news_lost);
+            closeDrawerIfOpen();
             binding.motionRoot.transitionToEnd();
             toast("تم فتح قسم الأخبار والمفقودات والوفيات");
         });
@@ -552,6 +602,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             showingAssistantResults = false;
             updateFeatureChipStyles();
             applyLocalFiltersAndRender();
+            closeDrawerIfOpen();
             if (favoritesOnlyMode) {
                 loadServicesByCategory("all");
                 toast("عرض المحفوظات والمفضلة");
@@ -561,7 +612,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
 
-        binding.btnFeatBloodDonate.setOnClickListener(v -> showBloodRequestsDialog());
+        binding.btnFeatBloodDonate.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showBloodRequestsDialog();
+        });
         updateFeatureChipStyles();
     }
 
@@ -596,19 +650,46 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     // 6) بطاقة نبض المدينة وتسجيل نشاط
     private void initHighlightsAndBusinessButtons() {
-        binding.btnOpenMarketBoard.setOnClickListener(v -> showMarketPricesDialog());
-        binding.btnSubmitReport.setOnClickListener(v -> showCitizenReportDialog("بلاغ مواطن"));
-        binding.btnAddBusiness.setOnClickListener(v -> showAddBusinessDialog());
+        binding.btnOpenMarketBoard.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showMarketPricesDialog();
+        });
+        binding.btnSubmitReport.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showCitizenReportDialog("بلاغ مواطن");
+        });
+        binding.btnAddBusiness.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            showAddBusinessDialog();
+        });
     }
 
     // 7) شرائح الطوارئ الفورية
     private void initEmergencyChips() {
-        binding.chipEmAmbulance.setOnClickListener(v -> dialNumber("123"));
-        binding.chipEmPolice.setOnClickListener(v -> dialNumber("122"));
-        binding.chipEmFire.setOnClickListener(v -> dialNumber("180"));
-        binding.chipEmElectricity.setOnClickListener(v -> dialNumber("121"));
-        binding.chipEmWater.setOnClickListener(v -> dialNumber("125"));
-        binding.chipEmGas.setOnClickListener(v -> dialNumber(GAS_EMERGENCY_NUMBER));
+        binding.chipEmAmbulance.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber("123");
+        });
+        binding.chipEmPolice.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber("122");
+        });
+        binding.chipEmFire.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber("180");
+        });
+        binding.chipEmElectricity.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber("121");
+        });
+        binding.chipEmWater.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber("125");
+        });
+        binding.chipEmGas.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            dialNumber(GAS_EMERGENCY_NUMBER);
+        });
     }
 
     private void dialNumber(String phone) {
@@ -1369,7 +1450,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void stopPulse() {
         isListening = false;
-        binding.fabVoice.setText("اسأل بالصوت");
+        binding.fabVoice.setText("اسأل");
         binding.fabVoice.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
     }
 
