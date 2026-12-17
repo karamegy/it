@@ -1,11 +1,13 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "io.github.karamegy.it",
       "sha256_cert_fingerprints": [
-        "00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
+        "22:CA:A6:80:FC:7C:8B:A7:57:2E:32:FB:02:17:B3:38:31:DF:86:A9:89:B6:27:04:0A:B5:74:58:A3:26:43:7A"
       ]
     }
   }
