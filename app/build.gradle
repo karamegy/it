@@ -9,6 +9,8 @@ def appTargetSdk = (System.getenv("TARGET_SDK") ?: "36").toInteger()
 def appVersionCode = (System.getenv("VERSION_CODE") ?: "8000").toInteger()
 def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.0"
 
+def mapsApiKey = (project.findProperty("MAPS_API_KEY") ?: System.getenv("MAPS_API_KEY") ?: "").toString().trim()
+
 def keystoreFilePath = System.getenv("KEYSTORE_FILE")
 def keystorePass = System.getenv("KEYSTORE_PASSWORD")
 def keyAliasName = System.getenv("KEY_ALIAS")
@@ -27,7 +29,7 @@ android {
         versionName appVersionName
 
         manifestPlaceholders = [
-            MAPS_API_KEY: project.findProperty("MAPS_API_KEY") ?: ""
+            MAPS_API_KEY: mapsApiKey
         ]
     }
 
