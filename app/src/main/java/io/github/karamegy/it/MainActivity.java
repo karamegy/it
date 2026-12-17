@@ -90,7 +90,7 @@ import okhttp3.ResponseBody;
 
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
 
-    private static final String BACKEND_URL = "https://YOUR_BACKEND_DOMAIN/api/assistant";
+    private static final String BACKEND_URL = "https://dry-voice-98ef.haretg.workers.dev/api/assistant";
     private static final LatLng SHABRAMANT_CENTER = new LatLng(29.945, 31.186);
 
     // ضع رقم طوارئ الغاز المعتمد في منطقتك قبل النشر
