@@ -1,8 +1,9 @@
-package com.shabramant.live;
+package io.github.karamegy.it;
 
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -41,7 +42,7 @@ import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
-import com.shabramant.live.databinding.ActivityMainBinding;
+import io.github.karamegy.it.databinding.ActivityMainBinding;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -58,12 +59,11 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
 
-    // عدّل الرابط بعد نشر خادم Python (Cloud Run / Hugging Face / VPS)
     private static final String BACKEND_URL = "https://YOUR_BACKEND_DOMAIN/api/assistant";
-    // إحداثيات تقريبية لمركز شبرامنت (يمكنك ضبطها بدقة على الميدان الرئيسي)
     private static final LatLng SHABRAMANT_CENTER = new LatLng(29.945, 31.186);
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -95,7 +95,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        // ضبط الهوامش تلقائياً لشريط الحالة وشريط التنقل
         ViewCompat.setOnApplyWindowInsetsListener(binding.motionRoot, (v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             binding.headerContainer.setPadding(
@@ -118,7 +117,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initVoiceButton();
     }
 
-    // مصادقة مجهولة بالـ UID فقط بدون طلب بريد أو كلمة مرور
     private void ensureUidAuth() {
         if (auth.getCurrentUser() == null) {
             auth.signInAnonymously()
@@ -144,7 +142,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         map.getUiSettings().setRotateGesturesEnabled(true);
         map.getUiSettings().setTiltGesturesEnabled(true);
 
-        // حركة طيران ثلاثية الأبعاد (3D Fly-in) نحو شبرامنت
         flyCameraTo(SHABRAMANT_CENTER, 14.8f, 45f, 15f);
         loadServicesByCategory(currentCategory);
     }
@@ -173,7 +170,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
     }
 
-    // استعلام عند الطلب (.get()) لتوفير الباقة واستغلال ذاكرة الأوفلاين
     private void loadServicesByCategory(String category) {
         binding.tvStatus.setText("جاري تحديث القسم...");
         db.collection("services")
@@ -213,7 +209,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .addOnFailureListener(e -> binding.tvStatus.setText("تعذر التحديث — يعمل من الذاكرة المحلية"));
     }
 
-    // إضافة بطاقات بحركة دخول ناعمة متتابعة (Staggered Animation)
     private void addAnimatedServiceCard(String name, String phone, boolean isOpen, LatLng pos, long delayMs) {
         MaterialCardView card = new MaterialCardView(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -234,9 +229,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         row.addView(tvName);
 
         if (phone != null && !phone.isEmpty()) {
-            MaterialButton btnCall = new MaterialButton(this, null,
-                    com.google.android.material.R.attr.materialButtonTonalStyle);
+            MaterialButton btnCall = new MaterialButton(this);
             btnCall.setText("اتصال: " + phone);
+            btnCall.setTextColor(Color.parseColor("#0F6E56"));
+            btnCall.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#E1F5EE")));
+            btnCall.setCornerRadius(dp(12));
+            btnCall.setElevation(0f);
             btnCall.setOnClickListener(v ->
                     startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone))));
             row.addView(btnCall);
@@ -342,6 +340,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         user.getIdToken(false).addOnSuccessListener(tokenResult -> {
             String idToken = tokenResult.getToken();
+            if (idToken == null || idToken.isEmpty()) return;
+
             JSONObject payload = new JSONObject();
             try {
                 payload.put("query", spokenText);
@@ -364,9 +364,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                 @Override
                 public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                    String body = response.body() != null ? response.body().string() : "{}";
+                    final boolean ok = response.isSuccessful();
+                    final String body;
+                    try (ResponseBody rb = response.body()) {
+                        body = rb != null ? rb.string() : "{}";
+                    }
                     runOnUiThread(() -> {
-                        if (!response.isSuccessful()) {
+                        if (!ok) {
                             showAssistantReply("حدث خطأ مؤقت بالخادم، جرّب بعد قليل.", null);
                             return;
                         }
