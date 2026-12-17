@@ -16,7 +16,7 @@ def keyPass = System.getenv("KEY_PASSWORD")
 def hasReleaseSigning = keystoreFilePath && keystorePass && keyAliasName && keyPass && file(keystoreFilePath).exists()
 
 android {
-    namespace 'com.shabramant.live'
+    namespace 'io.github.karamegy.it'
     compileSdk appCompileSdk
 
     defaultConfig {
