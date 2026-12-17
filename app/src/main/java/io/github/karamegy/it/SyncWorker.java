@@ -1,18 +1,27 @@
 package io.github.karamegy.it;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import androidx.annotation.NonNull;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
 import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
+import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.Source;
 
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 public class SyncWorker extends Worker {
+
+    private static final String PREFS_NAME = "shabramant_live_prefs";
+    private static final String KEY_LAST_SYNC_MS = "last_sync_ms";
+    private static final int MAX_RETRY_ATTEMPTS = 3;
 
     public SyncWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -21,17 +30,74 @@ public class SyncWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+
+        // التأكد من وجود جلسة مصادقة قبل المزامنة إذا كانت قواعد Firestore تطلب auth
         try {
+            FirebaseAuth auth = FirebaseAuth.getInstance();
+            if (auth.getCurrentUser() == null) {
+                Tasks.await(auth.signInAnonymously(), 15, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Result.retry();
+        } catch (Exception ignored) {
+            // نكمل المحاولة حتى لو كانت القواعد تسمح بالقراءة العامة
+        }
+
+        try {
+            // المزامنة الأساسية لقائمة الخدمات (تُخزَّن تلقائياً في الكاش الدائم)
             Tasks.await(
-                    FirebaseFirestore.getInstance()
-                            .collection("services")
-                            .limit(100)
+                    db.collection("services")
+                            .limit(300)
                             .get(Source.SERVER),
                     25, TimeUnit.SECONDS
             );
+
+            // مزامنة اختيارية للمجموعات الجديدة بدون تعطيل المزامنة الأساسية عند عدم جاهزيتها
+            if (!syncQuietly(db.collection("city_alerts").limit(5))) return Result.retry();
+            if (!syncQuietly(db.collection("market_prices").limit(50))) return Result.retry();
+            if (!syncQuietly(db.collection("blood_requests").limit(20))) return Result.retry();
+
+            SharedPreferences prefs = getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis()).apply();
+
             return Result.success();
-        } catch (Exception e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return Result.retry();
+        } catch (Exception e) {
+            if (isPermanentFirestoreError(e)) {
+                return Result.failure();
+            }
+            return getRunAttemptCount() < MAX_RETRY_ATTEMPTS
+                    ? Result.retry()
+                    : Result.failure();
         }
+    }
+
+    private boolean syncQuietly(@NonNull Query query) {
+        try {
+            Tasks.await(query.get(Source.SERVER), 10, TimeUnit.SECONDS);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception ignored) {
+            // تجاهل مؤقت إذا لم تُضبط قواعد أو مستندات هذه المجموعة بعد
+            return true;
+        }
+    }
+
+    private boolean isPermanentFirestoreError(@NonNull Exception e) {
+        Throwable cause = (e instanceof ExecutionException) ? e.getCause() : e;
+        if (cause instanceof FirebaseFirestoreException) {
+            FirebaseFirestoreException.Code code = ((FirebaseFirestoreException) cause).getCode();
+            return code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    || code == FirebaseFirestoreException.Code.FAILED_PRECONDITION
+                    || code == FirebaseFirestoreException.Code.INVALID_ARGUMENT;
+        }
+        return false;
     }
 }
