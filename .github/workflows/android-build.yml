@@ -19,14 +19,37 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Restore google-services.json
-        run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > app/google-services.json
+      - name: Setup Gradle (if gradlew is missing)
+        if: ${{ hashFiles('gradlew') == '' }}
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Make Gradle executable
-        run: chmod +x gradlew
+      - name: Restore google-services.json
+        env:
+          GS_VAL: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GS_VAL" ]; then
+            echo "Error: GOOGLE_SERVICES_JSON secret is missing"
+            exit 1
+          fi
+          mkdir -p app
+          if [[ "$GS_VAL" =~ ^[[:space:]]*\{ ]]; then
+            printf '%s' "$GS_VAL" > app/google-services.json
+          else
+            printf '%s' "$GS_VAL" | tr -d ' \r\n' | base64 -d > app/google-services.json
+          fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug -PMAPS_API_KEY="${{ secrets.MAPS_API_KEY }}"
+        env:
+          MAPS_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug -PMAPS_API_KEY="$MAPS_KEY"
+          else
+            gradle assembleDebug -PMAPS_API_KEY="$MAPS_KEY"
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
