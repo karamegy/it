@@ -8,67 +8,186 @@
     android:background="?attr/colorSurface"
     app:layoutDescription="@xml/activity_main_scene">
 
-    <!-- الشريط العلوي -->
+    <!-- 1) الشريط العلوي الذكي للمدينة -->
     <LinearLayout
         android:id="@+id/header_container"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="18dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="8dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <TextView
-            android:id="@+id/tv_title"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="شبرامنت لايف"
-            android:textAppearance="?attr/textAppearanceHeadlineSmall"
-            android:textStyle="bold" />
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="جاهز • خريطة القرية الذكية"
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorPrimary" />
+            <TextView
+                android:id="@+id/tv_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="شبرامنت لايف"
+                android:textAppearance="?attr/textAppearanceHeadlineSmall"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="جاهز • منصة المدينة الذكية"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorPrimary" />
+        </LinearLayout>
+
+        <!-- أزرار سريعة: أضف نشاط + تنبيهات المدينة + طوارئ فورية -->
+        <ImageButton
+            android:id="@+id/btn_header_add"
+            style="@style/CityHeaderIconButton"
+            android:contentDescription="أضف محلك أو خدمتك"
+            android:src="@android:drawable/ic_menu_add" />
+
+        <ImageButton
+            android:id="@+id/btn_header_alerts"
+            style="@style/CityHeaderIconButton"
+            android:contentDescription="التنبيهات والأخبار العاجلة"
+            android:src="@android:drawable/ic_popup_reminder" />
+
+        <ImageButton
+            android:id="@+id/btn_header_sos"
+            style="@style/CityHeaderIconButton"
+            android:contentDescription="أرقام الطوارئ الفورية"
+            android:src="@android:drawable/ic_menu_call"
+            app:tint="#DC2626" />
     </LinearLayout>
 
-    <!-- بطاقة خريطة شبرامنت التفاعلية ثلاثية الأبعاد -->
+    <!-- 2) بطاقة الخريطة التفاعلية + شريط التحكم العائم وتنبيهات المدينة -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/map_card"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_marginStart="12dp"
         android:layout_marginEnd="12dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="340dp"
         app:cardCornerRadius="24dp"
         app:cardElevation="2dp"
-        app:layout_constraintBottom_toTopOf="@id/sheet_card"
+        app:strokeColor="?attr/colorOutlineVariant"
+        app:strokeWidth="1dp"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/header_container">
 
-        <androidx.fragment.app.FragmentContainerView
-            android:id="@+id/map_fragment"
-            android:name="com.google.android.gms.maps.SupportMapFragment"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent">
+
+            <androidx.fragment.app.FragmentContainerView
+                android:id="@+id/map_fragment"
+                android:name="com.google.android.gms.maps.SupportMapFragment"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- شريط التنبيه العاجل فوق الخريطة (مياه/كهرباء/طرق/أخبار - يظهر عند وجود تنبيه) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_city_alert"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginEnd="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="#FEF3C7"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="4dp"
+                app:strokeColor="#F59E0B"
+                app:strokeWidth="1dp">
+
+                <TextView
+                    android:id="@+id/tv_city_alert"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:paddingStart="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="8dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="#78350F"
+                    android:textStyle="bold" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- شارة حالة المزامنة أونلاين/أوفلاين (مناسبة للربط بـ SyncWorker.java) -->
+            <TextView
+                android:id="@+id/tv_sync_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="12dp"
+                android:background="#CC0F6E56"
+                android:paddingStart="10dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="5dp"
+                android:text="دليل المدينة • مزامنة ذكية"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <!-- أدوات التحكم بالخريطة: موقعي / طبقات 3D وقمر صناعي / مركز شبرامنت -->
+            <LinearLayout
+                android:id="@+id/ll_map_controls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_margin="12dp"
+                android:orientation="vertical">
+
+                <ImageButton
+                    android:id="@+id/btn_map_my_location"
+                    style="@style/CityMapControlButton"
+                    android:layout_marginBottom="8dp"
+                    android:contentDescription="موقعي الحالي"
+                    android:src="@android:drawable/ic_menu_mylocation" />
+
+                <ImageButton
+                    android:id="@+id/btn_map_layers"
+                    style="@style/CityMapControlButton"
+                    android:layout_marginBottom="8dp"
+                    android:contentDescription="تبديل عرض الخريطة والزحمة"
+                    android:src="@android:drawable/ic_menu_mapmode" />
+
+                <ImageButton
+                    android:id="@+id/btn_map_reset"
+                    style="@style/CityMapControlButton"
+                    android:contentDescription="العودة لمركز شبرامنت"
+                    android:src="@android:drawable/ic_menu_compass" />
+            </LinearLayout>
+        </FrameLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- اللوحة السفلية المتحركة بالسحب (Services & AI Reply Sheet) -->
+    <!-- 3) اللوحة السفلية الموسّعة (مركز خدمات ومميزات المدينة بالكامل) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/sheet_card"
         android:layout_width="0dp"
-        android:layout_height="300dp"
+        android:layout_height="330dp"
         app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-        app:cardCornerRadius="28dp"
-        app:cardElevation="8dp"
+        app:cardElevation="12dp"
+        app:shapeAppearanceOverlay="@style/TopRoundedSheet"
+        app:strokeColor="?attr/colorOutlineVariant"
+        app:strokeWidth="1dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
@@ -78,59 +197,243 @@
             android:layout_height="match_parent"
             android:orientation="vertical"
             android:paddingStart="16dp"
-            android:paddingTop="10dp"
+            android:paddingTop="8dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="16dp">
+            android:paddingBottom="8dp">
 
-            <!-- مقبض السحب -->
-            <View
-                android:layout_width="42dp"
-                android:layout_height="5dp"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginBottom="12dp"
-                android:background="?attr/colorOutlineVariant" />
+            <!-- مقبض السحب / الضغط لتكبير أو تصغير اللوحة -->
+            <LinearLayout
+                android:id="@+id/sheet_handle_area"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingTop="4dp"
+                android:paddingBottom="8dp">
 
-            <!-- فلاتر الخدمات السريعة -->
+                <View
+                    android:layout_width="46dp"
+                    android:layout_height="5dp"
+                    android:background="?attr/colorOutlineVariant" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_sheet_heading"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="أقسام وخدمات شبرامنت (20 قسماً)"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_show_all_sections"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:text="كل الأقسام"
+                        android:textSize="12sp"
+                        app:icon="@android:drawable/ic_menu_sort_by_size"
+                        app:iconSize="16dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- البحث الشامل داخل المدينة -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/til_search_services"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="ابحث عن طبيب، صيدلية، سباك، موقف، علف، عقار..."
+                app:boxCornerRadiusBottomEnd="16dp"
+                app:boxCornerRadiusBottomStart="16dp"
+                app:boxCornerRadiusTopEnd="16dp"
+                app:boxCornerRadiusTopStart="16dp"
+                app:endIconMode="clear_text"
+                app:startIconDrawable="@android:drawable/ic_menu_search">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/et_search_services"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingTop="9dp"
+                    android:paddingBottom="9dp"
+                    android:textSize="14sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <!-- فلاتر الأقسام الموسّعة (20 قسماً تغطي كل احتياجات المدينة) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:clipToPadding="false"
+                android:paddingEnd="16dp"
                 android:scrollbars="none">
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/chip_group_filters"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="8dp"
+                    app:selectionRequired="true"
                     app:singleLine="true"
                     app:singleSelection="true">
 
                     <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_all"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="الكل" />
+
+                    <!-- المعرّفات الأصلية الأربعة محفوظة كما هي تماماً -->
+                    <com.google.android.material.chip.Chip
                         android:id="@+id/chip_pharmacies"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/CitySectionChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="صيدليات" />
+                        android:text="صيدليات ونوبتجية" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_clinics"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="أطباء وعيادات ومستشفيات" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_labs"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="معامل تحاليل وأشعة" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_vet"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="بيطري وثروة حيوانية" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_transport"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/CitySectionChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="مواصلات" />
+                        android:text="مواصلات ومواقف ونقل" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_market"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/CitySectionChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="السوق والأعلاف" />
+                        android:text="السوق والأعلاف والحبوب" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_grocery"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="سوبرماركت ومخابز وخضار" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_food"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="مطاعم ومشويات وحلويات" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_crafts"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="صنايعية وصيانة منزلية" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_cars"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="سيارات وميكانيكا وقطع غيار" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_utilities"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="غاز ومياه وكهرباء وإنترنت" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_emergency"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/CitySectionChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="طوارئ وصنايعية" />
+                        android:text="طوارئ وشرطة وإسعاف" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_gov"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="جهات حكومية وبريد وتموين" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_education"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="مدارس وحضانات ومكتبات" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_banks_atm"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="بنوك وATM ومدفوعات" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_real_estate"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="عقارات وإيجارات ومواد بناء" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_jobs_used"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="وظائف وسوق المستعمل" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_mosques_charity"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="مساجد وخير ومناسبات" />
+
+                    <com.google.android.material.chip.Chip
+                        android:id="@+id/chip_news_lost"
+                        style="@style/CitySectionChip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="أخبار ومفقودات ووفيات" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -143,7 +446,8 @@
                 android:visibility="gone"
                 app:cardBackgroundColor="?attr/colorPrimaryContainer"
                 app:cardCornerRadius="16dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="?attr/colorPrimary"
+                app:strokeWidth="1dp">
 
                 <TextView
                     android:id="@+id/tv_assistant_reply"
@@ -154,31 +458,282 @@
                     android:textColor="?attr/colorOnPrimaryContainer" />
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- قائمة الخدمات القابلة للتمرير -->
-            <ScrollView
+            <!-- المنطقة القابلة للتمرير: الميزات الكبرى + حاوية الخدمات الديناميكية -->
+            <androidx.core.widget.NestedScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="10dp"
-                android:layout_weight="1">
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:fillViewport="true"
+                android:paddingBottom="88dp">
 
                 <LinearLayout
-                    android:id="@+id/ll_services_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </ScrollView>
+                    android:orientation="vertical">
+
+                    <!-- ميزة كبرى 1: قائمة الخدمات الديناميكية (محمية ومفصولة عن البطاقات الثابتة) -->
+                    <LinearLayout
+                        android:id="@+id/ll_services_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <!-- ميزة كبرى 2: أدوات سكان المدينة الذكية -->
+                    <TextView
+                        style="@style/CitySectionLabel"
+                        android:layout_marginTop="14dp"
+                        android:text="خدمات سريعة ومميزات المدينة" />
+
+                    <HorizontalScrollView
+                        android:id="@+id/hsv_super_features"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:clipToPadding="false"
+                        android:paddingEnd="12dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_open_now"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="مفتوح الآن 24 ساعة" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_nearest"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="الأقرب لموقعي" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_prices"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="بورصة وأسعار اليوم" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_prayer"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="مواقيت الصلاة" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_delivery"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="طلب دليفري / نقل" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_report"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="بلّغ عن مشكلة بالبلد" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_lost"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="مفقودات وموجودات" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_favorites"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="المحفوظات والمفضلة" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/btn_feat_blood_donate"
+                                style="@style/CitySuperFeatureChip"
+                                android:text="نداءات التبرع بالدم" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <!-- ميزة كبرى 3: نبض شبرامنت (أسعار اليوم + تنبيهات المرافق + أخبار) -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/card_city_highlights"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                        app:cardCornerRadius="18dp"
+                        app:strokeColor="?attr/colorOutlineVariant"
+                        app:strokeWidth="1dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="14dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="نبض المدينة • تحديث يومي"
+                                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tv_highlights_updated"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="جاهز للمزامنة"
+                                    android:textAppearance="?attr/textAppearanceLabelSmall"
+                                    android:textColor="?attr/colorPrimary" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_highlights_summary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="يعرض هذا الشريط تنبيهات انقطاع المياه والكهرباء، مؤشرات أسعار الخضار والدواجن والأعلاف ومواد البناء، وآخر أخبار شبرامنت فور ربطه بالمزامنة."
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btn_open_market_board"
+                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:layout_weight="1"
+                                    android:text="لوحة الأسعار" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btn_submit_report"
+                                    style="@style/Widget.Material3.Button.OutlinedButton"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:layout_weight="1"
+                                    android:text="بلاغ مواطن" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- ميزة كبرى 4: شريط الطوارئ الفورية بضغطة واحدة -->
+                    <TextView
+                        style="@style/CitySectionLabel"
+                        android:layout_marginTop="14dp"
+                        android:text="اتصال طوارئ سريع" />
+
+                    <HorizontalScrollView
+                        android:id="@+id/card_emergency_strip"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:clipToPadding="false"
+                        android:paddingEnd="12dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_ambulance"
+                                style="@style/CityEmergencyChip"
+                                android:text="إسعاف 123" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_police"
+                                style="@style/CityEmergencyChip"
+                                android:text="نجدة 122" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_fire"
+                                style="@style/CityEmergencyChip"
+                                android:text="مطافئ 180" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_electricity"
+                                style="@style/CityEmergencyChip"
+                                android:text="كهرباء 121" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_water"
+                                style="@style/CityEmergencyChip"
+                                android:text="مياه 125" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chip_em_gas"
+                                style="@style/CityEmergencyChip"
+                                android:text="طوارئ الغاز" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <!-- ميزة كبرى 5: بوابة تسجيل الأنشطة والحرفيين لخدمة البلد -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/card_add_business"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                        app:cardCornerRadius="18dp"
+                        app:strokeWidth="0dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="14dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="أضف محلك أو عيادتك أو صنعتك لدليل شبرامنت"
+                                android:textAppearance="?attr/textAppearanceTitleSmall"
+                                android:textColor="?attr/colorOnSecondaryContainer"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="يظهر نشاطك على الخريطة وفي البحث الصوتي بعد مراجعة الإدارة لتوثيق الأرقام والمواقع."
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/colorOnSecondaryContainer" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_add_business"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="تسجيل نشاط جديد"
+                                app:backgroundTint="#D97706"
+                                android:textColor="#FFFFFF" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </androidx.core.widget.NestedScrollView>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- زر المساعد الصوتي بالعامية -->
+    <!-- 4) زر المساعد الصوتي بالعامية -->
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/fab_voice"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="20dp"
+        android:layout_marginEnd="16dp"
         android:layout_marginBottom="16dp"
         android:text="اسأل بالصوت"
+        android:textColor="?attr/colorOnPrimary"
+        app:backgroundTint="?attr/colorPrimary"
         app:icon="@android:drawable/ic_btn_speak_now"
+        app:iconTint="?attr/colorOnPrimary"
         app:layout_constraintBottom_toTopOf="@id/sheet_card"
         app:layout_constraintEnd_toEndOf="parent" />
 
