@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "621386217528",
+    "project_id": "itvp-f885b",
+    "storage_bucket": "itvp-f885b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:621386217528:android:bfe88d8207d6437a90cecd",
+        "android_client_info": {
+          "package_name": "io.github.karamegy.it"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC-7_oM6dJoWxIkT2MpOW1R1jhMcEa1qH0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
