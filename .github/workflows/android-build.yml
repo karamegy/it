@@ -1,12 +1,30 @@
-name: Build Shabramant Live APK
+name: Build Shabramant Live (APK + AAB)
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      force_new_keystore:
+        description: 'توليد Keystore وأسرار جديدة (اتركه false للاحتفاظ بالمفتاح الحالي)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+env:
+  APP_PACKAGE: io.github.karamegy.it
+  VERSION_CODE: '8000'
+  VERSION_NAME: '8.0.0.0'
+  MIN_SDK: '24'
+  COMPILE_SDK: '36'
+  TARGET_SDK: '36'
+  RELEASE_KEYSTORE: app/shabramant-release.jks
 
 jobs:
-  build-apk:
+  build-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -23,14 +41,14 @@ jobs:
         if: ${{ hashFiles('gradlew') == '' }}
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
 
       - name: Restore google-services.json
         env:
           GS_VAL: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -z "$GS_VAL" ]; then
-            echo "Error: GOOGLE_SERVICES_JSON secret is missing"
+            echo "::error::السر GOOGLE_SERVICES_JSON غير موجود في GitHub Secrets"
             exit 1
           fi
           mkdir -p app
@@ -39,20 +57,163 @@ jobs:
           else
             printf '%s' "$GS_VAL" | tr -d ' \r\n' | base64 -d > app/google-services.json
           fi
+          python3 -c "import json; json.load(open('app/google-services.json'))"
 
-      - name: Build Debug APK
+      - name: Setup Release Keystore (Restore or Generate New)
         env:
-          MAPS_KEY: ${{ secrets.MAPS_API_KEY }}
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          FORCE_NEW: ${{ github.event.inputs.force_new_keystore }}
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug -PMAPS_API_KEY="$MAPS_KEY"
+          mkdir -p app out_secrets
+          rm -f "$RELEASE_KEYSTORE"
+
+          if [ -n "$KS_B64" ] && [ "$FORCE_NEW" != "true" ]; then
+            if [ -z "$KS_PASS" ] || [ -z "$KS_ALIAS" ] || [ -z "$KS_KEY_PASS" ]; then
+              echo "::error::تم العثور على KEYSTORE_BASE64 لكن أحد الأسرار التالية ناقص: KEYSTORE_PASSWORD أو KEY_ALIAS أو KEY_PASSWORD"
+              exit 1
+            fi
+            printf '%s' "$KS_B64" | tr -d ' \r\n' | base64 -d > "$RELEASE_KEYSTORE"
+            echo "KEYSTORE_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS_NAME=$KS_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASS=$KS_KEY_PASS" >> "$GITHUB_ENV"
+            echo "GENERATED_NEW=false" >> "$GITHUB_ENV"
+            echo "تم استعادة مفتاح التوقيع الحالي من GitHub Secrets."
           else
-            gradle assembleDebug -PMAPS_API_KEY="$MAPS_KEY"
+            NEW_PASS="$(openssl rand -hex 16)"
+            NEW_ALIAS="shabramant_live"
+            echo "::add-mask::$NEW_PASS"
+
+            keytool -genkeypair -noprompt \
+              -keystore "$RELEASE_KEYSTORE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$NEW_ALIAS" \
+              -storepass "$NEW_PASS" \
+              -keypass "$NEW_PASS" \
+              -dname "CN=Shabramant Live, OU=GITI Tech, O=karam.apk, L=Shabramant, ST=Giza, C=EG"
+
+            base64 -w 0 "$RELEASE_KEYSTORE" > out_secrets/KEYSTORE_BASE64.txt
+            cat <<EOF > out_secrets/SECRETS_VALUES.txt
+          ضع هذه القيم داخل GitHub: Settings -> Secrets and variables -> Actions
+          ثم احذف الـ Artifact فور الحفظ:
+
+          KEYSTORE_PASSWORD=$NEW_PASS
+          KEY_ALIAS=$NEW_ALIAS
+          KEY_PASSWORD=$NEW_PASS
+
+          أما قيمة السر KEYSTORE_BASE64 فانسخها كاملة من ملف KEYSTORE_BASE64.txt
+          EOF
+
+            echo "KEYSTORE_PASS=$NEW_PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS_NAME=$NEW_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASS=$NEW_PASS" >> "$GITHUB_ENV"
+            echo "GENERATED_NEW=true" >> "$GITHUB_ENV"
+            echo "تم توليد Keystore وأسرار جديدة بنجاح (مرفوعة مؤقتاً ضمن Artifacts)."
           fi
 
-      - name: Upload APK Artifact
+      - name: Extract SHA-1 & SHA-256 Fingerprints + assetlinks.json
+        run: |
+          mkdir -p out_fingerprints
+          KEYTOOL_OUT="$(keytool -list -v \
+            -keystore "$RELEASE_KEYSTORE" \
+            -storepass "$KEYSTORE_PASS" \
+            -alias "$KEY_ALIAS_NAME")"
+
+          SHA1="$(printf '%s\n' "$KEYTOOL_OUT" | sed -n 's/.*SHA-\?1: *\([0-9A-Fa-f:]*\).*/\1/p' | head -n1 | tr -d ' \r')"
+          SHA256="$(printf '%s\n' "$KEYTOOL_OUT" | sed -n 's/.*SHA-\?256: *\([0-9A-Fa-f:]*\).*/\1/p' | head -n1 | tr -d ' \r')"
+
+          if [ -z "$SHA256" ]; then
+            echo "::error::تعذر استخراج بصمة SHA-256 من ملف التوقيع"
+            exit 1
+          fi
+
+          cat <<EOF > out_fingerprints/fingerprints.txt
+          App Package: $APP_PACKAGE
+          Version: $VERSION_NAME ($VERSION_CODE)
+          SDK: minSdk $MIN_SDK / compileSdk $COMPILE_SDK / targetSdk $TARGET_SDK
+          Key Alias: $KEY_ALIAS_NAME
+          SHA-1:   $SHA1
+          SHA-256: $SHA256
+          EOF
+
+          cat <<EOF > out_fingerprints/assetlinks.json
+          [
+            {
+              "relation": ["delegate_permission/common.handle_all_urls"],
+              "target": {
+                "namespace": "android_app",
+                "package_name": "$APP_PACKAGE",
+                "sha256_cert_fingerprints": [
+                  "$SHA256"
+                ]
+              }
+            }
+          ]
+          EOF
+
+          {
+            echo "## شبرامنت لايف — v${VERSION_NAME} (${VERSION_CODE})"
+            echo "- **Package:** \`${APP_PACKAGE}\`"
+            echo "- **SDK:** \`minSdk ${MIN_SDK}\` | \`compileSdk ${COMPILE_SDK}\` | \`targetSdk ${TARGET_SDK}\`"
+            echo "- **SHA-1 (لـ Firebase):** \`${SHA1}\`"
+            echo "- **SHA-256 (لـ Firebase و assetlinks.json):** \`${SHA256}\`"
+            if [ "$GENERATED_NEW" = "true" ]; then
+              echo ""
+              echo "> **تنبيه أمني:** تم توليد Keystore وأسرار جديدة. حمّل Artifact باسم \`shabramant-new-secrets-backup\` واحفظ القيم في **GitHub Secrets** ثم احذف الـ Artifact فوراً."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          cat out_fingerprints/fingerprints.txt
+
+      - name: Build Signed Release APK & AAB
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/${{ env.RELEASE_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ env.KEY_ALIAS_NAME }}
+          KEY_PASSWORD: ${{ env.KEY_PASS }}
+          ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          if [ ! -f app/proguard-rules.pro ]; then
+            touch app/proguard-rules.pro
+          fi
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleRelease bundleRelease --stacktrace
+          else
+            gradle assembleRelease bundleRelease --stacktrace
+          fi
+
+      - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: shabramant-live-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: shabramant-live-v8.0.0.0-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload Signed Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-live-v8.0.0.0-aab
+          path: app/build/outputs/bundle/release/*.aab
+
+      - name: Upload Fingerprints & assetlinks.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-live-fingerprints
+          path: out_fingerprints/
+
+      - name: Upload New Keystore & Secrets Backup (Temporary)
+        if: env.GENERATED_NEW == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-new-secrets-backup
+          path: out_secrets/
+          retention-days: 3
+
+      - name: Cleanup sensitive files
+        if: always()
+        run: rm -rf "$RELEASE_KEYSTORE" app/google-services.json out_secrets
