@@ -5,7 +5,7 @@
     <Transition
         app:constraintSetEnd="@id/end"
         app:constraintSetStart="@id/start"
-        app:duration="420"
+        app:duration="380"
         app:motionInterpolator="easeInOut">
 
         <OnSwipe
@@ -19,7 +19,7 @@
             app:targetId="@id/sheet_handle_area" />
     </Transition>
 
-    <!-- الحالة الابتدائية: الخريطة واسعة واللوحة بالأسفل -->
+    <!-- الحالة الابتدائية: خريطة واسعة + شريط Gemini العائم أسفلها -->
     <ConstraintSet android:id="@+id/start">
         <Constraint
             android:id="@id/header_container"
@@ -36,7 +36,7 @@
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="12dp"
-            android:layout_marginBottom="340dp"
+            android:layout_marginBottom="168dp"
             android:alpha="1"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -46,42 +46,31 @@
         <Constraint
             android:id="@id/sheet_card"
             android:layout_width="0dp"
-            android:layout_height="330dp"
+            android:layout_height="158dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
-
-        <Constraint
-            android:id="@id/fab_voice"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="16dp"
-            android:scaleX="1"
-            android:scaleY="1"
-            app:layout_constraintBottom_toTopOf="@id/sheet_card"
-            app:layout_constraintEnd_toEndOf="parent" />
     </ConstraintSet>
 
-    <!-- الحالة الموسعة: اللوحة تنزلق فوق الخريطة لعرض كل الأقسام والمميزات -->
+    <!-- الحالة الموسعة: قائمة النتائج ورد Gemini تملأ الشاشة بانسيابية -->
     <ConstraintSet android:id="@+id/end">
         <Constraint
             android:id="@id/header_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:alpha="0.92"
+            android:alpha="0.96"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- أبعاد الخريطة ثابتة لتفادي إعادة رسم SupportMapFragment مع كل إطار -->
+        <!-- أبعاد الخريطة ثابتة لتفادي إعادة رسم SupportMapFragment -->
         <Constraint
             android:id="@id/map_card"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="12dp"
-            android:layout_marginBottom="340dp"
+            android:layout_marginBottom="168dp"
             android:alpha="0"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -92,21 +81,10 @@
             android:id="@id/sheet_card"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/header_container" />
-
-        <Constraint
-            android:id="@id/fab_voice"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="18dp"
-            android:scaleX="0.92"
-            android:scaleY="0.92"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent" />
     </ConstraintSet>
 </MotionScene>
