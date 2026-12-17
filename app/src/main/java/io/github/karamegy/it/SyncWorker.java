@@ -9,6 +9,7 @@ import androidx.work.WorkerParameters;
 
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.Query;
@@ -31,10 +32,10 @@ public class SyncWorker extends Worker {
     @Override
     public Result doWork() {
         FirebaseFirestore db = FirebaseFirestore.getInstance();
+        FirebaseAuth auth = FirebaseAuth.getInstance();
 
-        // التأكد من وجود جلسة مصادقة قبل المزامنة إذا كانت قواعد Firestore تطلب auth
+        // التأكد من وجود جلسة مصادقة قبل المزامنة بدون استبدال حساب جوجل المسجّل
         try {
-            FirebaseAuth auth = FirebaseAuth.getInstance();
             if (auth.getCurrentUser() == null) {
                 Tasks.await(auth.signInAnonymously(), 15, TimeUnit.SECONDS);
             }
@@ -42,19 +43,31 @@ public class SyncWorker extends Worker {
             Thread.currentThread().interrupt();
             return Result.retry();
         } catch (Exception ignored) {
-            // نكمل المحاولة حتى لو كانت القواعد تسمح بالقراءة العامة
+            // نكمل المحاولة حتى لو كانت القواعد تسمح بالقراءة العامة للأنشطة المعتمدة
         }
 
         try {
-            // المزامنة الأساسية لقائمة الخدمات (تُخزَّن تلقائياً في الكاش الدائم)
+            // مزامنة الأنشطة المعتمدة فقط لتطابق قواعد أمان Firestore وتخزينها في الكاش الدائم
             Tasks.await(
                     db.collection("services")
+                            .whereEqualTo("status", "approved")
                             .limit(300)
                             .get(Source.SERVER),
                     25, TimeUnit.SECONDS
             );
 
-            // مزامنة اختيارية للمجموعات الجديدة بدون تعطيل المزامنة الأساسية عند عدم جاهزيتها
+            // إذا كان المستخدم مسجلاً بحساب جوجل، نحدّث حالة أنشطته الخاصة أيضاً في الكاش
+            FirebaseUser currentUser = auth.getCurrentUser();
+            if (currentUser != null && !currentUser.isAnonymous()) {
+                if (!syncQuietly(
+                        db.collection("services")
+                                .whereEqualTo("ownerUid", currentUser.getUid())
+                                .limit(20))) {
+                    return Result.retry();
+                }
+            }
+
+            // مزامنة اختيارية لباقي المجموعات بدون تعطيل المزامنة الأساسية
             if (!syncQuietly(db.collection("city_alerts").limit(5))) return Result.retry();
             if (!syncQuietly(db.collection("market_prices").limit(50))) return Result.retry();
             if (!syncQuietly(db.collection("blood_requests").limit(20))) return Result.retry();
