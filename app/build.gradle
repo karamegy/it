@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application'
+    id 'io.github.karamegy.it'
     id 'com.google.gms.google-services'
 }
 
@@ -80,12 +80,18 @@ dependencies {
     implementation 'com.google.android.gms:play-services-maps:19.0.0'
     implementation 'com.google.android.gms:play-services-location:21.3.0'
 
+    // تسجيل الدخول بحساب جوجل (Google Sign-In)
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+
+    // تحميل صور حساب جوجل وشعار وأغلفة الأنشطة التجارية
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+
     // Firebase (مصادقة UID بدون كلمات مرور + تخزين بدون إنترنت)
     implementation platform('com.google.firebase:firebase-bom:35.3.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-firestore'
 
-    // المزامنة الخلفية (WorkManager) والاتصال بخادم Python
+    // المزامنة الخلفية (WorkManager) والاتصال بـ Cloudflare Worker
     implementation 'androidx.work:work-runtime:2.10.0'
     implementation 'com.google.guava:guava:33.3.1-android'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
