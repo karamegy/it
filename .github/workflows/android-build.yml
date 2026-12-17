@@ -37,28 +37,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle (if gradlew is missing)
-        if: ${{ hashFiles('gradlew') == '' }}
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-
-      - name: Restore google-services.json
-        env:
-          GS_VAL: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -z "$GS_VAL" ]; then
-            echo "::error::السر GOOGLE_SERVICES_JSON غير موجود في GitHub Secrets"
-            exit 1
-          fi
-          mkdir -p app
-          if [[ "$GS_VAL" =~ ^[[:space:]]*\{ ]]; then
-            printf '%s' "$GS_VAL" > app/google-services.json
-          else
-            printf '%s' "$GS_VAL" | tr -d ' \r\n' | base64 -d > app/google-services.json
-          fi
-          python3 -c "import json; json.load(open('app/google-services.json'))"
-
       - name: Setup Release Keystore (Restore or Generate New)
         env:
           KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -113,7 +91,7 @@ jobs:
             echo "KEY_ALIAS_NAME=$NEW_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASS=$NEW_PASS" >> "$GITHUB_ENV"
             echo "GENERATED_NEW=true" >> "$GITHUB_ENV"
-            echo "تم توليد Keystore وأسرار جديدة بنجاح (مرفوعة مؤقتاً ضمن Artifacts)."
+            echo "تم توليد Keystore وكلمة سر جديدة بنجاح."
           fi
 
       - name: Extract SHA-1 & SHA-256 Fingerprints + assetlinks.json
@@ -164,11 +142,50 @@ jobs:
             echo "- **SHA-256 (لـ Firebase و assetlinks.json):** \`${SHA256}\`"
             if [ "$GENERATED_NEW" = "true" ]; then
               echo ""
-              echo "> **تنبيه أمني:** تم توليد Keystore وأسرار جديدة. حمّل Artifact باسم \`shabramant-new-secrets-backup\` واحفظ القيم في **GitHub Secrets** ثم احذف الـ Artifact فوراً."
+              echo "> **تنبيه أمني:** تم توليد Keystore وكلمة سر جديدة. حمّل Artifact باسم \`shabramant-new-secrets-backup\` واحفظ القيم في **GitHub Secrets** ثم احذف الـ Artifact فوراً."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           cat out_fingerprints/fingerprints.txt
+
+      - name: Upload Fingerprints & assetlinks.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-live-fingerprints
+          path: out_fingerprints/
+
+      - name: Upload New Keystore & Secrets Backup (Temporary)
+        if: env.GENERATED_NEW == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-new-secrets-backup
+          path: out_secrets/
+          retention-days: 3
+
+      - name: Setup Gradle (if gradlew is missing)
+        if: ${{ hashFiles('gradlew') == '' }}
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Restore google-services.json
+        env:
+          GS_VAL: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -f "app/google-services.json" ]; then
+            echo "تم العثور على app/google-services.json داخل المستودع مباشرة."
+          elif [ -n "$GS_VAL" ]; then
+            mkdir -p app
+            if [[ "$GS_VAL" =~ ^[[:space:]]*\{ ]]; then
+              printf '%s' "$GS_VAL" > app/google-services.json
+            else
+              printf '%s' "$GS_VAL" | tr -d ' \r\n' | base64 -d > app/google-services.json
+            fi
+          else
+            echo "::error::أضف السر GOOGLE_SERVICES_JSON في GitHub Secrets (محتوى ملف google-services.json من Firebase)، مع العلم أنه تم توليد البصمات وكلمة السر وحفظها في Artifacts."
+            exit 1
+          fi
+          python3 -c "import json; d=json.load(open('app/google-services.json')); print('OK project_id:', d.get('project_info', {}).get('project_id'))"
 
       - name: Build Signed Release APK & AAB
         env:
@@ -199,20 +216,6 @@ jobs:
         with:
           name: shabramant-live-v8.0.0.0-aab
           path: app/build/outputs/bundle/release/*.aab
-
-      - name: Upload Fingerprints & assetlinks.json
-        uses: actions/upload-artifact@v4
-        with:
-          name: shabramant-live-fingerprints
-          path: out_fingerprints/
-
-      - name: Upload New Keystore & Secrets Backup (Temporary)
-        if: env.GENERATED_NEW == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: shabramant-new-secrets-backup
-          path: out_secrets/
-          retention-days: 3
 
       - name: Cleanup sensitive files
         if: always()
