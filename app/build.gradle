@@ -3,20 +3,43 @@ plugins {
     id 'com.google.gms.google-services'
 }
 
+def appMinSdk = (System.getenv("MIN_SDK") ?: "24").toInteger()
+def appCompileSdk = (System.getenv("COMPILE_SDK") ?: "36").toInteger()
+def appTargetSdk = (System.getenv("TARGET_SDK") ?: "36").toInteger()
+def appVersionCode = (System.getenv("VERSION_CODE") ?: "8000").toInteger()
+def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.0"
+
+def keystoreFilePath = System.getenv("KEYSTORE_FILE")
+def keystorePass = System.getenv("KEYSTORE_PASSWORD")
+def keyAliasName = System.getenv("KEY_ALIAS")
+def keyPass = System.getenv("KEY_PASSWORD")
+def hasReleaseSigning = keystoreFilePath && keystorePass && keyAliasName && keyPass && file(keystoreFilePath).exists()
+
 android {
     namespace 'com.shabramant.live'
-    compileSdk 35
+    compileSdk appCompileSdk
 
     defaultConfig {
-        applicationId "com.shabramant.live"
-        minSdk 24
-        targetSdk 35
-        versionCode 1
-        versionName "1.0.0"
+        applicationId "io.github.karamegy.it"
+        minSdk appMinSdk
+        targetSdk appTargetSdk
+        versionCode appVersionCode
+        versionName appVersionName
 
         manifestPlaceholders = [
             MAPS_API_KEY: project.findProperty("MAPS_API_KEY") ?: ""
         ]
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(keystoreFilePath)
+                storePassword keystorePass
+                keyAlias keyAliasName
+                keyPassword keyPass
+            }
+        }
     }
 
     buildFeatures {
@@ -26,8 +49,11 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -53,7 +79,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-location:21.3.0'
 
     // Firebase (مصادقة UID بدون كلمات مرور + تخزين بدون إنترنت)
-    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation platform('com.google.firebase:firebase-bom:35.3.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-firestore'
 
