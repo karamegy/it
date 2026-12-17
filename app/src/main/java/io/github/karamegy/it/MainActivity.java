@@ -263,9 +263,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void initTts() {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int res = tts.setLanguage(new Locale("ar", "EG"));
+                int res = tts.setLanguage(Locale.forLanguageTag("ar-EG"));
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    res = tts.setLanguage(new Locale("ar"));
+                    res = tts.setLanguage(Locale.forLanguageTag("ar"));
                 }
                 ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED;
             }
