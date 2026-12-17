@@ -187,6 +187,63 @@ jobs:
           fi
           python3 -c "import json; d=json.load(open('app/google-services.json')); print('OK project_id:', d.get('project_info', {}).get('project_id'))"
 
+      - name: Prepare logo & launcher icons
+        run: |
+          SRC_LOGO=""
+          if [ -f "logo.png" ]; then
+            SRC_LOGO="logo.png"
+          elif [ -f "Logo.png" ]; then
+            SRC_LOGO="Logo.png"
+          fi
+
+          if [ -z "$SRC_LOGO" ]; then
+            echo "::warning::لم يتم العثور على logo.png في جذر المستودع"
+            exit 0
+          fi
+
+          mkdir -p app/src/main/res/drawable
+          cp "$SRC_LOGO" app/src/main/res/drawable/logo.png
+          echo "تم نسخ $SRC_LOGO إلى app/src/main/res/drawable/logo.png"
+
+          if ! python3 -c "import PIL" >/dev/null 2>&1; then
+            python3 -m pip install -q --break-system-packages pillow >/dev/null 2>&1 \
+              || python3 -m pip install -q pillow >/dev/null 2>&1 \
+              || true
+          fi
+
+          if python3 -c "import PIL" >/dev/null 2>&1; then
+            python3 - "$SRC_LOGO" <<'PY'
+          import os, sys
+          from PIL import Image
+
+          src = sys.argv[1]
+          img = Image.open(src).convert("RGBA")
+          w, h = img.size
+          side = max(w, h)
+          square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+          square.paste(img, ((side - w) // 2, (side - h) // 2))
+
+          resample = getattr(Image, "Resampling", Image).LANCZOS
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              out_dir = os.path.join("app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = square.resize((px, px), resample)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"))
+              resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+          print("OK generated mipmap launcher icons from " + src)
+          PY
+            rm -f app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          else
+            echo "::warning::مكتبة Pillow غير متوفرة، تم نسخ logo.png إلى drawable فقط."
+          fi
+
       - name: Build Signed Release APK & AAB
         env:
           KEYSTORE_FILE: ${{ github.workspace }}/${{ env.RELEASE_KEYSTORE }}
