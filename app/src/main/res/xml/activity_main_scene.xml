@@ -19,7 +19,7 @@
             app:targetId="@id/sheet_handle_area" />
     </Transition>
 
-    <!-- الحالة الابتدائية: خريطة واسعة + شريط Gemini العائم أسفلها -->
+    <!-- الحالة الابتدائية: خريطة واسعة + لوحة Gemini بارتفاع يكفي لظهور الرد كاملاً بدون قص -->
     <ConstraintSet android:id="@+id/start">
         <Constraint
             android:id="@id/header_container"
@@ -36,7 +36,7 @@
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="12dp"
-            android:layout_marginBottom="168dp"
+            android:layout_marginBottom="246dp"
             android:alpha="1"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -46,7 +46,7 @@
         <Constraint
             android:id="@id/sheet_card"
             android:layout_width="0dp"
-            android:layout_height="158dp"
+            android:layout_height="236dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
@@ -70,7 +70,7 @@
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="12dp"
-            android:layout_marginBottom="168dp"
+            android:layout_marginBottom="246dp"
             android:alpha="0"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
