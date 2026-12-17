@@ -85,5 +85,6 @@ dependencies {
 
     // المزامنة الخلفية (WorkManager) والاتصال بخادم Python
     implementation 'androidx.work:work-runtime:2.10.0'
+    implementation 'com.google.guava:guava:33.3.1-android'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }
