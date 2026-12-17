@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+
+android {
+    namespace 'com.shabramant.live'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.shabramant.live"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+
+        manifestPlaceholders = [
+            MAPS_API_KEY: project.findProperty("MAPS_API_KEY") ?: ""
+        ]
+    }
+
+    buildFeatures {
+        viewBinding true
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // مكتبات جوجل الحديثة للتصميم والحركة (Material 3 + MotionLayout)
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.0'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.transition:transition:1.5.1'
+
+    // الرسوم المتحركة (Lottie)
+    implementation 'com.airbnb.android:lottie:6.6.0'
+
+    // خرائط جوجل والموقع الجغرافي
+    implementation 'com.google.android.gms:play-services-maps:19.0.0'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+
+    // Firebase (مصادقة UID بدون كلمات مرور + تخزين بدون إنترنت)
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
+
+    // المزامنة الخلفية (WorkManager) والاتصال بخادم Python
+    implementation 'androidx.work:work-runtime:2.10.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
