@@ -195,15 +195,49 @@ jobs:
           KEY_PASSWORD: ${{ env.KEY_PASS }}
           ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
+          set +e
           if [ ! -f app/proguard-rules.pro ]; then
             touch app/proguard-rules.pro
           fi
           if [ -f "./gradlew" ]; then
             chmod +x gradlew
-            ./gradlew assembleRelease bundleRelease --stacktrace
+            ./gradlew assembleRelease bundleRelease --console=plain > build.log 2>&1
+            EXIT_CODE=$?
           else
-            gradle assembleRelease bundleRelease --stacktrace
+            gradle assembleRelease bundleRelease --console=plain > build.log 2>&1
+            EXIT_CODE=$?
           fi
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "===== REPO FILES ====="
+            find . -maxdepth 4 -not -path './.git/*' -not -path './out_*' -not -path './app/build/*' | sort | head -n 60
+            echo "===== GRADLE ERROR SUMMARY ====="
+            grep -n -E -A 6 -B 1 "FAILURE:|What went wrong:|Caused by:|Execution failed|error:|Could not|not found|Android SDK|license|incompatible|requires" build.log | head -n 90 || true
+            echo "===== LAST 35 LINES ====="
+            tail -n 35 build.log
+            exit "$EXIT_CODE"
+          fi
+          tail -n 20 build.log
+
+      - name: Show Gradle Error Summary
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            {
+              echo "### ملخص خطأ Gradle"
+              echo '```text'
+              grep -n -E -A 6 -B 1 "FAILURE:|What went wrong:|Caused by:|Execution failed|error:|Could not|not found|Android SDK|license|incompatible|requires" build.log | head -n 90 || tail -n 50 build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Build Log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shabramant-build-error-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
@@ -219,4 +253,4 @@ jobs:
 
       - name: Cleanup sensitive files
         if: always()
-        run: rm -rf "$RELEASE_KEYSTORE" app/google-services.json out_secrets
+        run: rm -rf "$RELEASE_KEYSTORE" app/google-services.json out_secrets build.log
