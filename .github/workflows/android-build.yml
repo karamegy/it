@@ -137,7 +137,7 @@ jobs:
           {
             echo "## شبرامنت لايف — v${VERSION_NAME} (${VERSION_CODE})"
             echo "- **Package:** \`${APP_PACKAGE}\`"
-            echo "- **SDK:** \`minSdk ${MIN_SDK}\` | \`compileSdk ${COMPILE_SDK}\` | \`targetSdk ${TARGET_SDK}\`"
+            echo "- **SDK:** \`minSdk ${MIN_SDK}\` | \`compileSdk ${COMPILE_SDK}\` \vert{} \`targetSdk ${TARGET_SDK}\`"
             echo "- **SHA-1 (لـ Firebase):** \`${SHA1}\`"
             echo "- **SHA-256 (لـ Firebase و assetlinks.json):** \`${SHA256}\`"
             if [ "$GENERATED_NEW" = "true" ]; then
@@ -196,6 +196,21 @@ jobs:
           ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           set +e
+          mkdir -p app/src/main/java/io/github/karamegy/it
+          if [ -d "app/src/main/java/com/shabramant/live" ]; then
+            for f in app/src/main/java/com/shabramant/live/*.java; do
+              [ -f "$f" ] || continue
+              base="$(basename "$f")"
+              if [ ! -f "app/src/main/java/io/github/karamegy/it/$base" ]; then
+                mv "$f" "app/src/main/java/io/github/karamegy/it/$base"
+              fi
+            done
+            rm -rf app/src/main/java/com/shabramant/live
+          fi
+          for f in app/src/main/java/io/github/karamegy/it/*.java; do
+            [ -f "$f" ] || continue
+            sed -i 's/com\.shabramant\.live/io.github.karamegy.it/g' "$f"
+          done
           if [ ! -f app/proguard-rules.pro ]; then
             touch app/proguard-rules.pro
           fi
@@ -208,15 +223,20 @@ jobs:
             EXIT_CODE=$?
           fi
           if [ "$EXIT_CODE" -ne 0 ]; then
-            echo "===== REPO FILES ====="
-            find . -maxdepth 4 -not -path './.git/*' -not -path './out_*' -not -path './app/build/*' | sort | head -n 60
-            echo "===== GRADLE ERROR SUMMARY ====="
-            grep -n -E -A 6 -B 1 "FAILURE:|What went wrong:|Caused by:|Execution failed|error:|Could not|not found|Android SDK|license|incompatible|requires" build.log | head -n 90 || true
-            echo "===== LAST 35 LINES ====="
-            tail -n 35 build.log
+            echo "===== EXACT ERRORS ====="
+            if grep -q -E "error:|FAILURE:|What went wrong:|Execution failed|Caused by:|Could not" build.log; then
+              grep -n -E -A 3 -B 1 "error:|FAILURE:|What went wrong:|Execution failed|Caused by:|Could not" build.log | head -n 40
+            else
+              tail -n 30 build.log
+            fi
+            if grep -q "error:" build.log; then
+              grep -m 5 "error:" build.log | while IFS= read -r line; do echo "::error::$line"; done
+            else
+              grep -m 3 -E "What went wrong:|Execution failed|^> " build.log | while IFS= read -r line; do echo "::error::$line"; done
+            fi
             exit "$EXIT_CODE"
           fi
-          tail -n 20 build.log
+          tail -n 15 build.log
 
       - name: Show Gradle Error Summary
         if: failure()
@@ -225,7 +245,7 @@ jobs:
             {
               echo "### ملخص خطأ Gradle"
               echo '```text'
-              grep -n -E -A 6 -B 1 "FAILURE:|What went wrong:|Caused by:|Execution failed|error:|Could not|not found|Android SDK|license|incompatible|requires" build.log | head -n 90 || tail -n 50 build.log
+              grep -n -E -A 3 -B 1 "error:|FAILURE:|What went wrong:|Execution failed|Caused by:|Could not" build.log | head -n 40 || tail -n 30 build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
