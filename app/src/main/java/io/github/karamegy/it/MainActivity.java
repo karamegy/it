@@ -1,6 +1,7 @@
 package io.github.karamegy.it;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -61,6 +62,7 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import io.github.karamegy.it.databinding.ActivityMainBinding;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -98,10 +100,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private static final String PREFS_NAME = "shabramant_live_prefs";
     private static final String KEY_FAVORITES = "favorite_service_ids";
+    private static final String KEY_FAVORITE_PLACES_JSON = "favorite_places_json";
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
-    // قائمة الأقسام العشرين مطابقة تماماً لمعرّفات activity_main.xml
     private static final String[] CATEGORY_KEYS = {
             "all", "pharmacies", "clinics", "labs", "vet",
             "transport", "market", "grocery", "food", "crafts",
@@ -133,18 +135,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         final String category;
         final String phone;
         final String address;
-        final boolean isOpen;
+        final Boolean isOpen; // null = غير محدد من خرائط جوجل
         final LatLng position;
+        final String source; // "firestore" | "google_maps"
+        final double rating;
+        final String mapsUrl;
 
-        ServiceItem(String id, String name, String category, String phone, String address, boolean isOpen, LatLng position) {
+        ServiceItem(String id, String name, String category, String phone, String address,
+                    Boolean isOpen, LatLng position, String source, double rating, String mapsUrl) {
             this.id = id;
             this.name = name;
-            this.category = category;
-            this.phone = phone;
-            this.address = address;
+            this.category = category == null ? "" : category;
+            this.phone = phone == null ? "" : phone;
+            this.address = address == null ? "" : address;
             this.isOpen = isOpen;
             this.position = position;
+            this.source = source == null ? "firestore" : source;
+            this.rating = rating;
+            this.mapsUrl = mapsUrl == null ? "" : mapsUrl;
         }
+    }
+
+    private interface BackendCallback {
+        void onSuccess(JSONObject json);
+        void onError(String message);
     }
 
     private ActivityMainBinding binding;
@@ -158,6 +172,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private final Map<Integer, String> chipToCategory = new HashMap<>();
     private final List<ServiceItem> loadedServices = new ArrayList<>();
+    private final List<ServiceItem> assistantPlaces = new ArrayList<>();
+    private final Map<String, List<ServiceItem>> mapsCategoryCache = new HashMap<>();
+    private final Set<String> pendingBrowseCategories = new HashSet<>();
+    private final Map<String, ServiceItem> savedFavoriteItems = new HashMap<>();
+    private final List<JSONObject> chatHistory = new ArrayList<>();
+
     private List<ServiceItem> displayedServices = new ArrayList<>();
     private Set<String> favoriteIds = new HashSet<>();
 
@@ -166,11 +186,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean openNowOnly = false;
     private boolean nearestSortEnabled = false;
     private boolean favoritesOnlyMode = false;
+    private boolean showingAssistantResults = false;
     private boolean hasLoadedOnce = false;
-    private int mapLayerStep = 0; // 0: عادي | 1: هجين | 2: تضاريس | 3: زحمة
+    private int mapLayerStep = 0;
 
     private String currentCategory = "pharmacies";
     private String currentSearchQuery = "";
+    private String lastAssistantQuery = "";
     private Location userLocation;
     private Runnable pendingLocationAction;
 
@@ -215,13 +237,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        favoriteIds = new HashSet<>(prefs.getStringSet(KEY_FAVORITES, Collections.emptySet()));
+        loadSavedFavorites();
 
         db = FirebaseFirestore.getInstance();
         auth = FirebaseAuth.getInstance();
         httpClient = new OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(35, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
                 .build();
 
         initCategoryMaps();
@@ -253,8 +276,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     })
                     .addOnFailureListener(e -> {
                         if (isFinishing() || isDestroyed()) return;
-                        binding.tvStatus.setText("وضع عدم الاتصال (بيانات محلية)");
-                        binding.tvSyncBadge.setText("أوفلاين • الذاكرة المحلية");
+                        binding.tvSyncBadge.setText("وضع Gemini وخرائط جوجل");
                         initialLoadData();
                     });
         } else {
@@ -328,11 +350,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
 
         binding.cardCityAlert.setOnClickListener(v -> binding.cardCityAlert.setVisibility(View.GONE));
-
         binding.btnHeaderSos.setOnClickListener(v -> showEmergencyDialog());
 
         binding.tvSyncBadge.setOnClickListener(v -> {
             binding.tvSyncBadge.setText("جاري التحديث...");
+            mapsCategoryCache.remove(currentCategory);
+            showingAssistantResults = false;
             loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
             loadCityAlert(false);
         });
@@ -421,6 +444,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         .setTitle("أقسام شبرامنت (20 قسماً)")
                         .setItems(CATEGORY_LABELS, (dialog, which) -> {
                             favoritesOnlyMode = false;
+                            showingAssistantResults = false;
                             updateFeatureChipStyles();
                             binding.chipGroupFilters.check(CATEGORY_CHIP_IDS[which]);
                             binding.motionRoot.transitionToEnd();
@@ -434,29 +458,38 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             currentCategory = selected;
             favoritesOnlyMode = false;
+            showingAssistantResults = false;
             updateFeatureChipStyles();
             loadServicesByCategory(currentCategory);
         });
     }
 
-    // 4) البحث الفوري داخل الخدمات
+    // 4) البحث الفوري + البحث الذكي عبر Gemini وخرائط جوجل عند الضغط على زر البحث بالكيبورد
     private void initSearch() {
         binding.etSearchServices.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
 
             @Override
             public void afterTextChanged(Editable s) {
                 currentSearchQuery = s == null ? "" : s.toString().trim();
+                if (showingAssistantResults && !currentSearchQuery.equals(lastAssistantQuery)) {
+                    showingAssistantResults = false;
+                }
                 applyLocalFiltersAndRender();
             }
         });
 
         binding.etSearchServices.setOnEditorActionListener((tv, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                currentSearchQuery = tv.getText() == null ? "" : tv.getText().toString().trim();
-                applyLocalFiltersAndRender();
+                String typed = tv.getText() == null ? "" : tv.getText().toString().trim();
+                currentSearchQuery = typed;
                 hideKeyboard(tv);
+                if (!typed.isEmpty()) {
+                    sendQueryToAssistant(typed);
+                } else {
+                    applyLocalFiltersAndRender();
+                }
                 return true;
             }
             return false;
@@ -469,7 +502,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             openNowOnly = !openNowOnly;
             updateFeatureChipStyles();
             applyLocalFiltersAndRender();
-            toast(openNowOnly ? "تم تفعيل: المفتوح الآن فقط" : "تم عرض المفتوح والمغلق");
+            toast(openNowOnly ? "تم تفعيل: المفتوح الآن فقط" : "تم عرض الكل");
         });
 
         binding.btnFeatNearest.setOnClickListener(v -> {
@@ -496,6 +529,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.btnFeatDelivery.setOnClickListener(v -> {
             favoritesOnlyMode = false;
+            showingAssistantResults = false;
             updateFeatureChipStyles();
             binding.chipGroupFilters.check(R.id.chip_transport);
             binding.motionRoot.transitionToEnd();
@@ -506,6 +540,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.btnFeatLost.setOnClickListener(v -> {
             favoritesOnlyMode = false;
+            showingAssistantResults = false;
             updateFeatureChipStyles();
             binding.chipGroupFilters.check(R.id.chip_news_lost);
             binding.motionRoot.transitionToEnd();
@@ -514,7 +549,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.btnFeatFavorites.setOnClickListener(v -> {
             favoritesOnlyMode = !favoritesOnlyMode;
+            showingAssistantResults = false;
             updateFeatureChipStyles();
+            applyLocalFiltersAndRender();
             if (favoritesOnlyMode) {
                 loadServicesByCategory("all");
                 toast("عرض المحفوظات والمفضلة");
@@ -579,7 +616,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             toast("أضف رقم طوارئ الغاز في GAS_EMERGENCY_NUMBER داخل MainActivity.java أولاً");
             return;
         }
-        startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone)));
+        try {
+            startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.trim())));
+        } catch (ActivityNotFoundException e) {
+            toast("لا يوجد تطبيق اتصال على هذا الجهاز");
+        }
     }
 
     private void showEmergencyDialog() {
@@ -591,7 +632,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .show();
     }
 
-    // جلب الخدمات من Firestore
+    // جلب الخدمات من Firestore + تعبئة تلقائية من خرائط جوجل إن كانت القائمة قليلة أو فارغة
     private void loadServicesByCategory(String category) {
         binding.tvStatus.setText("جاري تحديث القسم...");
         (category.equals("all")
@@ -600,6 +641,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .get()
                 .addOnSuccessListener(querySnapshot -> {
                     if (isFinishing() || isDestroyed()) return;
+                    if (!favoritesOnlyMode && !category.equals(currentCategory)) return;
+
                     loadedServices.clear();
                     for (QueryDocumentSnapshot doc : querySnapshot) {
                         String name = doc.getString("name");
@@ -612,31 +655,106 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         Double lng = doc.getDouble("lng");
                         LatLng pos = (lat != null && lng != null) ? new LatLng(lat, lng) : null;
                         loadedServices.add(new ServiceItem(
-                                doc.getId(), name, cat == null ? "" : cat,
-                                phone, address, Boolean.TRUE.equals(isOpen), pos));
+                                doc.getId(), name, cat, phone, address, isOpen, pos, "firestore", 0.0, ""));
                     }
                     String time = new SimpleDateFormat("h:mm a", Locale.US).format(new Date());
                     binding.tvSyncBadge.setText("متزامن • " + time);
                     applyLocalFiltersAndRender();
+
+                    if (!favoritesOnlyMode && loadedServices.size() < 3) {
+                        fetchCategoryFromGoogleMaps(category);
+                    }
                 })
                 .addOnFailureListener(e -> {
                     if (isFinishing() || isDestroyed()) return;
-                    binding.tvStatus.setText("تعذر التحديث — يعمل من الذاكرة المحلية");
-                    binding.tvSyncBadge.setText("أوفلاين • الذاكرة المحلية");
+                    binding.tvSyncBadge.setText("خرائط جوجل + Gemini");
                     applyLocalFiltersAndRender();
+                    if (!favoritesOnlyMode) {
+                        fetchCategoryFromGoogleMaps(category);
+                    }
                 });
     }
 
+    private void fetchCategoryFromGoogleMaps(String category) {
+        if (mapsCategoryCache.containsKey(category) || pendingBrowseCategories.contains(category)) {
+            return;
+        }
+        pendingBrowseCategories.add(category);
+        if (loadedServices.isEmpty() && !showingAssistantResults) {
+            binding.tvStatus.setText("جاري جلب أماكن شبرامنت من خرائط جوجل...");
+        }
+
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "browse_category");
+            payload.put("category_hint", category);
+            attachUserLocation(payload);
+        } catch (JSONException e) {
+            pendingBrowseCategories.remove(category);
+            return;
+        }
+
+        sendBackendRequest(payload, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                pendingBrowseCategories.remove(category);
+                List<ServiceItem> mapsPlaces = parsePlacesArray(json.optJSONArray("places"));
+                if (!mapsPlaces.isEmpty()) {
+                    mapsCategoryCache.put(category, mapsPlaces);
+                    String time = new SimpleDateFormat("h:mm a", Locale.US).format(new Date());
+                    binding.tvSyncBadge.setText("خرائط جوجل • " + time);
+                }
+                if (category.equals(currentCategory) && !favoritesOnlyMode && !showingAssistantResults) {
+                    applyLocalFiltersAndRender();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                pendingBrowseCategories.remove(category);
+                if (category.equals(currentCategory) && !favoritesOnlyMode && !showingAssistantResults
+                        && loadedServices.isEmpty()) {
+                    binding.tvStatus.setText("تعذر جلب القسم من خرائط جوجل — جرّب البحث أو الصوت");
+                }
+            }
+        });
+    }
+
     private void applyLocalFiltersAndRender() {
+        List<ServiceItem> sourceList = new ArrayList<>();
+
+        if (favoritesOnlyMode) {
+            Map<String, ServiceItem> uniqueFavs = new HashMap<>(savedFavoriteItems);
+            for (ServiceItem item : loadedServices) {
+                if (favoriteIds.contains(item.id)) {
+                    uniqueFavs.put(item.id, item);
+                }
+            }
+            sourceList.addAll(uniqueFavs.values());
+        } else if (showingAssistantResults) {
+            sourceList.addAll(assistantPlaces);
+        } else {
+            Set<String> seenNames = new HashSet<>();
+            for (ServiceItem item : loadedServices) {
+                String key = item.name.toLowerCase(Locale.ROOT).trim();
+                if (seenNames.add(key)) sourceList.add(item);
+            }
+            List<ServiceItem> cachedMaps = mapsCategoryCache.get(currentCategory);
+            if (cachedMaps != null) {
+                for (ServiceItem item : cachedMaps) {
+                    String key = item.name.toLowerCase(Locale.ROOT).trim();
+                    if (seenNames.add(key)) sourceList.add(item);
+                }
+            }
+        }
+
         List<ServiceItem> filtered = new ArrayList<>();
         String query = currentSearchQuery.toLowerCase(Locale.ROOT);
 
-        for (ServiceItem item : loadedServices) {
-            if (favoritesOnlyMode && !favoriteIds.contains(item.id)) continue;
-            if (openNowOnly && !item.isOpen) continue;
-            if (!query.isEmpty()) {
-                String haystack = (item.name + " " + (item.address == null ? "" : item.address)
-                        + " " + (item.phone == null ? "" : item.phone)).toLowerCase(Locale.ROOT);
+        for (ServiceItem item : sourceList) {
+            if (openNowOnly && !Boolean.TRUE.equals(item.isOpen)) continue;
+            if (!showingAssistantResults && !query.isEmpty()) {
+                String haystack = (item.name + " " + item.address + " " + item.phone).toLowerCase(Locale.ROOT);
                 if (!haystack.contains(query)) continue;
             }
             filtered.add(item);
@@ -657,19 +775,25 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int count = 0;
         for (ServiceItem item : filtered) {
             count++;
-            addAnimatedServiceCard(item, count * 45L);
+            addAnimatedServiceCard(item, count * 40L);
         }
 
         if (count > 0) {
-            binding.tvStatus.setText((favoritesOnlyMode ? "المفضلة: " : "متاح ") + count + " خدمة");
+            if (favoritesOnlyMode) {
+                binding.tvStatus.setText("المفضلة: " + count + " مكان");
+            } else if (showingAssistantResults) {
+                binding.tvStatus.setText("نتائج Gemini وخرائط جوجل: " + count);
+            } else {
+                binding.tvStatus.setText("متاح " + count + " مكان وخدمة");
+            }
         } else if (favoritesOnlyMode) {
-            binding.tvStatus.setText("لا توجد خدمات محفوظة في المفضلة بعد (اضغط ☆ على أي خدمة)");
+            binding.tvStatus.setText("لا توجد أماكن محفوظة في المفضلة بعد (اضغط ☆ على أي بطاقة)");
         } else if (!currentSearchQuery.isEmpty()) {
-            binding.tvStatus.setText("لا توجد نتائج مطابقة للبحث: " + currentSearchQuery);
+            binding.tvStatus.setText("اضغط زر البحث في الكيبورد أو اسأل بالصوت للبحث عبر Gemini وخرائط جوجل");
         } else if (openNowOnly) {
-            binding.tvStatus.setText("لا توجد خدمات مفتوحة حالياً في هذا القسم");
-        } else {
-            binding.tvStatus.setText("لا توجد بيانات مسجلة بعد لهذا القسم");
+            binding.tvStatus.setText("لا توجد أماكن مؤكَّد أنها مفتوحة الآن في هذا القسم");
+        } else if (!pendingBrowseCategories.contains(currentCategory)) {
+            binding.tvStatus.setText("جرّب البحث بالصوت أو الكتابة عبر Gemini");
         }
     }
 
@@ -678,10 +802,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         googleMap.clear();
         for (ServiceItem item : items) {
             if (item.position != null) {
+                String snippet = item.isOpen == null
+                        ? ("google_maps".equals(item.source) ? "خرائط جوجل" : "شبرامنت لايف")
+                        : (item.isOpen ? "مفتوح الآن" : "مغلق حالياً");
                 googleMap.addMarker(new MarkerOptions()
                         .position(item.position)
                         .title(item.name)
-                        .snippet(item.isOpen ? "مفتوح الآن" : "مغلق حالياً"));
+                        .snippet(snippet));
             }
         }
     }
@@ -702,13 +829,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
 
+        String statusSuffix = item.isOpen == null
+                ? ""
+                : (item.isOpen ? "  ● مفتوح" : "  ○ مغلق");
+
         TextView tvName = new TextView(this);
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tvName.setLayoutParams(nameLp);
-        tvName.setText(item.name + (item.isOpen ? "  ● مفتوح" : "  ○ مغلق"));
+        tvName.setText(item.name + statusSuffix);
         tvName.setTextSize(15f);
-        tvName.setTextColor(item.isOpen ? Color.parseColor("#0F6E56") : Color.GRAY);
+        tvName.setTextColor(Boolean.FALSE.equals(item.isOpen) ? Color.GRAY : Color.parseColor("#0F6E56"));
         titleRow.addView(tvName);
 
         boolean isFav = favoriteIds.contains(item.id);
@@ -719,37 +850,39 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         btnFav.setMinWidth(dp(42));
         btnFav.setMinimumWidth(dp(42));
         btnFav.setPadding(0, 0, 0, 0);
-        btnFav.setOnClickListener(v -> toggleFavorite(item.id));
+        btnFav.setOnClickListener(v -> toggleFavorite(item));
         titleRow.addView(btnFav);
 
         row.addView(titleRow);
 
         StringBuilder meta = new StringBuilder();
-        if (item.address != null && !item.address.trim().isEmpty()) {
-            meta.append(item.address);
+        meta.append("google_maps".equals(item.source) ? "خرائط جوجل" : "شبرامنت لايف");
+        if (item.rating > 0) {
+            meta.append(" • ★ ").append(String.format(Locale.US, "%.1f", item.rating));
         }
         if (nearestSortEnabled && userLocation != null && item.position != null) {
             float meters = distanceMetersFromUser(item.position);
             if (meters < Float.MAX_VALUE) {
-                if (meta.length() > 0) meta.append(" • ");
-                meta.append(meters < 1000
+                meta.append(" • ").append(meters < 1000
                         ? Math.round(meters) + " م"
                         : String.format(Locale.US, "%.1f كم", meters / 1000f));
             }
         }
-        if (meta.length() > 0) {
-            TextView tvMeta = new TextView(this);
-            tvMeta.setText(meta.toString());
-            tvMeta.setTextSize(12.5f);
-            tvMeta.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary, Color.GRAY));
-            row.addView(tvMeta);
+        if (!item.address.trim().isEmpty()) {
+            meta.append("\n").append(item.address);
         }
+
+        TextView tvMeta = new TextView(this);
+        tvMeta.setText(meta.toString());
+        tvMeta.setTextSize(12.5f);
+        tvMeta.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary, Color.GRAY));
+        row.addView(tvMeta);
 
         LinearLayout actionsRow = new LinearLayout(this);
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
         actionsRow.setPadding(0, dp(6), 0, 0);
 
-        if (item.phone != null && !item.phone.trim().isEmpty()) {
+        if (!item.phone.trim().isEmpty()) {
             MaterialButton btnCall = new MaterialButton(this);
             btnCall.setText("اتصال: " + item.phone);
             btnCall.setTextColor(Color.parseColor("#0F6E56"));
@@ -760,18 +893,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             actionsRow.addView(btnCall);
         }
 
-        if (item.position != null) {
+        if (item.position != null || !item.mapsUrl.isEmpty()) {
             MaterialButton btnDir = new MaterialButton(this);
             LinearLayout.LayoutParams dirLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            dirLp.setMarginStart(dp(8));
+            if (actionsRow.getChildCount() > 0) dirLp.setMarginStart(dp(8));
             btnDir.setLayoutParams(dirLp);
             btnDir.setText("الاتجاهات");
             btnDir.setTextColor(Color.WHITE);
             btnDir.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#0F6E56")));
             btnDir.setCornerRadius(dp(12));
             btnDir.setElevation(0f);
-            btnDir.setOnClickListener(v -> openDirections(item.position));
+            btnDir.setOnClickListener(v -> openDirections(item));
             actionsRow.addView(btnDir);
         }
 
@@ -784,43 +917,97 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             if (item.position != null) {
                 binding.motionRoot.transitionToStart();
                 flyCameraTo(item.position, 17f, 52f, 25f);
+            } else if (!item.mapsUrl.isEmpty()) {
+                openDirections(item);
             }
         });
 
         card.setAlpha(0f);
-        card.setTranslationY(dp(18));
+        card.setTranslationY(dp(16));
         binding.llServicesContainer.addView(card);
         card.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay(Math.min(delayMs, 350L))
-                .setDuration(300)
+                .setStartDelay(Math.min(delayMs, 320L))
+                .setDuration(280)
                 .setInterpolator(new OvershootInterpolator(0.8f))
                 .start();
     }
 
-    private void toggleFavorite(String serviceId) {
-        if (favoriteIds.contains(serviceId)) {
-            favoriteIds.remove(serviceId);
+    private void loadSavedFavorites() {
+        favoriteIds = new HashSet<>(prefs.getStringSet(KEY_FAVORITES, Collections.emptySet()));
+        savedFavoriteItems.clear();
+        String rawJson = prefs.getString(KEY_FAVORITE_PLACES_JSON, "[]");
+        try {
+            JSONArray arr = new JSONArray(rawJson);
+            for (ServiceItem item : parsePlacesArray(arr)) {
+                savedFavoriteItems.put(item.id, item);
+                favoriteIds.add(item.id);
+            }
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private void persistFavorites() {
+        JSONArray arr = new JSONArray();
+        for (ServiceItem item : savedFavoriteItems.values()) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("id", item.id);
+                obj.put("name", item.name);
+                obj.put("category", item.category);
+                obj.put("phone", item.phone);
+                obj.put("address", item.address);
+                obj.put("source", item.source);
+                obj.put("rating", item.rating);
+                obj.put("maps_url", item.mapsUrl);
+                if (item.isOpen != null) obj.put("isOpen", item.isOpen);
+                if (item.position != null) {
+                    obj.put("lat", item.position.latitude);
+                    obj.put("lng", item.position.longitude);
+                }
+                arr.put(obj);
+            } catch (JSONException ignored) {
+            }
+        }
+        prefs.edit()
+                .putStringSet(KEY_FAVORITES, new HashSet<>(favoriteIds))
+                .putString(KEY_FAVORITE_PLACES_JSON, arr.toString())
+                .apply();
+    }
+
+    private void toggleFavorite(ServiceItem item) {
+        if (favoriteIds.contains(item.id)) {
+            favoriteIds.remove(item.id);
+            savedFavoriteItems.remove(item.id);
             toast("تمت الإزالة من المفضلة");
         } else {
-            favoriteIds.add(serviceId);
+            favoriteIds.add(item.id);
+            savedFavoriteItems.put(item.id, item);
             toast("تم الحفظ في المفضلة");
         }
-        prefs.edit().putStringSet(KEY_FAVORITES, new HashSet<>(favoriteIds)).apply();
+        persistFavorites();
         applyLocalFiltersAndRender();
     }
 
-    private void openDirections(LatLng target) {
-        Uri navUri = Uri.parse("google.navigation:q=" + target.latitude + "," + target.longitude);
-        Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
-        mapIntent.setPackage("com.google.android.apps.maps");
-        if (mapIntent.resolveActivity(getPackageManager()) != null) {
-            startActivity(mapIntent);
-        } else {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
-                            + target.latitude + "," + target.longitude)));
+    private void openDirections(ServiceItem item) {
+        try {
+            if (item.position != null) {
+                Uri navUri = Uri.parse("google.navigation:q=" + item.position.latitude + "," + item.position.longitude);
+                Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
+                mapIntent.setPackage("com.google.android.apps.maps");
+                if (mapIntent.resolveActivity(getPackageManager()) != null) {
+                    startActivity(mapIntent);
+                } else {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
+                                    + item.position.latitude + "," + item.position.longitude)));
+                }
+            } else if (!item.mapsUrl.isEmpty()) {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(item.mapsUrl)));
+            }
+        } catch (ActivityNotFoundException e) {
+            toast("لا يوجد تطبيق خرائط أو متصفح لفتح الاتجاهات");
         }
     }
 
@@ -833,7 +1020,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (isFinishing() || isDestroyed()) return;
                     if (snapshot.isEmpty()) {
                         if (showFeedbackIfEmpty) {
-                            binding.tvCityAlert.setText("لا توجد تنبيهات عاجلة حالياً • أضف مستنداً في city_alerts لعرضه هنا.");
+                            binding.tvCityAlert.setText("لا توجد تنبيهات عاجلة حالياً.");
                         } else {
                             binding.cardCityAlert.setVisibility(View.GONE);
                         }
@@ -850,12 +1037,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .addOnFailureListener(e -> {
                     if (isFinishing() || isDestroyed()) return;
                     if (showFeedbackIfEmpty) {
-                        binding.tvCityAlert.setText("تعذر جلب التنبيهات حالياً — تحقق من الإنترنت وصلاحيات Firestore.");
+                        binding.tvCityAlert.setText("تعذر جلب التنبيهات حالياً — تحقق من الإنترنت.");
                     }
                 });
     }
 
-    // لوحة الأسعار (تُقرأ من collection: market_prices)
+    // لوحة الأسعار
     private void showMarketPricesDialog() {
         db.collection("market_prices")
                 .get()
@@ -882,10 +1069,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     showSimpleDialog("بورصة وأسعار اليوم", result);
                 })
                 .addOnFailureListener(e ->
-                        showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن — تحقق من الإنترنت وصلاحيات Firestore."));
+                        showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن — تحقق من الإنترنت."));
     }
 
-    // نداءات التبرع بالدم (تُقرأ من collection: blood_requests)
+    // نداءات التبرع بالدم
     private void showBloodRequestsDialog() {
         db.collection("blood_requests")
                 .get()
@@ -893,7 +1080,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (isFinishing() || isDestroyed()) return;
                     if (snapshot.isEmpty()) {
                         showSimpleDialog("نداءات التبرع بالدم",
-                                "لا توجد نداءات عاجلة حالياً.\nيمكنك إرسال نداء جديد من زر \"بلّغ عن مشكلة بالبلد\" أو إضافة مجموعة blood_requests في Firestore.");
+                                "لا توجد نداءات عاجلة حالياً.");
                         return;
                     }
                     StringBuilder sb = new StringBuilder();
@@ -912,7 +1099,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         showSimpleDialog("نداءات التبرع بالدم", "تعذر جلب النداءات حالياً."));
     }
 
-    // مواقيت الصلاة التقديرية لشبرامنت محلياً بدون إنترنت
+    // مواقيت الصلاة التقديرية محلياً بدون إنترنت
     private void showPrayerTimesDialog() {
         Calendar cal = Calendar.getInstance();
         int year = cal.get(Calendar.YEAR);
@@ -988,7 +1175,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return String.format(Locale.US, "%d:%02d %s", h12, min, period);
     }
 
-    // نموذج تسجيل نشاط جديد (يرسل إلى collection: business_requests)
+    // تسجيل نشاط جديد
     private void showAddBusinessDialog() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
@@ -1050,7 +1237,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .show();
     }
 
-    // نموذج بلاغ مواطن (يرسل إلى collection: city_reports)
+    // بلاغ مواطن
     private void showCitizenReportDialog(String title) {
         ScrollView scroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
@@ -1089,7 +1276,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     db.collection("city_reports")
                             .add(report)
                             .addOnSuccessListener(ref -> toast("تم استلام بلاغك بنجاح"))
-                            .addOnFailureListener(e -> toast("تعذر إرسال البلاغ — تحقق من الإنترنت وصلاحيات city_reports"));
+                            .addOnFailureListener(e -> toast("تعذر إرسال البلاغ — تحقق من الإنترنت."));
                 })
                 .show();
     }
@@ -1104,7 +1291,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return et;
     }
 
-    // المساعد الصوتي
+    // المساعد الصوتي (Gemini + Google Maps)
     private void initTts() {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
@@ -1118,7 +1305,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void initVoiceButton() {
+        binding.cardAssistantReply.setOnClickListener(v -> {
+            if (tts != null && tts.isSpeaking()) {
+                tts.stop();
+                toast("تم إيقاف الصوت");
+            }
+        });
+
         binding.fabVoice.setOnClickListener(v -> {
+            if (tts != null) tts.stop();
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
@@ -1179,69 +1374,187 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void sendQueryToAssistant(String spokenText) {
-        binding.tvStatus.setText("سؤالك: " + spokenText);
-        if (BACKEND_URL.contains("YOUR_BACKEND_DOMAIN")) {
-            showAssistantReply("الصوت يعمل بنجاح، لكن رابط الخادم (BACKEND_URL) في MainActivity.java ما زال افتراضياً. ضع رابط الـ API الخاص بك لتفعيل الرد الذكي.", null);
-            return;
-        }
-        FirebaseUser user = auth.getCurrentUser();
-        if (user == null) {
-            showAssistantReply("جاري تجهيز الاتصال، حاول مرة أخرى بعد ثوانٍ.", null);
+        String cleanQuery = spokenText == null ? "" : spokenText.trim();
+        if (cleanQuery.isEmpty()) return;
+
+        if (tts != null) tts.stop();
+        binding.tvStatus.setText("جاري البحث والتفكير بـ Gemini: " + cleanQuery);
+        TransitionManager.beginDelayedTransition(binding.sheetCard, new AutoTransition());
+        binding.cardAssistantReply.setVisibility(View.VISIBLE);
+        binding.tvAssistantReply.setText("جاري سؤال Gemini والبحث على خرائط جوجل...");
+
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "assistant");
+            payload.put("query", cleanQuery);
+            payload.put("category_hint", currentCategory);
+            attachUserLocation(payload);
+            if (!chatHistory.isEmpty()) {
+                JSONArray histArr = new JSONArray();
+                for (JSONObject msg : chatHistory) histArr.put(msg);
+                payload.put("history", histArr);
+            }
+        } catch (JSONException e) {
+            showAssistantReply("حدث خطأ أثناء تجهيز السؤال.", null);
             return;
         }
 
-        user.getIdToken(false).addOnSuccessListener(tokenResult -> {
-            String idToken = tokenResult.getToken();
-            if (idToken == null || idToken.isEmpty()) return;
+        sendBackendRequest(payload, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                String reply = json.optString("reply_ar", "مفيش نتيجة مطابقة دلوقتي.");
+                LatLng target = null;
+                if (!json.isNull("lat") && !json.isNull("lng")) {
+                    double lat = json.optDouble("lat");
+                    double lng = json.optDouble("lng");
+                    if (isFiniteCompat(lat) && isFiniteCompat(lng)) {
+                        target = new LatLng(lat, lng);
+                    }
+                }
 
-            JSONObject payload = new JSONObject();
-            try {
-                payload.put("query", spokenText);
-                payload.put("category_hint", currentCategory);
-            } catch (JSONException e) {
-                return;
+                appendHistory("user", cleanQuery);
+                appendHistory("assistant", reply);
+
+                List<ServiceItem> places = parsePlacesArray(json.optJSONArray("places"));
+                if (!places.isEmpty()) {
+                    assistantPlaces.clear();
+                    assistantPlaces.addAll(places);
+                    showingAssistantResults = true;
+                    favoritesOnlyMode = false;
+                    lastAssistantQuery = currentSearchQuery;
+                    updateFeatureChipStyles();
+                    applyLocalFiltersAndRender();
+                }
+
+                showAssistantReply(reply, target);
             }
 
-            Request request = new Request.Builder()
-                    .url(BACKEND_URL)
-                    .addHeader("Authorization", "Bearer " + idToken)
-                    .post(RequestBody.create(payload.toString(), JSON))
-                    .build();
+            @Override
+            public void onError(String message) {
+                showAssistantReply(message, null);
+            }
+        });
+    }
 
-            httpClient.newCall(request).enqueue(new Callback() {
-                @Override
-                public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                    runOnUiThread(() -> showAssistantReply(
-                            "تعذر الوصول للمساعد حالياً. يمكنك تصفح القائمة المحفوظة بدون إنترنت.", null));
-                }
-
-                @Override
-                public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                    final boolean ok = response.isSuccessful();
-                    final String body;
-                    try (ResponseBody rb = response.body()) {
-                        body = rb != null ? rb.string() : "{}";
+    private void sendBackendRequest(JSONObject payload, BackendCallback callback) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user != null) {
+            user.getIdToken(false)
+                    .addOnSuccessListener(res -> executeBackendPost(payload, res.getToken(), callback))
+                    .addOnFailureListener(e -> executeBackendPost(payload, null, callback));
+            return;
+        }
+        // محاولة تسجيل دخول مجهول سريعاً، مع الإرسال حتى لو لم يُفعَّل Anonymous بعد
+        auth.signInAnonymously()
+                .addOnSuccessListener(authResult -> {
+                    FirebaseUser newUser = authResult.getUser();
+                    if (newUser != null) {
+                        newUser.getIdToken(false)
+                                .addOnSuccessListener(res -> executeBackendPost(payload, res.getToken(), callback))
+                                .addOnFailureListener(e -> executeBackendPost(payload, null, callback));
+                    } else {
+                        executeBackendPost(payload, null, callback);
                     }
-                    runOnUiThread(() -> {
+                })
+                .addOnFailureListener(e -> executeBackendPost(payload, null, callback));
+    }
+
+    private void executeBackendPost(JSONObject payload, String idToken, BackendCallback callback) {
+        Request.Builder reqBuilder = new Request.Builder()
+                .url(BACKEND_URL)
+                .post(RequestBody.create(payload.toString(), JSON));
+        if (idToken != null && !idToken.isEmpty()) {
+            reqBuilder.addHeader("Authorization", "Bearer " + idToken);
+        }
+
+        httpClient.newCall(reqBuilder.build()).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    callback.onError("تعذر الوصول للخادم حالياً — تحقق من الإنترنت.");
+                });
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                final boolean ok = response.isSuccessful();
+                final int code = response.code();
+                final String body;
+                try (ResponseBody rb = response.body()) {
+                    body = rb != null ? rb.string() : "{}";
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    try {
+                        JSONObject json = new JSONObject(body);
                         if (!ok) {
-                            showAssistantReply("حدث خطأ مؤقت بالخادم، جرّب بعد قليل.", null);
+                            String errMsg = json.optString("reply_ar", "حدث خطأ مؤقت بالخادم (" + code + ").");
+                            callback.onError(errMsg);
                             return;
                         }
-                        try {
-                            JSONObject json = new JSONObject(body);
-                            String reply = json.optString("reply_ar", "مفيش نتيجة مطابقة دلوقتي.");
-                            LatLng target = null;
-                            if (!json.isNull("lat") && !json.isNull("lng")) {
-                                target = new LatLng(json.getDouble("lat"), json.getDouble("lng"));
-                            }
-                            showAssistantReply(reply, target);
-                        } catch (JSONException e) {
-                            showAssistantReply("تعذر قراءة الرد.", null);
-                        }
-                    });
-                }
-            });
+                        callback.onSuccess(json);
+                    } catch (JSONException e) {
+                        callback.onError("تعذر قراءة رد الخادم.");
+                    }
+                });
+            }
         });
+    }
+
+    private void attachUserLocation(JSONObject payload) throws JSONException {
+        Location loc = userLocation != null ? userLocation : getLastKnownUserLocation();
+        if (loc != null) {
+            userLocation = loc;
+            payload.put("user_lat", loc.getLatitude());
+            payload.put("user_lng", loc.getLongitude());
+        }
+    }
+
+    private List<ServiceItem> parsePlacesArray(JSONArray arr) {
+        List<ServiceItem> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject obj = arr.optJSONObject(i);
+            if (obj == null) continue;
+            String name = obj.optString("name", "").trim();
+            if (name.isEmpty()) continue;
+
+            String id = obj.optString("id", "gmap_" + name.hashCode());
+            String category = obj.optString("category", "");
+            String phone = obj.optString("phone", "");
+            String address = obj.optString("address", "");
+            String source = obj.optString("source", "google_maps");
+            String mapsUrl = obj.optString("mapsUrl", obj.optString("maps_url", ""));
+            Boolean isOpen = obj.isNull("isOpen") ? null : obj.optBoolean("isOpen");
+            double rating = obj.optDouble("rating", 0.0);
+            if (!isFiniteCompat(rating)) rating = 0.0;
+
+            LatLng pos = null;
+            if (!obj.isNull("lat") && !obj.isNull("lng")) {
+                double lat = obj.optDouble("lat");
+                double lng = obj.optDouble("lng");
+                if (isFiniteCompat(lat) && isFiniteCompat(lng)) {
+                    pos = new LatLng(lat, lng);
+                }
+            }
+
+            out.add(new ServiceItem(id, name, category, phone, address, isOpen, pos, source, rating, mapsUrl));
+        }
+        return out;
+    }
+
+    private void appendHistory(String role, String text) {
+        try {
+            JSONObject msg = new JSONObject();
+            msg.put("role", role);
+            msg.put("text", text.length() > 260 ? text.substring(0, 260) : text);
+            chatHistory.add(msg);
+            while (chatHistory.size() > 6) {
+                chatHistory.remove(0);
+            }
+        } catch (JSONException ignored) {
+        }
     }
 
     private void showAssistantReply(String reply, LatLng target) {
@@ -1292,6 +1605,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 userLocation.getLatitude(), userLocation.getLongitude(),
                 target.latitude, target.longitude, res);
         return res[0];
+    }
+
+    private boolean isFiniteCompat(double v) {
+        return !Double.isNaN(v) && !Double.isInfinite(v);
     }
 
     private int resolveThemeColor(int attrResId, int fallbackColor) {
