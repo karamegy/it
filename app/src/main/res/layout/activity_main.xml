@@ -16,7 +16,7 @@
         android:background="?attr/colorSurface"
         app:layoutDescription="@xml/activity_main_scene">
 
-        <!-- 1) الشريط العلوي البسيط مثل Gemini: زر القائمة الجانبية + الاسم + إجراءات سريعة -->
+        <!-- 1) الشريط العلوي البسيط مثل Gemini: زر القائمة الجانبية + الاسم + إجراءات سريعة + الحساب -->
         <LinearLayout
             android:id="@+id/header_container"
             android:layout_width="0dp"
@@ -60,7 +60,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="مدعوم بـ Gemini وخرائط جوجل"
+                    android:text="دليل شبرامنت الموثق • مدعوم بـ Gemini"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorPrimary" />
             </LinearLayout>
@@ -83,9 +83,48 @@
                 android:contentDescription="أرقام الطوارئ الفورية"
                 android:src="@android:drawable/ic_menu_call"
                 app:tint="#DC2626" />
+
+            <!-- زر حساب جوجل / صورة صاحب النشاط -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/btn_header_account"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
+                android:clickable="true"
+                android:contentDescription="حساب جوجل وبروفايل النشاط"
+                android:focusable="true"
+                app:cardBackgroundColor="?attr/colorPrimaryContainer"
+                app:cardCornerRadius="17dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorPrimary"
+                app:strokeWidth="1dp">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <TextView
+                        android:id="@+id/tv_header_avatar_fallback"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:text="G"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <ImageView
+                        android:id="@+id/iv_header_avatar"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="صورة حساب جوجل"
+                        android:scaleType="centerCrop"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
-        <!-- 2) بطاقة الخريطة التفاعلية (الواجهة الأساسية) -->
+        <!-- 2) بطاقة الخريطة التفاعلية (عرض دبابيس الأنشطة فقط عبر Maps SDK) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/map_card"
             android:layout_width="0dp"
@@ -112,82 +151,95 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
 
-                <!-- شريط التنبيه العاجل فوق الخريطة -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/card_city_alert"
+                <!-- طبقة علوية منظمة لمنع تداخل التنبيه العاجل مع شارة المزامنة وأزرار الخريطة -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="top"
-                    android:layout_marginStart="12dp"
-                    android:layout_marginTop="10dp"
-                    android:layout_marginEnd="12dp"
-                    android:visibility="gone"
-                    app:cardBackgroundColor="#FEF3C7"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="4dp"
-                    app:strokeColor="#F59E0B"
-                    app:strokeWidth="1dp">
-
-                    <TextView
-                        android:id="@+id/tv_city_alert"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:paddingStart="12dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="8dp"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="#78350F"
-                        android:textStyle="bold" />
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- شارة حالة المزامنة -->
-                <TextView
-                    android:id="@+id/tv_sync_badge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|start"
-                    android:layout_margin="12dp"
-                    android:background="@drawable/bg_pill_badge"
-                    android:paddingStart="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="6dp"
-                    android:text="Gemini • خرائط جوجل"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <!-- أدوات التحكم بالخريطة -->
-                <LinearLayout
-                    android:id="@+id/ll_map_controls"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|end"
-                    android:layout_margin="12dp"
                     android:orientation="vertical">
 
-                    <ImageButton
-                        android:id="@+id/btn_map_my_location"
-                        style="@style/CityMapControlButton"
-                        android:layout_marginBottom="8dp"
-                        android:contentDescription="موقعي الحالي"
-                        android:src="@android:drawable/ic_menu_mylocation" />
+                    <!-- شريط التنبيه العاجل فوق الخريطة -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/card_city_alert"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginTop="10dp"
+                        android:layout_marginEnd="12dp"
+                        android:visibility="gone"
+                        app:cardBackgroundColor="#FEF3C7"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="4dp"
+                        app:strokeColor="#F59E0B"
+                        app:strokeWidth="1dp">
 
-                    <ImageButton
-                        android:id="@+id/btn_map_layers"
-                        style="@style/CityMapControlButton"
-                        android:layout_marginBottom="8dp"
-                        android:contentDescription="تبديل عرض الخريطة والزحمة"
-                        android:src="@android:drawable/ic_menu_mapmode" />
+                        <TextView
+                            android:id="@+id/tv_city_alert"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:paddingStart="12dp"
+                            android:paddingTop="8dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="8dp"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="#78350F"
+                            android:textStyle="bold" />
+                    </com.google.android.material.card.MaterialCardView>
 
-                    <ImageButton
-                        android:id="@+id/btn_map_reset"
-                        style="@style/CityMapControlButton"
-                        android:contentDescription="العودة لمركز شبرامنت"
-                        android:src="@android:drawable/ic_menu_compass" />
+                    <!-- صف شارة الحالة وأدوات التحكم بالخريطة -->
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                        <!-- شارة حالة المزامنة -->
+                        <TextView
+                            android:id="@+id/tv_sync_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|start"
+                            android:layout_margin="12dp"
+                            android:background="@drawable/bg_pill_badge"
+                            android:paddingStart="12dp"
+                            android:paddingTop="6dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="6dp"
+                            android:text="دليل شبرامنت • Gemini"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <!-- أدوات التحكم بالخريطة -->
+                        <LinearLayout
+                            android:id="@+id/ll_map_controls"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="12dp"
+                            android:orientation="vertical">
+
+                            <ImageButton
+                                android:id="@+id/btn_map_my_location"
+                                style="@style/CityMapControlButton"
+                                android:layout_marginBottom="8dp"
+                                android:contentDescription="موقعي الحالي"
+                                android:src="@android:drawable/ic_menu_mylocation" />
+
+                            <ImageButton
+                                android:id="@+id/btn_map_layers"
+                                style="@style/CityMapControlButton"
+                                android:layout_marginBottom="8dp"
+                                android:contentDescription="تبديل عرض الخريطة والزحمة"
+                                android:src="@android:drawable/ic_menu_mapmode" />
+
+                            <ImageButton
+                                android:id="@+id/btn_map_reset"
+                                style="@style/CityMapControlButton"
+                                android:contentDescription="العودة لمركز شبرامنت"
+                                android:src="@android:drawable/ic_menu_compass" />
+                        </LinearLayout>
+                    </FrameLayout>
                 </LinearLayout>
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -242,7 +294,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="اسأل Gemini عن أي مكان أو خدمة في شبرامنت"
+                            android:text="اسأل Gemini عن أي محل أو منتج أو سعر في شبرامنت"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -289,7 +341,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:hint="اسأل Gemini أو ابحث عن مكان..."
+                            android:hint="اسأل Gemini عن محل أو سعر..."
                             app:boxBackgroundMode="none"
                             app:endIconMode="clear_text"
                             app:hintEnabled="false"
@@ -300,7 +352,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:background="@android:color/transparent"
-                                android:hint="اسأل Gemini عن شبرامنت..."
+                                android:hint="اسأل Gemini عن محل أو سعر أو خدمة..."
                                 android:imeOptions="actionSearch"
                                 android:inputType="text"
                                 android:maxLines="1"
@@ -369,7 +421,7 @@
         </com.google.android.material.card.MaterialCardView>
     </androidx.constraintlayout.motion.widget.MotionLayout>
 
-    <!-- ==================== القائمة الجانبية مثل Gemini (تضم كل الأقسام والمميزات) ==================== -->
+    <!-- ==================== القائمة الجانبية مثل Gemini (تضم الحساب والأقسام والمميزات) ==================== -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navigation_drawer"
         android:layout_width="320dp"
@@ -405,9 +457,158 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="كل الأقسام والأدوات في مكان واحد"
+                    android:text="كل الأقسام والأدوات وحساب نشاطك في مكان واحد"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <!-- 0) بطاقة تسجيل الدخول بجوجل وإدارة بروفايل النشاط التجاري والإدارة -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_account_profile"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                    app:cardCornerRadius="18dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="44dp"
+                                android:layout_height="44dp"
+                                app:cardBackgroundColor="?attr/colorPrimaryContainer"
+                                app:cardCornerRadius="22dp"
+                                app:cardElevation="0dp"
+                                app:strokeColor="?attr/colorPrimary"
+                                app:strokeWidth="1dp">
+
+                                <FrameLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent">
+
+                                    <TextView
+                                        android:id="@+id/tv_drawer_avatar_fallback"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:gravity="center"
+                                        android:text="G"
+                                        android:textColor="?attr/colorPrimary"
+                                        android:textSize="18sp"
+                                        android:textStyle="bold" />
+
+                                    <ImageView
+                                        android:id="@+id/iv_drawer_avatar"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent"
+                                        android:contentDescription="صورة حساب جوجل"
+                                        android:scaleType="centerCrop"
+                                        android:visibility="gone" />
+                                </FrameLayout>
+                            </com.google.android.material.card.MaterialCardView>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tv_account_name"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="حساب صاحب النشاط"
+                                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tv_account_email"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="سجّل بجوجل لإضافة نشاطك وتوثيقه"
+                                    android:textAppearance="?attr/textAppearanceBodySmall"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                                <TextView
+                                    android:id="@+id/tv_account_badge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:background="@drawable/bg_pill_badge"
+                                    android:paddingStart="8dp"
+                                    android:paddingTop="2dp"
+                                    android:paddingEnd="8dp"
+                                    android:paddingBottom="2dp"
+                                    android:text="موثق ✓"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_google_sign_in"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="تسجيل الدخول بحساب جوجل"
+                            android:textSize="13sp" />
+
+                        <LinearLayout
+                            android:id="@+id/ll_account_actions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_my_business"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="نشاطي التجاري وبروفايلي"
+                                android:textSize="13sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_admin_panel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="لوحة الإدارة والتوثيق"
+                                android:textColor="#FFFFFF"
+                                android:textSize="13sp"
+                                android:visibility="gone"
+                                app:backgroundTint="#0F766E" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_google_sign_out"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="تسجيل الخروج"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
 
                 <!-- 1) الأقسام العشرون -->
                 <TextView
@@ -781,7 +982,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="أضف محلك أو عيادتك لدليل شبرامنت"
+                            android:text="أضف محلك ومنتجاتك وأسعارك لدليل شبرامنت"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textColor="?attr/colorOnSecondaryContainer"
                             android:textStyle="bold" />
