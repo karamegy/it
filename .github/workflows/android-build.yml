@@ -193,7 +193,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASS }}
           KEY_ALIAS: ${{ env.KEY_ALIAS_NAME }}
           KEY_PASSWORD: ${{ env.KEY_PASS }}
-          ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.API_KEY }}
         run: |
           set +e
           mkdir -p app/src/main/java/io/github/karamegy/it
