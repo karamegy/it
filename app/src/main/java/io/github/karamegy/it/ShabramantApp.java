@@ -8,7 +8,6 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
-import com.google.android.material.color.DynamicColors;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreSettings;
 import com.google.firebase.firestore.PersistentCacheSettings;
@@ -20,9 +19,6 @@ public class ShabramantApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-
-        // تفعيل ألوان Material You الديناميكية المتكيفة مع خلفية جهاز المستخدم
-        DynamicColors.applyToActivitiesIfAvailable(this);
 
         // تفعيل التخزين المحلي الدائم لـ Firestore للعمل داخل القرية حتى عند ضعف الشبكة
         FirebaseFirestoreSettings settings = new FirebaseFirestoreSettings.Builder()
