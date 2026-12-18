@@ -15,6 +15,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.Source;
 
+import org.json.JSONObject;
+
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
@@ -22,6 +24,9 @@ public class SyncWorker extends Worker {
 
     private static final String PREFS_NAME = "shabramant_live_prefs";
     private static final String KEY_LAST_SYNC_MS = "last_sync_ms";
+    private static final String DYNAMIC_PREFS_NAME = "shabramant_dynamic_prefs";
+    private static final String KEY_CONFIG_JSON = "cached_app_config_json";
+    private static final int DEFAULT_SERVICES_LIMIT = 300;
     private static final int MAX_RETRY_ATTEMPTS = 3;
 
     public SyncWorker(@NonNull Context context, @NonNull WorkerParameters params) {
@@ -47,11 +52,13 @@ public class SyncWorker extends Worker {
         }
 
         try {
+            int servicesLimit = getConfiguredServicesLimit();
+
             // مزامنة الأنشطة المعتمدة فقط لتطابق قواعد أمان Firestore وتخزينها في الكاش الدائم
             Tasks.await(
                     db.collection("services")
                             .whereEqualTo("status", "approved")
-                            .limit(300)
+                            .limit(servicesLimit)
                             .get(Source.SERVER),
                     25, TimeUnit.SECONDS
             );
@@ -72,7 +79,9 @@ public class SyncWorker extends Worker {
             if (!syncQuietly(db.collection("market_prices").limit(50))) return Result.retry();
             if (!syncQuietly(db.collection("blood_requests").limit(20))) return Result.retry();
             if (!syncQuietly(db.collection("app_config").limit(5))) return Result.retry();
-            if (!syncQuietly(db.collection("sections_data").limit(50))) return Result.retry();
+            if (!syncQuietly(db.collection("sections_data").whereEqualTo("publicRead", true).limit(50))) {
+                return Result.retry();
+            }
 
             SharedPreferences prefs = getApplicationContext()
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -90,6 +99,20 @@ public class SyncWorker extends Worker {
                     ? Result.retry()
                     : Result.failure();
         }
+    }
+
+    private int getConfiguredServicesLimit() {
+        try {
+            SharedPreferences dynPrefs = getApplicationContext()
+                    .getSharedPreferences(DYNAMIC_PREFS_NAME, Context.MODE_PRIVATE);
+            String raw = dynPrefs.getString(KEY_CONFIG_JSON, "");
+            if (raw != null && !raw.isEmpty()) {
+                int parsed = new JSONObject(raw).optInt("servicesQueryLimit", DEFAULT_SERVICES_LIMIT);
+                return Math.max(50, Math.min(1000, parsed));
+            }
+        } catch (Exception ignored) {
+        }
+        return DEFAULT_SERVICES_LIMIT;
     }
 
     private boolean syncQuietly(@NonNull Query query) {
