@@ -2,10 +2,13 @@ package io.github.karamegy.it;
 
 import android.Manifest;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -68,6 +71,8 @@ import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.tasks.Task;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
@@ -79,6 +84,7 @@ import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import io.github.karamegy.it.databinding.ActivityMainBinding;
+import io.github.karamegy.it.databinding.BottomSheetBusinessProfileBinding;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -143,15 +149,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             this.unit = unit == null ? "" : unit.trim();
         }
 
-        String toDisplayLine() {
+        String formattedPriceTag() {
             StringBuilder rhs = new StringBuilder();
             if (!price.isEmpty()) rhs.append(price);
             if (!unit.isEmpty()) {
                 if (rhs.length() > 0) rhs.append(" ");
                 rhs.append(unit);
             }
-            if (rhs.length() == 0) return name;
-            return name + " - " + rhs.toString();
+            return rhs.toString();
+        }
+
+        String toDisplayLine() {
+            String rhs = formattedPriceTag();
+            if (rhs.isEmpty()) return name;
+            return name + " - " + rhs;
         }
     }
 
@@ -1229,6 +1240,41 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
+    private void shareBusiness(ServiceItem item) {
+        String appName = (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+        StringBuilder sb = new StringBuilder();
+        sb.append(item.name).append(" (").append(getCategoryLabel(item.category)).append(")\n");
+        if (!item.address.isEmpty()) sb.append("العنوان: ").append(item.address).append("\n");
+        if (!item.workingHours.isEmpty()) sb.append("المواعيد: ").append(item.workingHours).append("\n");
+        if (!item.phone.isEmpty()) sb.append("الهاتف: ").append(item.phone).append("\n");
+        if (item.position != null) {
+            sb.append("الموقع: https://maps.google.com/?q=")
+                    .append(item.position.latitude).append(",").append(item.position.longitude).append("\n");
+        } else if (!item.mapsUrl.isEmpty()) {
+            sb.append("الموقع: ").append(item.mapsUrl).append("\n");
+        }
+        sb.append("\nعبر تطبيق ").append(appName);
+
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
+        try {
+            startActivity(Intent.createChooser(sendIntent, "مشاركة " + item.name));
+        } catch (ActivityNotFoundException e) {
+            toast("تعذر فتح قائمة المشاركة");
+        }
+    }
+
+    private void copyToClipboard(String label, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text.trim()));
+            toast("تم نسخ " + label);
+        }
+    }
+
     private String normalizeEgyptianPhoneForWhatsApp(String raw) {
         if (raw == null) return "";
         String digits = raw.replaceAll("[^0-9]", "");
@@ -1488,6 +1534,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         card.setLayoutParams(lp);
         card.setRadius(dp(18));
         card.setCardElevation(dp(1));
+        applyCardTheme(card);
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -1524,7 +1571,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         tvName.setText(item.name);
         tvName.setTextSize(15.5f);
         tvName.setTypeface(null, Typeface.BOLD);
-        tvName.setTextColor(resolveThemeColor(android.R.attr.textColorPrimary, Color.BLACK));
+        tvName.setTextColor(primaryTextColor());
         titleCol.addView(tvName);
 
         // صف الشارات (موثق / مفتوح / مغلق / توصيل)
@@ -1554,7 +1601,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         MaterialButton btnFav = new MaterialButton(this, null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
         btnFav.setText(isFav ? "★" : "☆");
-        btnFav.setTextColor(isFav ? Color.parseColor("#D97706") : Color.GRAY);
+        btnFav.setTextColor(isFav
+                ? (isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"))
+                : secondaryTextColor());
         btnFav.setMinWidth(dp(40));
         btnFav.setMinimumWidth(dp(40));
         btnFav.setPadding(0, 0, 0, 0);
@@ -1572,9 +1621,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (nearestSortEnabled && userLocation != null && item.position != null) {
             float meters = distanceMetersFromUser(item.position);
             if (meters < Float.MAX_VALUE) {
-                meta.append(" • ").append(meters < 1000
-                        ? Math.round(meters) + " م"
-                        : String.format(Locale.US, "%.1f كم", meters / 1000f));
+                meta.append(" • ").append(formatDistance(meters));
             }
         }
         if (!item.workingHours.isEmpty()) {
@@ -1588,7 +1635,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         tvMeta.setPadding(0, dp(6), 0, 0);
         tvMeta.setText(meta.toString());
         tvMeta.setTextSize(12.5f);
-        tvMeta.setTextColor(resolveThemeColor(android.R.attr.textColorSecondary, Color.GRAY));
+        tvMeta.setTextColor(secondaryTextColor());
         container.addView(tvMeta);
 
         // معاينة أول منتجين/أسعار
@@ -1606,7 +1653,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tvProducts.setPadding(0, dp(4), 0, 0);
             tvProducts.setText(pPreview.toString());
             tvProducts.setTextSize(12f);
-            tvProducts.setTextColor(Color.parseColor("#0F6E56"));
+            tvProducts.setTextColor(accentGreenTextColor());
             tvProducts.setMaxLines(2);
             tvProducts.setEllipsize(TextUtils.TruncateAt.END);
             container.addView(tvProducts);
@@ -1700,165 +1747,292 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return gd;
     }
 
-    // ==================== نافذة بروفايل النشاط التجاري الكامل ====================
+    // ==================== نافذة بروفايل النشاط التجاري المتكامل (BottomSheet بدون تعديل Manifest) ====================
 
     private void showBusinessProfileDialog(ServiceItem item) {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(20), dp(12), dp(20), dp(10));
-        scroll.addView(body);
+        if (isFinishing() || isDestroyed()) return;
 
-        if (!item.coverUrl.isEmpty() && !isFinishing() && !isDestroyed()) {
-            MaterialCardView coverCard = new MaterialCardView(this);
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(145));
-            cLp.setMargins(0, 0, 0, dp(10));
-            coverCard.setLayoutParams(cLp);
-            coverCard.setRadius(dp(14));
-            coverCard.setCardElevation(0f);
+        BottomSheetDialog sheetDialog = new BottomSheetDialog(this);
+        BottomSheetBusinessProfileBinding sb = BottomSheetBusinessProfileBinding.inflate(getLayoutInflater());
+        sheetDialog.setContentView(sb.getRoot());
 
-            ImageView ivCover = new ImageView(this);
-            ivCover.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-            ivCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            coverCard.addView(ivCover);
-            Glide.with(this).load(item.coverUrl).into(ivCover);
-            body.addView(coverCard);
+        int sheetBgFallback = isNightMode() ? Color.parseColor("#151A22") : Color.parseColor("#FFFFFF");
+        int sheetBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
+        GradientDrawable topRounded = new GradientDrawable();
+        topRounded.setColor(sheetBg);
+        float topR = dp(24);
+        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+        sb.bsRoot.setBackground(topRounded);
+
+        int handleColor = isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
+        sb.bsHandle.setBackground(createPillBackground(String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
+
+        ViewCompat.setOnApplyWindowInsetsListener(sb.bsRoot, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            sb.bsScrollContent.setPadding(dp(18), dp(4), dp(18), sysBars.bottom + dp(20));
+            return insets;
+        });
+
+        sheetDialog.setOnShowListener(d -> {
+            View bottomSheet = sheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                bottomSheet.setBackgroundColor(Color.TRANSPARENT);
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                behavior.setSkipCollapsed(true);
+            }
+        });
+
+        // صورة الغلاف
+        if (!item.coverUrl.isEmpty()) {
+            sb.cardProfileCover.setVisibility(View.VISIBLE);
+            Glide.with(this).load(item.coverUrl).centerCrop().into(sb.ivProfileCover);
         }
 
-        LinearLayout headerRow = new LinearLayout(this);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        if (!item.logoUrl.isEmpty() && !isFinishing() && !isDestroyed()) {
-            ImageView ivLogo = new ImageView(this);
-            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(dp(52), dp(52));
-            lLp.setMarginEnd(dp(10));
-            ivLogo.setLayoutParams(lLp);
-            Glide.with(this).load(item.logoUrl).circleCrop().into(ivLogo);
-            headerRow.addView(ivLogo);
+        // الشعار أو الحرف الافتراضي
+        if (!item.logoUrl.isEmpty()) {
+            sb.tvProfileLogoFallback.setVisibility(View.GONE);
+            sb.ivProfileLogo.setVisibility(View.VISIBLE);
+            Glide.with(this).load(item.logoUrl).centerCrop().into(sb.ivProfileLogo);
+        } else {
+            String initial = item.name.isEmpty() ? "ش" : item.name.substring(0, 1);
+            sb.tvProfileLogoFallback.setText(initial);
+            sb.tvProfileLogoFallback.setVisibility(View.VISIBLE);
+            sb.ivProfileLogo.setVisibility(View.GONE);
         }
 
-        LinearLayout infoCol = new LinearLayout(this);
-        infoCol.setOrientation(LinearLayout.VERTICAL);
-        infoCol.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        // العنوان والقسم والتقييم
+        sb.tvProfileName.setText(item.name);
+        sb.tvProfileName.setTextColor(primaryTextColor());
+        sb.tvProfileCategory.setText(getCategoryLabel(item.category));
+        sb.tvProfileCategory.setTextColor(accentGreenTextColor());
+        if (item.rating > 0) {
+            sb.tvProfileRating.setText("★ " + String.format(Locale.US, "%.1f", item.rating));
+            sb.tvProfileRating.setTextColor(isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309"));
+            sb.tvProfileRating.setVisibility(View.VISIBLE);
+        }
 
-        TextView tvTitle = new TextView(this);
-        tvTitle.setText(item.name);
-        tvTitle.setTextSize(18f);
-        tvTitle.setTypeface(null, Typeface.BOLD);
-        infoCol.addView(tvTitle);
-
-        TextView tvCat = new TextView(this);
-        tvCat.setText(getCategoryLabel(item.category));
-        tvCat.setTextSize(13f);
-        tvCat.setTextColor(Color.parseColor("#0F6E56"));
-        infoCol.addView(tvCat);
-        headerRow.addView(infoCol);
-        body.addView(headerRow);
+        // زر المفضلة داخل البروفايل
+        updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
+        sb.btnProfileFav.setOnClickListener(v -> {
+            toggleFavorite(item);
+            updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
+        });
 
         // الشارات
-        HorizontalScrollView bScroll = new HorizontalScrollView(this);
-        bScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout bRow = new LinearLayout(this);
-        bRow.setOrientation(LinearLayout.HORIZONTAL);
-        bRow.setPadding(0, dp(8), 0, dp(6));
-        if (item.verified) bRow.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
-        if ("pending".equals(item.status)) bRow.addView(createBadgeView("قيد المراجعة", "#FEF3C7", "#92400E"));
-        if ("rejected".equals(item.status)) bRow.addView(createBadgeView("مرفوض", "#FEE2E2", "#991B1B"));
-        if ("suspended".equals(item.status)) bRow.addView(createBadgeView("موقوف مؤقتاً", "#FEE2E2", "#991B1B"));
+        if (item.verified) sb.llProfileBadges.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
+        if ("pending".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("قيد المراجعة", "#FEF3C7", "#92400E"));
+        if ("rejected".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("مرفوض", "#FEE2E2", "#991B1B"));
+        if ("suspended".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("موقوف مؤقتاً", "#FEE2E2", "#991B1B"));
         if (item.isOpen != null) {
-            bRow.addView(item.isOpen
+            sb.llProfileBadges.addView(item.isOpen
                     ? createBadgeView("● مفتوح الآن", "#E1F5EE", "#0F6E56")
                     : createBadgeView("○ مغلق حالياً", "#FEE2E2", "#991B1B"));
         }
-        if (item.delivery) bRow.addView(createBadgeView("توصيل متاح", "#DBEAFE", "#1E40AF"));
-        if (bRow.getChildCount() > 0) {
-            bScroll.addView(bRow);
-            body.addView(bScroll);
+        if (item.delivery) sb.llProfileBadges.addView(createBadgeView("توصيل متاح", "#DBEAFE", "#1E40AF"));
+        sb.scrollProfileBadges.setVisibility(sb.llProfileBadges.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+
+        // أزرار الإجراءات السريعة
+        if (!item.phone.trim().isEmpty()) {
+            sb.btnProfileCall.setVisibility(View.VISIBLE);
+            sb.btnProfileCall.setOnClickListener(v -> dialNumber(item.phone));
+        } else {
+            sb.btnProfileCall.setVisibility(View.GONE);
         }
 
-        if (!item.rejectionReason.isEmpty() && ("rejected".equals(item.status) || "suspended".equals(item.status))) {
-            addProfileLine(body, "سبب الحالة", item.rejectionReason);
+        String waNum = !item.whatsapp.trim().isEmpty() ? item.whatsapp : item.phone;
+        if (!waNum.trim().isEmpty()) {
+            sb.btnProfileWhatsapp.setVisibility(View.VISIBLE);
+            sb.btnProfileWhatsapp.setOnClickListener(v -> openWhatsApp(waNum, item.name));
+        } else {
+            sb.btnProfileWhatsapp.setVisibility(View.GONE);
         }
+
+        if (item.position != null || !item.mapsUrl.isEmpty()) {
+            sb.btnProfileDirections.setVisibility(View.VISIBLE);
+            sb.btnProfileDirections.setOnClickListener(v -> openDirections(item));
+        } else {
+            sb.btnProfileDirections.setVisibility(View.GONE);
+        }
+        sb.btnProfileShare.setOnClickListener(v -> shareBusiness(item));
+
+        // سبب الرفض أو الإيقاف
+        if (!item.rejectionReason.isEmpty() && ("rejected".equals(item.status) || "suspended".equals(item.status))) {
+            sb.cardProfileStatusNote.setVisibility(View.VISIBLE);
+            sb.cardProfileStatusNote.setCardBackgroundColor(
+                    Color.parseColor(isNightMode() ? "#3A1B1D" : "#FEE2E2"));
+            sb.tvProfileStatusNoteTitle.setTextColor(dangerTextColor());
+            sb.tvProfileStatusNote.setText(item.rejectionReason);
+            sb.tvProfileStatusNote.setTextColor(primaryTextColor());
+        }
+
+        // بطاقة المعلومات والتواصل
+        applyCardTheme(sb.cardProfileInfo);
+        sb.tvProfileInfoTitle.setTextColor(primaryTextColor());
+        int dividerColor = isNightMode() ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
+
         if (!item.description.isEmpty()) {
-            addProfileLine(body, "عن النشاط", item.description);
+            addProfileInfoRow(sb.llProfileInfoRows, "عن النشاط", item.description, dividerColor, null);
         }
         if (!item.workingHours.isEmpty()) {
-            addProfileLine(body, "مواعيد العمل", item.workingHours);
+            addProfileInfoRow(sb.llProfileInfoRows, "مواعيد العمل", item.workingHours, dividerColor, null);
         }
         if (!item.address.isEmpty()) {
-            addProfileLine(body, "العنوان", item.address);
+            String addrText = item.address;
+            Location refLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
+            if (refLoc != null && item.position != null) {
+                float[] res = new float[1];
+                Location.distanceBetween(
+                        refLoc.getLatitude(), refLoc.getLongitude(),
+                        item.position.latitude, item.position.longitude, res);
+                addrText += " (" + formatDistance(res[0]) + ")";
+            }
+            addProfileInfoRow(sb.llProfileInfoRows, "العنوان (اضغط للنسخ)", addrText, dividerColor,
+                    () -> copyToClipboard("العنوان", item.address));
         }
         if (!item.phone.isEmpty()) {
-            addProfileLine(body, "الهاتف", item.phone);
+            addProfileInfoRow(sb.llProfileInfoRows, "رقم الهاتف (اضغط للنسخ)", item.phone, dividerColor,
+                    () -> copyToClipboard("رقم الهاتف", item.phone));
         }
         if (!item.whatsapp.isEmpty() && !item.whatsapp.equals(item.phone)) {
-            addProfileLine(body, "واتساب", item.whatsapp);
+            addProfileInfoRow(sb.llProfileInfoRows, "واتساب (اضغط للنسخ)", item.whatsapp, dividerColor,
+                    () -> copyToClipboard("رقم الواتساب", item.whatsapp));
         }
+        sb.cardProfileInfo.setVisibility(sb.llProfileInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+
+        // بطاقة المنتجات والأسعار
         if (!item.products.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            for (ProductEntry p : item.products) {
-                sb.append("• ").append(p.toDisplayLine()).append("\n");
+            applyCardTheme(sb.cardProfileProducts);
+            sb.tvProfileProductsTitle.setTextColor(primaryTextColor());
+            for (int i = 0; i < item.products.size(); i++) {
+                ProductEntry p = item.products.get(i);
+                if (i > 0) {
+                    View div = new View(this);
+                    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+                    dLp.setMargins(0, dp(6), 0, dp(6));
+                    div.setLayoutParams(dLp);
+                    div.setBackgroundColor(dividerColor);
+                    sb.llProfileProductsList.addView(div);
+                }
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(2), 0, dp(2));
+
+                TextView tvPName = new TextView(this);
+                tvPName.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                tvPName.setText(p.name);
+                tvPName.setTextSize(14f);
+                tvPName.setTextColor(primaryTextColor());
+                row.addView(tvPName);
+
+                String priceTag = p.formattedPriceTag();
+                if (!priceTag.isEmpty()) {
+                    TextView tvPPrice = new TextView(this);
+                    tvPPrice.setText(priceTag);
+                    tvPPrice.setTextSize(12.5f);
+                    tvPPrice.setTypeface(null, Typeface.BOLD);
+                    tvPPrice.setTextColor(Color.parseColor("#0F6E56"));
+                    tvPPrice.setPadding(dp(10), dp(3), dp(10), dp(3));
+                    tvPPrice.setBackground(createPillBackground("#E1F5EE"));
+                    LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    pLp.setMarginStart(dp(8));
+                    tvPPrice.setLayoutParams(pLp);
+                    row.addView(tvPPrice);
+                }
+                sb.llProfileProductsList.addView(row);
             }
-            addProfileLine(body, "المنتجات والأسعار", sb.toString().trim());
+            sb.cardProfileProducts.setVisibility(View.VISIBLE);
         }
 
-        // أزرار سريعة داخل البروفايل
-        HorizontalScrollView actScroll = new HorizontalScrollView(this);
-        actScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout actRow = new LinearLayout(this);
-        actRow.setOrientation(LinearLayout.HORIZONTAL);
-        actRow.setPadding(0, dp(10), 0, 0);
-
-        if (!item.phone.isEmpty()) {
-            MaterialButton bCall = createActionButton("اتصال", "#E1F5EE", "#0F6E56");
-            bCall.setOnClickListener(v -> dialNumber(item.phone));
-            actRow.addView(bCall);
-        }
-        String waNum = !item.whatsapp.isEmpty() ? item.whatsapp : item.phone;
-        if (!waNum.isEmpty()) {
-            MaterialButton bWa = createActionButton("واتساب", "#DCFCE7", "#166534");
-            bWa.setOnClickListener(v -> openWhatsApp(waNum, item.name));
-            actRow.addView(bWa);
-        }
-        if (item.position != null || !item.mapsUrl.isEmpty()) {
-            MaterialButton bDir = createActionButton("الاتجاهات", "#0F6E56", "#FFFFFF");
-            bDir.setOnClickListener(v -> openDirections(item));
-            actRow.addView(bDir);
-        }
-        actScroll.addView(actRow);
-        body.addView(actScroll);
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null);
-
+        // أزرار أسفل البروفايل
         if (item.position != null) {
-            builder.setPositiveButton("عرض على الخريطة", (d, w) -> {
+            sb.btnProfileMap.setVisibility(View.VISIBLE);
+            sb.btnProfileMap.setOnClickListener(v -> {
+                sheetDialog.dismiss();
                 binding.motionRoot.transitionToStart();
                 flyCameraTo(item.position, 17f, 52f, 25f);
             });
+        } else {
+            sb.btnProfileMap.setVisibility(View.GONE);
         }
-        builder.show();
+
+        FirebaseUser curUser = auth.getCurrentUser();
+        boolean isOwner = curUser != null && !curUser.isAnonymous()
+                && !item.ownerUid.isEmpty() && curUser.getUid().equals(item.ownerUid);
+        boolean canEdit = isAdminUser(curUser)
+                || (isOwner && (("approved".equals(item.status) && item.verified)
+                || "rejected".equals(item.status)));
+        if (canEdit) {
+            sb.btnProfileEdit.setVisibility(View.VISIBLE);
+            sb.btnProfileEdit.setOnClickListener(v -> {
+                sheetDialog.dismiss();
+                showBusinessFormDialog(item);
+            });
+        } else {
+            sb.btnProfileEdit.setVisibility(View.GONE);
+        }
+
+        sb.btnProfileClose.setTextColor(primaryTextColor());
+        sb.btnProfileClose.setStrokeColor(ColorStateList.valueOf(
+                isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
+        sb.btnProfileClose.setOnClickListener(v -> sheetDialog.dismiss());
+
+        sheetDialog.show();
     }
 
-    private void addProfileLine(LinearLayout parent, String label, String value) {
+    private void updateProfileFavButton(MaterialButton btn, boolean isFav) {
+        btn.setText(isFav ? "★" : "☆");
+        btn.setTextColor(isFav
+                ? (isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"))
+                : secondaryTextColor());
+        btn.setStrokeColor(ColorStateList.valueOf(
+                isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
+    }
+
+    private void addProfileInfoRow(LinearLayout parent, String label, String value,
+                                   int dividerColor, Runnable onTap) {
+        if (parent.getChildCount() > 0) {
+            View div = new View(this);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+            dLp.setMargins(0, dp(8), 0, dp(8));
+            div.setLayoutParams(dLp);
+            div.setBackgroundColor(dividerColor);
+            parent.addView(div);
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+
         TextView tvLabel = new TextView(this);
-        tvLabel.setPadding(0, dp(8), 0, dp(2));
         tvLabel.setText(label);
-        tvLabel.setTextSize(12f);
+        tvLabel.setTextSize(11.5f);
         tvLabel.setTypeface(null, Typeface.BOLD);
-        tvLabel.setTextColor(Color.parseColor("#0F6E56"));
-        parent.addView(tvLabel);
+        tvLabel.setTextColor(accentGreenTextColor());
+        row.addView(tvLabel);
 
         TextView tvVal = new TextView(this);
+        tvVal.setPadding(0, dp(2), 0, 0);
         tvVal.setText(value);
         tvVal.setTextSize(14f);
-        tvVal.setTextIsSelectable(true);
-        parent.addView(tvVal);
+        tvVal.setTextColor(primaryTextColor());
+        tvVal.setTextIsSelectable(onTap == null);
+        row.addView(tvVal);
+
+        if (onTap != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            TypedValue outVal = new TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outVal, true)) {
+                row.setBackgroundResource(outVal.resourceId);
+            }
+            row.setOnClickListener(v -> onTap.run());
+        }
+        parent.addView(row);
     }
 
     // ==================== نشاطي التجاري وبروفايلي (عبر السيرفر get_my_businesses) ====================
@@ -1928,6 +2102,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             TextView tvEmpty = new TextView(this);
             tvEmpty.setText("لم تقم بتسجيل أي نشاط تجاري بعد بحسابك.\nسجّل محلك أو عيادتك الآن مع المنتجات والأسعار والمواعيد وموقعك.");
             tvEmpty.setTextSize(14f);
+            tvEmpty.setTextColor(secondaryTextColor());
             tvEmpty.setPadding(0, dp(6), 0, dp(14));
             box.addView(tvEmpty);
         } else {
@@ -1939,6 +2114,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 card.setLayoutParams(lp);
                 card.setRadius(dp(14));
                 card.setCardElevation(dp(1));
+                applyCardTheme(card);
 
                 LinearLayout inner = new LinearLayout(this);
                 inner.setOrientation(LinearLayout.VERTICAL);
@@ -1948,6 +2124,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 tvName.setText(biz.name + " • " + getCategoryLabel(biz.category));
                 tvName.setTextSize(15f);
                 tvName.setTypeface(null, Typeface.BOLD);
+                tvName.setTextColor(primaryTextColor());
                 inner.addView(tvName);
 
                 LinearLayout badges = new LinearLayout(this);
@@ -1983,7 +2160,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         && !"rejected".equals(biz.status)) {
                     TextView tvReason = new TextView(this);
                     tvReason.setText("ملاحظة الإدارة: " + biz.rejectionReason);
-                    tvReason.setTextColor(Color.parseColor("#991B1B"));
+                    tvReason.setTextColor(dangerTextColor());
                     tvReason.setTextSize(12.5f);
                     inner.addView(tvReason);
                 }
@@ -1991,9 +2168,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 if (!lockMsg.isEmpty()) {
                     TextView tvLock = new TextView(this);
                     tvLock.setText(lockMsg);
-                    tvLock.setTextColor(Color.parseColor(
-                            "rejected".equals(biz.status) || "suspended".equals(biz.status)
-                                    ? "#991B1B" : "#92400E"));
+                    tvLock.setTextColor("rejected".equals(biz.status) || "suspended".equals(biz.status)
+                            ? dangerTextColor() : warningTextColor());
                     tvLock.setTextSize(12f);
                     tvLock.setPadding(0, dp(2), 0, dp(2));
                     inner.addView(tvLock);
@@ -2160,6 +2336,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         TextView tvGps = new TextView(this);
         tvGps.setTextSize(12f);
+        tvGps.setTextColor(secondaryTextColor());
         tvGps.setPadding(0, dp(4), 0, dp(4));
         tvGps.setText(hasCoords[0]
                 ? String.format(Locale.US, "الإحداثيات الملتقطة: %.5f, %.5f", chosenLat[0], chosenLng[0])
@@ -2406,6 +2583,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (items.isEmpty()) {
             TextView tvEmpty = new TextView(this);
             tvEmpty.setText("لا توجد أنشطة في قائمة «" + statusLabelAr(currentFilter) + "» حالياً.");
+            tvEmpty.setTextColor(secondaryTextColor());
             tvEmpty.setPadding(0, dp(12), 0, dp(12));
             box.addView(tvEmpty);
         } else {
@@ -2417,6 +2595,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 card.setLayoutParams(lp);
                 card.setRadius(dp(14));
                 card.setCardElevation(dp(1));
+                applyCardTheme(card);
 
                 LinearLayout inner = new LinearLayout(this);
                 inner.setOrientation(LinearLayout.VERTICAL);
@@ -2426,6 +2605,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 tvTitle.setText(item.name + (item.verified ? "  ✓" : ""));
                 tvTitle.setTypeface(null, Typeface.BOLD);
                 tvTitle.setTextSize(15f);
+                tvTitle.setTextColor(primaryTextColor());
                 inner.addView(tvTitle);
 
                 TextView tvInfo = new TextView(this);
@@ -2436,12 +2616,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         + (item.phone.isEmpty() ? "" : " • " + item.phone)
                         + (item.address.isEmpty() ? "" : "\n" + item.address));
                 tvInfo.setTextSize(12.5f);
+                tvInfo.setTextColor(secondaryTextColor());
                 inner.addView(tvInfo);
 
                 if (!item.rejectionReason.isEmpty() && !"approved".equals(item.status)) {
                     TextView tvReason = new TextView(this);
                     tvReason.setText("السبب: " + item.rejectionReason);
-                    tvReason.setTextColor(Color.parseColor("#991B1B"));
+                    tvReason.setTextColor(dangerTextColor());
                     tvReason.setTextSize(12f);
                     inner.addView(tvReason);
                 }
@@ -2931,7 +3112,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 payload.put("history", histArr);
             }
         } catch (JSONException e) {
-            showAssistantReply("حدث خطأ أثناء تجهيز السؤال.", null);
+            showAssistantReply("حدث خطأ أثناء تجهيز السؤال.", null, "حدث خطأ أثناء تجهيز السؤال");
             return;
         }
 
@@ -2967,16 +3148,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     lastAssistantExtrasJson = hasExtras ? json : null;
                     updateFeatureChipStyles();
                     applyLocalFiltersAndRender();
+                    showAssistantReply(reply, target, null);
                 } else {
                     clearAssistantExtras();
+                    showAssistantReply(reply, target, "تم الرد من Gemini • لا توجد بطاقات مطابقة في الدليل");
                 }
-
-                showAssistantReply(reply, target);
             }
 
             @Override
             public void onError(String message) {
-                showAssistantReply(message, null);
+                showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
             }
         });
     }
@@ -3144,8 +3325,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private void showAssistantReply(String reply, LatLng target) {
+    private void showAssistantReply(String reply, LatLng target, String statusOverride) {
         if (isFinishing() || isDestroyed()) return;
+        if (statusOverride != null && !statusOverride.trim().isEmpty()) {
+            binding.tvStatus.setText(statusOverride);
+        }
         TransitionManager.beginDelayedTransition(binding.sheetCard, new AutoTransition());
         binding.cardAssistantReply.setVisibility(View.VISIBLE);
         binding.tvAssistantReply.setText(reply);
@@ -3159,7 +3343,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    // ==================== أدوات مساعدة للموقع والواجهة ====================
+    // ==================== أدوات مساعدة للموقع والألوان والواجهة ====================
 
     private boolean hasLocationPermission() {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -3193,6 +3377,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 userLocation.getLatitude(), userLocation.getLongitude(),
                 target.latitude, target.longitude, res);
         return res[0];
+    }
+
+    private String formatDistance(float meters) {
+        return meters < 1000
+                ? Math.round(meters) + " م"
+                : String.format(Locale.US, "%.1f كم", meters / 1000f);
     }
 
     private Double getDoubleSafe(QueryDocumentSnapshot doc, String field) {
@@ -3243,10 +3433,57 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return fmt.format(new Date(ms));
     }
 
+    private boolean isNightMode() {
+        return (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private int primaryTextColor() {
+        int fallback = isNightMode() ? Color.parseColor("#E6EAF0") : Color.parseColor("#111827");
+        return resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, fallback);
+    }
+
+    private int secondaryTextColor() {
+        int fallback = isNightMode() ? Color.parseColor("#B0BAC5") : Color.parseColor("#4B5563");
+        return resolveThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback);
+    }
+
+    private int accentGreenTextColor() {
+        return isNightMode() ? Color.parseColor("#6EE7B7") : Color.parseColor("#0F6E56");
+    }
+
+    private int dangerTextColor() {
+        return isNightMode() ? Color.parseColor("#FCA5A5") : Color.parseColor("#991B1B");
+    }
+
+    private int warningTextColor() {
+        return isNightMode() ? Color.parseColor("#FCD34D") : Color.parseColor("#92400E");
+    }
+
+    private void applyCardTheme(MaterialCardView card) {
+        int bgFallback = isNightMode() ? Color.parseColor("#1C222B") : Color.parseColor("#FFFFFF");
+        int strokeFallback = isNightMode() ? Color.parseColor("#323B47") : Color.parseColor("#E5E7EB");
+        card.setCardBackgroundColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer, bgFallback));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorOutlineVariant, strokeFallback));
+    }
+
     private int resolveThemeColor(int attrResId, int fallbackColor) {
         TypedValue tv = new TypedValue();
-        if (getTheme().resolveAttribute(attrResId, tv, true)) {
+        if (!getTheme().resolveAttribute(attrResId, tv, true)) {
+            return fallbackColor;
+        }
+        if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
             return tv.data;
+        }
+        if (tv.resourceId != 0) {
+            try {
+                return ContextCompat.getColor(this, tv.resourceId);
+            } catch (Exception ignored) {
+                return fallbackColor;
+            }
         }
         return fallbackColor;
     }
