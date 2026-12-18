@@ -119,7 +119,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     // ضع رقم طوارئ الغاز المعتمد في منطقتك قبل النشر
     private static final String GAS_EMERGENCY_NUMBER = "";
 
-    // ضع الـ UID الخاص بحساب جوجل (من Firebase Authentication) لإظهار زر لوحة الإدارة لك فقط
+    // بريد المشرف المطابق لقواعد Firestore لإظهار زر لوحة الإدارة لك فقط
+    private static final String ADMIN_EMAIL = "haretg@gmail.com";
+
+    // اختياري: ضع الـ UID الخاص بحساب جوجل (من Firebase Authentication) كشرط إضافي إن أردت
     private static final String ADMIN_UID = "";
 
     private static final String PREFS_NAME = "shabramant_live_prefs";
@@ -480,7 +483,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean isAdminUser(FirebaseUser user) {
         if (user == null || user.isAnonymous()) return false;
         if (isAdminFromServer) return true;
-        return !ADMIN_UID.trim().isEmpty() && ADMIN_UID.trim().equals(user.getUid());
+        String email = user.getEmail();
+        boolean emailMatch = email != null
+                && user.isEmailVerified()
+                && ADMIN_EMAIL.equalsIgnoreCase(email.trim());
+        boolean uidMatch = !ADMIN_UID.trim().isEmpty()
+                && ADMIN_UID.trim().equals(user.getUid());
+        return emailMatch || uidMatch;
     }
 
     private void requireGoogleSignIn(Runnable onAuthorized) {
