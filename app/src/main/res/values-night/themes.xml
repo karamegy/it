@@ -1,0 +1,34 @@
+<resources>
+    <style name="Theme.ShabramantLive" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#8AB4F8</item>
+        <item name="colorAccent">#8AB4F8</item>
+        <item name="colorOnPrimary">#041E49</item>
+        <item name="colorPrimaryContainer">#1E3A5F</item>
+        <item name="colorOnPrimaryContainer">#D3E3FD</item>
+
+        <item name="colorSecondary">#6EE7B7</item>
+        <item name="colorOnSecondary">#003828</item>
+        <item name="colorSecondaryContainer">#0F4C3C</item>
+        <item name="colorOnSecondaryContainer">#C8F0E2</item>
+
+        <item name="colorTertiary">#FBBF24</item>
+        <item name="colorOnTertiary">#451A03</item>
+        <item name="colorTertiaryContainer">#5C3408</item>
+        <item name="colorOnTertiaryContainer">#FFDFB3</item>
+
+        <item name="colorError">#F87171</item>
+        <item name="colorOnError">#450A0A</item>
+
+        <item name="colorSurface">#111418</item>
+        <item name="colorOnSurface">#E6EAF0</item>
+        <item name="colorOnSurfaceVariant">#B0BAC5</item>
+        <item name="colorSurfaceContainerLow">#161B22</item>
+        <item name="colorSurfaceContainer">#1C222B</item>
+        <item name="colorSurfaceContainerHigh">#242B35</item>
+        <item name="colorOutlineVariant">#323B47</item>
+
+        <item name="android:textColorPrimary">#E6EAF0</item>
+        <item name="android:textColorSecondary">#B0BAC5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>
