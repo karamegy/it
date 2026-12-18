@@ -71,6 +71,8 @@ public class SyncWorker extends Worker {
             if (!syncQuietly(db.collection("city_alerts").limit(5))) return Result.retry();
             if (!syncQuietly(db.collection("market_prices").limit(50))) return Result.retry();
             if (!syncQuietly(db.collection("blood_requests").limit(20))) return Result.retry();
+            if (!syncQuietly(db.collection("app_config").limit(5))) return Result.retry();
+            if (!syncQuietly(db.collection("sections_data").limit(50))) return Result.retry();
 
             SharedPreferences prefs = getApplicationContext()
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
