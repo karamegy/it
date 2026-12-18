@@ -703,7 +703,7 @@ public class ShabramantDynamicHelper {
                         + (mp.updatedAt.isEmpty() ? "" : " • " + formatFriendlyDate(mp.updatedAt));
                 textCol.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
                 if (!mp.notes.isEmpty()) {
-                    textCol.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+                    textCol.addView(makeText(mp.notes, 12f, false, accentGreenColor()));
                 }
                 row.addView(textCol);
 
@@ -999,7 +999,7 @@ public class ShabramantDynamicHelper {
                 String content = item.bestContent();
                 if (!content.isEmpty()) inner.addView(makeText(content, 13f, false, primaryTextColor()));
                 if (!item.formattedPrice().isEmpty()) {
-                    inner.addView(makeText("السعر: " + item.formattedPrice(), 13f, true, Color.parseColor("#0F6E56")));
+                    inner.addView(makeText("السعر: " + item.formattedPrice(), 13f, true, accentGreenColor()));
                 }
                 if (!item.bestLocation().isEmpty()) {
                     inner.addView(makeText("المكان: " + item.bestLocation(), 12.5f, false, secondaryTextColor()));
@@ -1190,11 +1190,13 @@ public class ShabramantDynamicHelper {
                 TextView tvH = makeText("• " + heading, 13.5f, true, primaryTextColor());
                 tvH.setPadding(0, dp(4), 0, 0);
                 inner.addView(tvH);
-                if (!s.body.isEmpty()) {
-                    inner.addView(makeText(s.body, 12.5f, false, secondaryTextColor()));
+                String extraBody = s.bestContent();
+                if (!extraBody.isEmpty()) {
+                    inner.addView(makeText(extraBody, 12.5f, false, secondaryTextColor()));
                 }
-                if (!s.address.isEmpty()) {
-                    inner.addView(makeText(s.address, 12f, false, secondaryTextColor()));
+                String extraLoc = s.bestLocation();
+                if (!extraLoc.isEmpty()) {
+                    inner.addView(makeText(extraLoc, 12f, false, secondaryTextColor()));
                 }
                 if (!s.phone.isEmpty()) {
                     MaterialButton bCall = actionBtn("اتصال: " + s.phone, "#E1F5EE", "#0F6E56");
@@ -1786,7 +1788,7 @@ public class ShabramantDynamicHelper {
                 inner.addView(makeText(getMarketCategoryLabel(mp.category)
                         + " • ترتيب: " + mp.sortOrder
                         + " • " + (mp.active ? "ظاهر" : "مخفي"), 12f, false, secondaryTextColor()));
-                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, accentGreenColor()));
 
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1997,7 +1999,7 @@ public class ShabramantDynamicHelper {
                 inner.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
                 String content = item.bestContent();
                 if (!content.isEmpty()) inner.addView(makeText(content, 12.5f, false, primaryTextColor()));
-                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, Color.parseColor("#0F6E56")));
+                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, accentGreenColor()));
 
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2186,7 +2188,15 @@ public class ShabramantDynamicHelper {
         if (user != null) {
             user.getIdToken(false)
                     .addOnSuccessListener(res -> executePost(payload, res.getToken(), requireToken, true, callback))
-                    .addOnFailureListener(e -> executePost(payload, null, requireToken, false, callback));
+                    .addOnFailureListener(e -> {
+                        if (requireToken) {
+                            if (isAlive()) {
+                                callback.onError("تعذر تجهيز جلسة المصادقة — تحقق من الإنترنت وأعد المحاولة");
+                            }
+                        } else {
+                            executePost(payload, null, false, false, callback);
+                        }
+                    });
             return;
         }
         if (!requireToken) {
@@ -2268,6 +2278,10 @@ public class ShabramantDynamicHelper {
                 callbacks.onAdminFlagChanged(flag);
             }
         }
+    }
+
+    public void clearAdminFlag() {
+        isAdminFromServer = false;
     }
 
     // ==================== تحليل JSON والافتراضيات ====================
@@ -2426,7 +2440,7 @@ public class ShabramantDynamicHelper {
     }
 
     private boolean isExpiredIso(String iso) {
-        String s = safeStr(iso);
+        String s = normalizeExpiresAt(safeStr(iso));
         if (s.isEmpty()) return false;
         String[] patterns = {"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd"};
         for (String p : patterns) {
@@ -2611,6 +2625,13 @@ public class ShabramantDynamicHelper {
         return resolveAttrColor(android.R.attr.textColorSecondary, Color.GRAY);
     }
 
+    private int accentGreenColor() {
+        boolean night = (activity.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        return Color.parseColor(night ? "#6EE7B7" : "#0F6E56");
+    }
+
     private int resolveAttrColor(int attrRes, int fallback) {
         TypedValue tv = new TypedValue();
         return activity.getTheme().resolveAttribute(attrRes, tv, true) ? tv.data : fallback;
@@ -2725,4 +2746,4 @@ public class ShabramantDynamicHelper {
         }
         return s.length() > 16 ? s.substring(0, 16) : s;
     }
-    }
+}
