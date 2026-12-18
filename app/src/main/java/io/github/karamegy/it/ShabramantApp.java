@@ -8,6 +8,8 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreSettings;
 import com.google.firebase.firestore.PersistentCacheSettings;
@@ -20,6 +22,9 @@ public class ShabramantApp extends Application {
     public void onCreate() {
         super.onCreate();
 
+        // إنشاء قنوات الإشعارات مبكراً حتى تصل الإشعارات في الخلفية فوراً
+        NotificationHelper.createChannels(this);
+
         // تفعيل التخزين المحلي الدائم لـ Firestore للعمل داخل القرية حتى عند ضعف الشبكة
         FirebaseFirestoreSettings settings = new FirebaseFirestoreSettings.Builder()
                 .setLocalCacheSettings(
@@ -29,6 +34,14 @@ public class ShabramantApp extends Application {
                 )
                 .build();
         FirebaseFirestore.getInstance().setFirestoreSettings(settings);
+
+        // مزامنة اشتراكات المواضيع بأمان
+        try {
+            FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+            boolean isAdmin = NotificationHelper.isAdminCachedOrLocal(this, user);
+            NotificationHelper.syncTopics(this, isAdmin);
+        } catch (Throwable ignored) {
+        }
 
         // جدولة مزامنة خفيفة كل 6 ساعات عند توفر الإنترنت
         scheduleBackgroundSync();
