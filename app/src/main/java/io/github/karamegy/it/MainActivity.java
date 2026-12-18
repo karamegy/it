@@ -118,7 +118,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private static final String BACKEND_URL = "https://dry-voice-98ef.haretg.workers.dev/api/assistant";
     private static final LatLng SHABRAMANT_CENTER = new LatLng(29.945, 31.186);
 
-    // ضع رقم طوارئ الغاز المعتمد في منطقتك قبل النشر
+    // ضع رقم طوارئ الغاز المعتمد في منطقتك لإظهار شريحة الغاز تلقائياً
     private static final String GAS_EMERGENCY_NUMBER = "";
 
     // بريد ومعرّف المشرف المطابقان لقواعد Firestore لإظهار زر لوحة الإدارة لك فقط
@@ -128,6 +128,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private static final String PREFS_NAME = "shabramant_live_prefs";
     private static final String KEY_FAVORITES = "favorite_service_ids";
     private static final String KEY_FAVORITE_PLACES_JSON = "favorite_places_json";
+    private static final String KEY_LAST_SYNC_MS = "last_sync_ms";
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
@@ -357,6 +358,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         loadSavedFavorites();
+        String savedSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+        if (!savedSync.isEmpty()) {
+            binding.tvSyncBadge.setText("آخر مزامنة • " + savedSync);
+        }
 
         db = FirebaseFirestore.getInstance();
         auth = FirebaseAuth.getInstance();
@@ -537,6 +542,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (isFinishing() || isDestroyed()) return;
                     isAdminFromServer = false;
                     updateAccountUi();
+                    syncServerSession();
                     loadMyBusinesses(false);
                     loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
                     toast("تم تسجيل الدخول بنجاح");
@@ -660,11 +666,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     })
                     .addOnFailureListener(e -> {
                         if (isFinishing() || isDestroyed()) return;
-                        binding.tvSyncBadge.setText("دليل شبرامنت • Gemini");
+                        String savedSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+                        binding.tvSyncBadge.setText(savedSync.isEmpty()
+                                ? "دليل شبرامنت • Gemini"
+                                : "آخر مزامنة • " + savedSync);
                         initialLoadData();
                     });
         } else {
             if (isSignedInWithGoogle()) {
+                syncServerSession();
                 loadMyBusinesses(false);
             }
             initialLoadData();
@@ -751,6 +761,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
             loadCityAlert(false);
             if (isSignedInWithGoogle()) {
+                syncServerSession();
                 loadMyBusinesses(false);
             }
         });
@@ -1046,15 +1057,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             closeDrawerIfOpen();
             dialNumber("125");
         });
-        binding.chipEmGas.setOnClickListener(v -> {
-            closeDrawerIfOpen();
-            dialNumber(GAS_EMERGENCY_NUMBER);
-        });
+        if (GAS_EMERGENCY_NUMBER.trim().isEmpty()) {
+            binding.chipEmGas.setVisibility(View.GONE);
+        } else {
+            binding.chipEmGas.setVisibility(View.VISIBLE);
+            binding.chipEmGas.setOnClickListener(v -> {
+                closeDrawerIfOpen();
+                dialNumber(GAS_EMERGENCY_NUMBER);
+            });
+        }
     }
 
     private void dialNumber(String phone) {
         if (phone == null || phone.trim().isEmpty()) {
-            toast("أضف رقم طوارئ الغاز في GAS_EMERGENCY_NUMBER داخل MainActivity.java أولاً");
+            toast("رقم الاتصال غير متاح حالياً");
             return;
         }
         try {
@@ -1101,8 +1117,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void showEmergencyDialog() {
-        String[] labels = {"إسعاف 123", "نجدة 122", "مطافئ 180", "كهرباء 121", "مياه 125", "طوارئ الغاز"};
-        String[] numbers = {"123", "122", "180", "121", "125", GAS_EMERGENCY_NUMBER};
+        List<String> labelList = new ArrayList<>();
+        List<String> numberList = new ArrayList<>();
+        labelList.add("إسعاف 123"); numberList.add("123");
+        labelList.add("نجدة 122"); numberList.add("122");
+        labelList.add("مطافئ 180"); numberList.add("180");
+        labelList.add("كهرباء 121"); numberList.add("121");
+        labelList.add("مياه 125"); numberList.add("125");
+        if (!GAS_EMERGENCY_NUMBER.trim().isEmpty()) {
+            labelList.add("طوارئ الغاز " + GAS_EMERGENCY_NUMBER.trim());
+            numberList.add(GAS_EMERGENCY_NUMBER.trim());
+        }
+        String[] labels = labelList.toArray(new String[0]);
+        String[] numbers = numberList.toArray(new String[0]);
         new AlertDialog.Builder(this)
                 .setTitle("أرقام الطوارئ الفورية")
                 .setItems(labels, (dialog, which) -> dialNumber(numbers[which]))
@@ -1143,8 +1170,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 })
                 .addOnFailureListener(e -> {
                     if (isFinishing() || isDestroyed()) return;
-                    binding.tvSyncBadge.setText("تعذر التحديث");
-                    binding.tvStatus.setText("تعذر قراءة الدليل — تأكد من الإنترنت وقواعد Firestore");
+                    String lastSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+                    if (lastSync.isEmpty()) {
+                        binding.tvSyncBadge.setText("تعذر التحديث");
+                        binding.tvStatus.setText("تعذر قراءة الدليل — تأكد من الإنترنت وقواعد Firestore");
+                    } else {
+                        binding.tvSyncBadge.setText("آخر مزامنة • " + lastSync);
+                        binding.tvStatus.setText("تعذر التحديث — آخر مزامنة محفوظة: " + lastSync);
+                    }
                     applyLocalFiltersAndRender();
                 });
     }
@@ -1696,6 +1729,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         loadMyBusinesses(true);
     }
 
+    private String getOwnerEditLockMessage(ServiceItem biz) {
+        if ("pending".equals(biz.status)) {
+            return "نشاطك قيد المراجعة حالياً من الإدارة. بعد التوثيق هيتفتحلك التحكم الكامل في المنتجات والأسعار وحالة الفتح.";
+        }
+        if ("rejected".equals(biz.status)) {
+            String why = biz.rejectionReason.isEmpty() ? "" : " السبب: " + biz.rejectionReason;
+            return "تم رفض طلب النشاط." + why + " عدّل البيانات وأعد الإرسال للمراجعة.";
+        }
+        if ("suspended".equals(biz.status)) {
+            return "تم إيقاف هذا النشاط مؤقتاً من الإدارة.";
+        }
+        if ("approved".equals(biz.status) && !biz.verified) {
+            return "النشاط ظاهر في الدليل لكنه غير موثّق حالياً، ولا يمكن تعديله إلا بعد حصوله على التوثيق من الإدارة.";
+        }
+        return "";
+    }
+
     private void renderMyBusinessDialog() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
@@ -1704,6 +1754,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         scroll.addView(box);
 
         AlertDialog[] holder = new AlertDialog[1];
+        final boolean isAdmin = isAdminUser(auth.getCurrentUser());
 
         if (myBusinesses.isEmpty()) {
             TextView tvEmpty = new TextView(this);
@@ -1753,7 +1804,32 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 }
                 inner.addView(badges);
 
-                if (!biz.rejectionReason.isEmpty() && !"approved".equals(biz.status)) {
+                boolean canToggle = isAdmin || ("approved".equals(biz.status) && biz.verified);
+                boolean canEdit = isAdmin
+                        || ("approved".equals(biz.status) && biz.verified)
+                        || "rejected".equals(biz.status);
+                String lockMsg = isAdmin ? "" : getOwnerEditLockMessage(biz);
+
+                if (!biz.rejectionReason.isEmpty()
+                        && !"approved".equals(biz.status)
+                        && !"rejected".equals(biz.status)) {
+                    TextView tvReason = new TextView(this);
+                    tvReason.setText("ملاحظة الإدارة: " + biz.rejectionReason);
+                    tvReason.setTextColor(Color.parseColor("#991B1B"));
+                    tvReason.setTextSize(12.5f);
+                    inner.addView(tvReason);
+                }
+
+                if (!lockMsg.isEmpty()) {
+                    TextView tvLock = new TextView(this);
+                    tvLock.setText(lockMsg);
+                    tvLock.setTextColor(Color.parseColor(
+                            "rejected".equals(biz.status) || "suspended".equals(biz.status)
+                                    ? "#991B1B" : "#92400E"));
+                    tvLock.setTextSize(12f);
+                    tvLock.setPadding(0, dp(2), 0, dp(2));
+                    inner.addView(tvLock);
+                } else if (!biz.rejectionReason.isEmpty() && !"approved".equals(biz.status)) {
                     TextView tvReason = new TextView(this);
                     tvReason.setText("ملاحظة الإدارة: " + biz.rejectionReason);
                     tvReason.setTextColor(Color.parseColor("#991B1B"));
@@ -1768,19 +1844,33 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 actions.setPadding(0, dp(8), 0, 0);
 
                 boolean nextOpen = !Boolean.TRUE.equals(biz.isOpen);
-                MaterialButton btnToggle = createActionButton(
-                        nextOpen ? "جعله مفتوح الآن" : "جعله مغلق مؤقتاً",
-                        nextOpen ? "#DCFCE7" : "#FEE2E2",
-                        nextOpen ? "#166534" : "#991B1B");
-                btnToggle.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, holder[0]));
+                MaterialButton btnToggle;
+                if (canToggle) {
+                    btnToggle = createActionButton(
+                            nextOpen ? "جعله مفتوح الآن" : "جعله مغلق مؤقتاً",
+                            nextOpen ? "#DCFCE7" : "#FEE2E2",
+                            nextOpen ? "#166534" : "#991B1B");
+                    btnToggle.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, holder[0]));
+                } else {
+                    btnToggle = createActionButton("مفتوح/مغلق (مقفول)", "#E5E7EB", "#6B7280");
+                    btnToggle.setEnabled(false);
+                    btnToggle.setAlpha(0.8f);
+                }
                 actions.addView(btnToggle);
 
-                String editLabel = "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات";
-                MaterialButton btnEdit = createActionButton(editLabel, "#D3E3FD", "#041E49");
-                btnEdit.setOnClickListener(v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    showBusinessFormDialog(biz);
-                });
+                MaterialButton btnEdit;
+                if (canEdit) {
+                    String editLabel = "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات";
+                    btnEdit = createActionButton(editLabel, "#D3E3FD", "#041E49");
+                    btnEdit.setOnClickListener(v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        showBusinessFormDialog(biz);
+                    });
+                } else {
+                    btnEdit = createActionButton("تعديل (مقفول)", "#E5E7EB", "#6B7280");
+                    btnEdit.setEnabled(false);
+                    btnEdit.setAlpha(0.8f);
+                }
                 actions.addView(btnEdit);
 
                 MaterialButton btnPreview = createActionButton("معاينة", "#E1F5EE", "#0F6E56");
@@ -1804,6 +1894,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void toggleBusinessOpen(ServiceItem biz, boolean newOpenState, AlertDialog parentDialog) {
+        if (!isAdminUser(auth.getCurrentUser())
+                && !("approved".equals(biz.status) && biz.verified)) {
+            toast(getOwnerEditLockMessage(biz));
+            return;
+        }
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "toggle_open");
@@ -1835,6 +1930,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (!isSignedInWithGoogle()) {
             requireGoogleSignIn(() -> showBusinessFormDialog(existing));
             return;
+        }
+
+        if (existing != null && !isAdminUser(auth.getCurrentUser())) {
+            boolean isRejected = "rejected".equals(existing.status);
+            boolean isApprovedVerified = "approved".equals(existing.status) && existing.verified;
+            if (!isRejected && !isApprovedVerified) {
+                toast(getOwnerEditLockMessage(existing));
+                return;
+            }
         }
 
         final boolean isResubmit = existing != null
@@ -2246,7 +2350,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 if (!"approved".equals(item.status)) {
                     MaterialButton bApprove = createActionButton("اعتماد ونشر", "#E1F5EE", "#0F6E56");
                     bApprove.setOnClickListener(v -> sendAdminReview(
-                            item.id, "unverify", "", true,
+                            item.id, "approve", "", true,
                             "تم اعتماد النشاط ونشره في الدليل بنجاح.",
                             currentFilter, holder[0]));
                     row.addView(bApprove);
@@ -2382,16 +2486,40 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return status;
     }
 
-    private void captureAdminFlag(JSONObject json) {
-        if (json == null) return;
-        if (json.has("isAdmin") || json.has("is_admin")) {
-            isAdminFromServer = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
-            updateAccountUi();
+    private void syncServerSession() {
+        if (!isSignedInWithGoogle()) return;
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "get_session");
+        } catch (JSONException e) {
             return;
         }
-        JSONObject profile = json.optJSONObject("profile");
-        if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
-            isAdminFromServer = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
+        sendBackendRequest(payload, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                captureAdminFlag(json);
+            }
+
+            @Override
+            public void onError(String message) {
+                // تجاهل الخطأ الصامت عند ضعف الاتصال والاعتماد مؤقتاً على التحقق المحلي
+            }
+        });
+    }
+
+    private void captureAdminFlag(JSONObject json) {
+        if (json == null) return;
+        Boolean serverAdmin = null;
+        if (json.has("isAdmin") || json.has("is_admin")) {
+            serverAdmin = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+        } else {
+            JSONObject profile = json.optJSONObject("profile");
+            if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
+                serverAdmin = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
+            }
+        }
+        if (serverAdmin != null && serverAdmin != isAdminFromServer) {
+            isAdminFromServer = serverAdmin;
             updateAccountUi();
         }
     }
@@ -2538,15 +2666,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     }
                     StringBuilder sb = new StringBuilder();
                     for (QueryDocumentSnapshot doc : snapshot) {
-                        String item = doc.getString("item");
-                        String price = doc.getString("price");
-                        if (item != null) {
+                        Object rawItem = doc.get("item");
+                        String item = rawItem == null ? "" : String.valueOf(rawItem).trim();
+                        String price = formatPriceValue(doc.get("price"));
+                        if (!item.isEmpty()) {
                             sb.append("• ").append(item)
-                                    .append(": ").append(price == null ? "-" : price)
+                                    .append(": ").append(price.isEmpty() ? "-" : price)
                                     .append("\n");
                         }
                     }
                     String result = sb.toString().trim();
+                    if (result.isEmpty()) {
+                        showSimpleDialog("بورصة وأسعار اليوم", "لا توجد أصناف صالحة للعرض حالياً.");
+                        return;
+                    }
                     binding.tvHighlightsSummary.setText(result.replace("\n", " | "));
                     binding.tvHighlightsUpdated.setText("محدّث الآن");
                     showSimpleDialog("بورصة وأسعار اليوم", result);
@@ -3156,6 +3289,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return !Double.isNaN(v) && !Double.isInfinite(v);
     }
 
+    private String formatSyncTime(long ms) {
+        if (ms <= 0L) return "";
+        Calendar syncCal = Calendar.getInstance();
+        syncCal.setTimeInMillis(ms);
+        Calendar nowCal = Calendar.getInstance();
+        boolean sameDay = syncCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)
+                && syncCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR);
+        SimpleDateFormat fmt = new SimpleDateFormat(sameDay ? "h:mm a" : "d/M h:mm a", Locale.US);
+        return fmt.format(new Date(ms));
+    }
+
     private int resolveThemeColor(int attrResId, int fallbackColor) {
         TypedValue tv = new TypedValue();
         if (getTheme().resolveAttribute(attrResId, tv, true)) {
@@ -3198,4 +3342,4 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tts = null;
         }
     }
-                }
+}
