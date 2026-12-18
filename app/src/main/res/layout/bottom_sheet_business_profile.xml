@@ -153,7 +153,7 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- صف الإجراءات السريعة -->
+            <!-- صف الإجراءات السريعة (مدمج + أيقونات) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -163,74 +163,99 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_call"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="اتصال"
                         android:textAllCaps="false"
                         android:textColor="#0F6E56"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         app:backgroundTint="#E1F5EE"
                         app:cornerRadius="12dp"
-                        app:elevation="0dp" />
+                        app:elevation="0dp"
+                        app:icon="@android:drawable/ic_menu_call"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#0F6E56" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_whatsapp"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="واتساب"
                         android:textAllCaps="false"
                         android:textColor="#166534"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         app:backgroundTint="#DCFCE7"
                         app:cornerRadius="12dp"
-                        app:elevation="0dp" />
+                        app:elevation="0dp"
+                        app:icon="@android:drawable/sym_action_chat"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#166534" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_directions"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="الاتجاهات"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         app:backgroundTint="#0F6E56"
                         app:cornerRadius="12dp"
-                        app:elevation="0dp" />
+                        app:elevation="0dp"
+                        app:icon="@android:drawable/ic_dialog_map"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#FFFFFF" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_share"
                         android:layout_width="wrap_content"
-                        android:layout_height="38dp"
+                        android:layout_height="36dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingStart="14dp"
-                        android:paddingEnd="14dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="مشاركة"
                         android:textAllCaps="false"
                         android:textColor="#041E49"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         app:backgroundTint="#D3E3FD"
                         app:cornerRadius="12dp"
-                        app:elevation="0dp" />
+                        app:elevation="0dp"
+                        app:icon="@android:drawable/ic_menu_share"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#041E49" />
                 </LinearLayout>
             </HorizontalScrollView>
 
