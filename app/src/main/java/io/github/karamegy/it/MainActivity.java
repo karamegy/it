@@ -674,7 +674,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void initialLoadData() {
         if (hasLoadedOnce) return;
         hasLoadedOnce = true;
-        MarketBoardHelper.attachLive(this, db, binding.tvHighlightsSummary, binding.tvHighlightsUpdated);
         loadServicesByCategory(currentCategory);
         loadCityAlert(false);
     }
@@ -2528,7 +2527,32 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void showMarketPricesDialog() {
-        MarketBoardHelper.showDialog(this, db, binding.tvHighlightsSummary, binding.tvHighlightsUpdated);
+        db.collection("market_prices")
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (snapshot.isEmpty()) {
+                        showSimpleDialog("بورصة وأسعار اليوم",
+                                "لا توجد أسعار مسجلة بعد.\nأضف مستندات داخل مجموعة market_prices في Firestore بالحقول: item وprice.");
+                        return;
+                    }
+                    StringBuilder sb = new StringBuilder();
+                    for (QueryDocumentSnapshot doc : snapshot) {
+                        String item = doc.getString("item");
+                        String price = doc.getString("price");
+                        if (item != null) {
+                            sb.append("• ").append(item)
+                                    .append(": ").append(price == null ? "-" : price)
+                                    .append("\n");
+                        }
+                    }
+                    String result = sb.toString().trim();
+                    binding.tvHighlightsSummary.setText(result.replace("\n", " | "));
+                    binding.tvHighlightsUpdated.setText("محدّث الآن");
+                    showSimpleDialog("بورصة وأسعار اليوم", result);
+                })
+                .addOnFailureListener(e ->
+                        showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن — تحقق من الإنترنت."));
     }
 
     private void showBloodRequestsDialog() {
@@ -2793,8 +2817,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
 
-        MarketBoardHelper.enrichAssistantPayload(payload, cleanQuery);
-
         sendBackendRequest(payload, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
@@ -2828,8 +2850,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onError(String message) {
-                String localReply = MarketBoardHelper.buildLocalAnswer(cleanQuery);
-                showAssistantReply(localReply != null ? localReply : message, null);
+                showAssistantReply(message, null);
             }
         });
     }
@@ -3177,4 +3198,4 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tts = null;
         }
     }
-}
+                }
