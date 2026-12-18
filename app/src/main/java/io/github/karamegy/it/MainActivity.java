@@ -101,6 +101,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -119,17 +121,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     // ضع رقم طوارئ الغاز المعتمد في منطقتك قبل النشر
     private static final String GAS_EMERGENCY_NUMBER = "";
 
-    // بريد المشرف المطابق لقواعد Firestore لإظهار زر لوحة الإدارة لك فقط
+    // بريد ومعرّف المشرف المطابقان لقواعد Firestore لإظهار زر لوحة الإدارة لك فقط
     private static final String ADMIN_EMAIL = "haretg@gmail.com";
-
-    // اختياري: ضع الـ UID الخاص بحساب جوجل (من Firebase Authentication) كشرط إضافي إن أردت
-    private static final String ADMIN_UID = "";
+    private static final String ADMIN_UID = "deJCEEu5FjY82yS2lMLIc6h3jVy1";
 
     private static final String PREFS_NAME = "shabramant_live_prefs";
     private static final String KEY_FAVORITES = "favorite_service_ids";
     private static final String KEY_FAVORITE_PLACES_JSON = "favorite_places_json";
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
+
+    private static final Pattern PRODUCT_PRICE_PATTERN =
+            Pattern.compile("^(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s*(.*)$");
+    private static final Pattern THOUSANDS_COMMA_PATTERN =
+            Pattern.compile("^\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?$");
 
     private static final String[] CATEGORY_KEYS = {
             "all", "pharmacies", "clinics", "labs", "vet",
@@ -159,15 +164,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private static final class ProductEntry {
         final String name;
         final String price;
+        final String unit;
 
-        ProductEntry(String name, String price) {
+        ProductEntry(String name, String price, String unit) {
             this.name = name == null ? "" : name.trim();
             this.price = price == null ? "" : price.trim();
+            this.unit = unit == null ? "" : unit.trim();
         }
 
         String toDisplayLine() {
-            if (price.isEmpty()) return name;
-            return name + " - " + price;
+            StringBuilder rhs = new StringBuilder();
+            if (!price.isEmpty()) rhs.append(price);
+            if (!unit.isEmpty()) {
+                if (rhs.length() > 0) rhs.append(" ");
+                rhs.append(unit);
+            }
+            if (rhs.length() == 0) return name;
+            return name + " - " + rhs.toString();
         }
     }
 
@@ -1147,24 +1160,25 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         String address = doc.getString("address");
         String description = doc.getString("description");
         String workingHours = firstNonEmpty(
-                doc.getString("workingHours"), doc.getString("working_hours"), doc.getString("hours"));
+                doc.getString("hours"), doc.getString("workingHours"), doc.getString("working_hours"));
         List<ProductEntry> products = parseProductsObject(doc.get("products"));
-        boolean delivery = Boolean.TRUE.equals(doc.getBoolean("delivery"))
-                || Boolean.TRUE.equals(doc.getBoolean("hasDelivery"));
+        boolean delivery = Boolean.TRUE.equals(doc.getBoolean("hasDelivery"))
+                || Boolean.TRUE.equals(doc.getBoolean("delivery"));
         Boolean isOpen = doc.getBoolean("isOpen");
         boolean verified = Boolean.TRUE.equals(doc.getBoolean("verified"));
         String status = firstNonEmpty(doc.getString("status"), defaultStatus);
         String rejectionReason = firstNonEmpty(
+                doc.getString("rejectReason"),
                 doc.getString("rejectionReason"),
                 doc.getString("rejection_reason"),
                 doc.getString("reason"));
         String logoUrl = firstNonEmpty(doc.getString("logoUrl"), doc.getString("logo_url"));
         String coverUrl = firstNonEmpty(doc.getString("coverUrl"), doc.getString("cover_url"));
-        Double lat = doc.getDouble("lat");
-        Double lng = doc.getDouble("lng");
+        Double lat = getDoubleSafe(doc, "lat");
+        Double lng = getDoubleSafe(doc, "lng");
         LatLng pos = (lat != null && lng != null && isFiniteCompat(lat) && isFiniteCompat(lng))
                 ? new LatLng(lat, lng) : null;
-        Double ratingObj = doc.getDouble("rating");
+        Double ratingObj = getDoubleSafe(doc, "rating");
         double rating = (ratingObj != null && isFiniteCompat(ratingObj)) ? ratingObj : 0.0;
         String mapsUrl = firstNonEmpty(doc.getString("mapsUrl"), doc.getString("maps_url"));
 
@@ -1204,7 +1218,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         .append(item.description).append(' ')
                         .append(getCategoryLabel(item.category));
                 for (ProductEntry p : item.products) {
-                    hay.append(' ').append(p.name).append(' ').append(p.price);
+                    hay.append(' ').append(p.name).append(' ').append(p.price).append(' ').append(p.unit);
                 }
                 if (!hay.toString().toLowerCase(Locale.ROOT).contains(query)) continue;
             }
@@ -1761,7 +1775,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 btnToggle.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, holder[0]));
                 actions.addView(btnToggle);
 
-                MaterialButton btnEdit = createActionButton("تعديل البيانات", "#D3E3FD", "#041E49");
+                String editLabel = "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات";
+                MaterialButton btnEdit = createActionButton(editLabel, "#D3E3FD", "#041E49");
                 btnEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     showBusinessFormDialog(biz);
@@ -1792,7 +1807,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "toggle_open");
-            payload.put("business_id", biz.id);
+            payload.put("service_id", biz.id);
             payload.put("isOpen", newOpenState);
         } catch (JSONException e) {
             return;
@@ -1822,6 +1837,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
 
+        final boolean isResubmit = existing != null
+                && "rejected".equals(existing.status)
+                && !isAdminUser(auth.getCurrentUser());
+
         ScrollView scroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -1837,7 +1856,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         EditText etDescription = createInput("وصف النشاط والخدمات المميزة");
         etDescription.setMinLines(2);
         EditText etHours = createInput("مواعيد العمل (مثال: يومياً 9 ص – 11 م أو 24 ساعة)");
-        EditText etProducts = createInput("المنتجات والأسعار (كل منتج بسطر: اسم المنتج - السعر)");
+        EditText etProducts = createInput("المنتجات والأسعار (مثال بكل سطر: علف تسمين - 1500 جنيه)");
         etProducts.setMinLines(3);
         etProducts.setGravity(Gravity.TOP | Gravity.START);
         etProducts.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -1955,11 +1974,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         form.addView(tvGps);
         form.addView(btnGrabGps);
 
+        String positiveText = existing == null
+                ? "إرسال للمراجعة"
+                : (isResubmit ? "إعادة إرسال للمراجعة" : "حفظ التعديلات");
+
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(existing == null ? "تسجيل نشاط تجاري جديد" : "تعديل بيانات نشاطي")
                 .setView(scroll)
                 .setNegativeButton("إلغاء", null)
-                .setPositiveButton(existing == null ? "إرسال للمراجعة" : "حفظ التعديلات", null)
+                .setPositiveButton(positiveText, null)
                 .create();
 
         dialog.show();
@@ -1986,9 +2009,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             JSONArray productsArr = parseProductsInputToJson(etProducts.getText().toString());
             JSONObject payload = new JSONObject();
             try {
-                payload.put("action", existing == null ? "submit_business" : "update_my_business");
+                String actionName = existing == null
+                        ? "submit_business"
+                        : (isResubmit ? "resubmit_business" : "update_my_business");
+                payload.put("action", actionName);
                 if (existing != null) {
-                    payload.put("business_id", existing.id);
+                    payload.put("service_id", existing.id);
                 }
                 payload.put("name", name);
                 payload.put("category", bizKeys[spCategory.getSelectedItemPosition()]);
@@ -1996,9 +2022,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 payload.put("whatsapp", etWhatsapp.getText().toString().trim());
                 payload.put("address", address);
                 payload.put("description", etDescription.getText().toString().trim());
-                payload.put("workingHours", etHours.getText().toString().trim());
+                payload.put("hours", etHours.getText().toString().trim());
                 payload.put("products", productsArr);
-                payload.put("delivery", cbDelivery.isChecked());
+                payload.put("hasDelivery", cbDelivery.isChecked());
                 payload.put("isOpen", cbOpen.isChecked());
                 payload.put("logoUrl", etLogoUrl.getText().toString().trim());
                 payload.put("coverUrl", etCoverUrl.getText().toString().trim());
@@ -2042,22 +2068,84 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             String trimmed = line.trim();
             if (trimmed.isEmpty()) continue;
             String pName = trimmed;
-            String pPrice = "";
+            String rawPrice = "";
             int idx = trimmed.indexOf('-');
             if (idx == -1) idx = trimmed.indexOf(':');
             if (idx > 0 && idx < trimmed.length() - 1) {
                 pName = trimmed.substring(0, idx).trim();
-                pPrice = trimmed.substring(idx + 1).trim();
+                rawPrice = trimmed.substring(idx + 1).trim();
             }
+            if (pName.isEmpty()) continue;
+
+            Object priceVal = JSONObject.NULL;
+            String unit = "";
+
+            if (!rawPrice.isEmpty()) {
+                String normalized = normalizeDigits(rawPrice);
+                Matcher m = PRODUCT_PRICE_PATTERN.matcher(normalized);
+                if (m.matches()) {
+                    String numStr = m.group(1);
+                    if (THOUSANDS_COMMA_PATTERN.matcher(numStr).matches()) {
+                        numStr = numStr.replace(",", "");
+                    } else {
+                        numStr = numStr.replace(",", ".");
+                    }
+                    try {
+                        double parsed = Double.parseDouble(numStr);
+                        if (isFiniteCompat(parsed) && parsed >= 0) {
+                            double rounded = Math.round(parsed * 100.0) / 100.0;
+                            if (Math.floor(rounded) == rounded && Math.abs(rounded) < 1e15) {
+                                priceVal = (long) rounded;
+                            } else {
+                                priceVal = rounded;
+                            }
+                        }
+                    } catch (NumberFormatException ignored) {
+                        priceVal = JSONObject.NULL;
+                    }
+                    unit = m.group(2) == null ? "" : m.group(2).trim();
+                } else {
+                    unit = rawPrice;
+                }
+            }
+
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("name", pName);
-                obj.put("price", pPrice);
+                if (priceVal instanceof Long) {
+                    obj.put("price", ((Long) priceVal).longValue());
+                } else if (priceVal instanceof Double) {
+                    obj.put("price", ((Double) priceVal).doubleValue());
+                } else {
+                    obj.put("price", JSONObject.NULL);
+                }
+                obj.put("unit", unit);
+                obj.put("available", true);
                 arr.put(obj);
             } catch (JSONException ignored) {
             }
         }
         return arr;
+    }
+
+    private String normalizeDigits(String input) {
+        if (input == null) return "";
+        StringBuilder sb = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c >= '\u0660' && c <= '\u0669') {
+                sb.append((char) ('0' + (c - '\u0660')));
+            } else if (c >= '\u06F0' && c <= '\u06F9') {
+                sb.append((char) ('0' + (c - '\u06F0')));
+            } else if (c == '\u066B') {
+                sb.append('.');
+            } else if (c == '\u066C') {
+                sb.append(',');
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
     }
 
     // ==================== لوحة الإدارة والتوثيق (للأدمن فقط) ====================
@@ -2158,25 +2246,37 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 if (!"approved".equals(item.status)) {
                     MaterialButton bApprove = createActionButton("اعتماد ونشر", "#E1F5EE", "#0F6E56");
                     bApprove.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve", false, "", currentFilter, holder[0]));
+                            item.id, "unverify", "", true,
+                            "تم اعتماد النشاط ونشره في الدليل بنجاح.",
+                            currentFilter, holder[0]));
                     row.addView(bApprove);
 
                     MaterialButton bApproveVerify = createActionButton("اعتماد + توثيق ✓", "#DCFCE7", "#166534");
                     bApproveVerify.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve", true, "", currentFilter, holder[0]));
+                            item.id, "approve_verify", "", true,
+                            "تم اعتماد النشاط ومنحه شارة التوثيق بنجاح ✓",
+                            currentFilter, holder[0]));
                     row.addView(bApproveVerify);
                 } else {
+                    boolean grantVerify = !item.verified;
                     MaterialButton bToggleVerify = createActionButton(
-                            item.verified ? "إلغاء التوثيق" : "منح شارة التوثيق ✓",
-                            item.verified ? "#FEF3C7" : "#DCFCE7",
-                            item.verified ? "#92400E" : "#166534");
-                    bToggleVerify.setOnClickListener(v -> sendAdminSetVerified(
-                            item.id, !item.verified, currentFilter, holder[0]));
+                            grantVerify ? "منح شارة التوثيق ✓" : "إلغاء التوثيق",
+                            grantVerify ? "#DCFCE7" : "#FEF3C7",
+                            grantVerify ? "#166534" : "#92400E");
+                    bToggleVerify.setOnClickListener(v -> sendAdminReview(
+                            item.id,
+                            grantVerify ? "approve_verify" : "unverify",
+                            "",
+                            true,
+                            grantVerify ? "تم منح شارة التوثيق ✓" : "تم إزالة شارة التوثيق",
+                            currentFilter,
+                            holder[0]));
                     row.addView(bToggleVerify);
 
                     MaterialButton bSuspend = createActionButton("إيقاف مؤقت", "#FEE2E2", "#991B1B");
                     bSuspend.setOnClickListener(v -> sendAdminReview(
-                            item.id, "suspend", false, "تم الإيقاف بواسطة المشرف", currentFilter, holder[0]));
+                            item.id, "suspend", "تم الإيقاف بواسطة المشرف",
+                            false, null, currentFilter, holder[0]));
                     row.addView(bSuspend);
                 }
 
@@ -2185,6 +2285,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     bReject.setOnClickListener(v -> promptRejectionReason(item, currentFilter, holder[0]));
                     row.addView(bReject);
                 }
+
+                MaterialButton bEdit = createActionButton("تعديل", "#E5E7EB", "#1F2937");
+                bEdit.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showBusinessFormDialog(item);
+                });
+                row.addView(bEdit);
 
                 MaterialButton bView = createActionButton("معاينة", "#D3E3FD", "#041E49");
                 bView.setOnClickListener(v -> showBusinessProfileDialog(item));
@@ -2218,24 +2325,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("تأكيد الرفض", (d, w) -> {
                     String reason = etReason.getText().toString().trim();
-                    sendAdminReview(item.id, "reject", false,
+                    sendAdminReview(
+                            item.id,
+                            "reject",
                             reason.isEmpty() ? "يرجى استكمال البيانات وإعادة الإرسال" : reason,
-                            currentFilter, parentDialog);
+                            false,
+                            null,
+                            currentFilter,
+                            parentDialog);
                 })
                 .show();
     }
 
-    private void sendAdminReview(String businessId, String decision, boolean verified,
-                                 String reason, String currentFilter, AlertDialog parentDialog) {
+    private void sendAdminReview(String serviceId, String decision, String reason,
+                                 boolean keepVisible, String successMsg,
+                                 String currentFilter, AlertDialog parentDialog) {
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "admin_review_business");
-            payload.put("business_id", businessId);
+            payload.put("service_id", serviceId);
             payload.put("decision", decision);
-            if ("approve".equals(decision)) {
-                payload.put("verified", verified);
+            if ("unverify".equals(decision)) {
+                payload.put("keep_visible", keepVisible);
             }
-            if (!reason.isEmpty()) {
+            if (reason != null && !reason.isEmpty()) {
                 payload.put("reason", reason);
             }
         } catch (JSONException e) {
@@ -2245,34 +2358,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             @Override
             public void onSuccess(JSONObject json) {
                 captureAdminFlag(json);
-                toast(json.optString("reply_ar", "تم تنفيذ قرار الإدارة"));
-                if (parentDialog != null) parentDialog.dismiss();
-                loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-                showAdminPanelDialog(currentFilter);
-            }
-
-            @Override
-            public void onError(String message) {
-                toast(message);
-            }
-        });
-    }
-
-    private void sendAdminSetVerified(String businessId, boolean verified,
-                                      String currentFilter, AlertDialog parentDialog) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "admin_set_verified");
-            payload.put("business_id", businessId);
-            payload.put("verified", verified);
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-                toast(verified ? "تم منح شارة التوثيق ✓" : "تم إزالة شارة التوثيق");
+                String msg = (successMsg != null && !successMsg.isEmpty())
+                        ? successMsg
+                        : json.optString("reply_ar", "تم تنفيذ قرار الإدارة");
+                toast(msg);
                 if (parentDialog != null) parentDialog.dismiss();
                 loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
                 showAdminPanelDialog(currentFilter);
@@ -2294,8 +2383,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void captureAdminFlag(JSONObject json) {
+        if (json == null) return;
         if (json.has("isAdmin") || json.has("is_admin")) {
             isAdminFromServer = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+            updateAccountUi();
+            return;
+        }
+        JSONObject profile = json.optJSONObject("profile");
+        if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
+            isAdminFromServer = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
             updateAccountUi();
         }
     }
@@ -2329,20 +2425,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 obj.put("whatsapp", item.whatsapp);
                 obj.put("address", item.address);
                 obj.put("description", item.description);
-                obj.put("workingHours", item.workingHours);
-                obj.put("delivery", item.delivery);
+                obj.put("hours", item.workingHours);
+                obj.put("hasDelivery", item.delivery);
                 obj.put("verified", item.verified);
                 obj.put("status", item.status);
+                obj.put("rejectReason", item.rejectionReason);
                 obj.put("logoUrl", item.logoUrl);
                 obj.put("coverUrl", item.coverUrl);
                 obj.put("source", item.source);
                 obj.put("rating", item.rating);
-                obj.put("maps_url", item.mapsUrl);
+                obj.put("mapsUrl", item.mapsUrl);
                 JSONArray pArr = new JSONArray();
                 for (ProductEntry p : item.products) {
                     JSONObject pObj = new JSONObject();
                     pObj.put("name", p.name);
                     pObj.put("price", p.price);
+                    pObj.put("unit", p.unit);
                     pArr.put(pObj);
                 }
                 obj.put("products", pArr);
@@ -2808,7 +2906,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (isFinishing() || isDestroyed()) return;
                     try {
                         JSONObject json = new JSONObject(body);
-                        if (!ok) {
+                        if (!ok || (json.has("ok") && !json.optBoolean("ok", true))) {
                             String errMsg = json.optString("reply_ar",
                                     json.optString("error", "حدث خطأ مؤقت بالخادم (" + code + ")."));
                             callback.onError(errMsg);
@@ -2838,27 +2936,33 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         for (int i = 0; i < arr.length(); i++) {
             JSONObject obj = arr.optJSONObject(i);
             if (obj == null) continue;
-            String name = obj.optString("name", "").trim();
+            String name = optCleanString(obj, "name");
             if (name.isEmpty()) continue;
 
-            String id = obj.optString("id", "dir_" + name.hashCode());
-            String ownerUid = firstNonEmpty(obj.optString("ownerUid", ""), obj.optString("uid", ""));
-            String category = obj.optString("category", "");
-            String phone = obj.optString("phone", "");
-            String whatsapp = firstNonEmpty(obj.optString("whatsapp", ""), obj.optString("whatsApp", ""));
-            String address = obj.optString("address", "");
-            String description = obj.optString("description", "");
+            String id = firstNonEmpty(optCleanString(obj, "id"), "dir_" + name.hashCode());
+            String ownerUid = firstNonEmpty(optCleanString(obj, "ownerUid"), optCleanString(obj, "uid"));
+            String category = optCleanString(obj, "category");
+            String phone = optCleanString(obj, "phone");
+            String whatsapp = firstNonEmpty(optCleanString(obj, "whatsapp"), optCleanString(obj, "whatsApp"));
+            String address = optCleanString(obj, "address");
+            String description = optCleanString(obj, "description");
             String workingHours = firstNonEmpty(
-                    obj.optString("workingHours", ""), obj.optString("working_hours", ""));
+                    optCleanString(obj, "hours"),
+                    optCleanString(obj, "workingHours"),
+                    optCleanString(obj, "working_hours"));
             List<ProductEntry> products = parseProductsObject(obj.opt("products"));
-            boolean delivery = obj.optBoolean("delivery", obj.optBoolean("hasDelivery", false));
+            boolean delivery = obj.optBoolean("hasDelivery", obj.optBoolean("delivery", false));
             boolean verified = obj.optBoolean("verified", false);
-            String status = firstNonEmpty(obj.optString("status", ""), "approved");
-            String rejectionReason = obj.optString("rejectionReason", "");
-            String logoUrl = firstNonEmpty(obj.optString("logoUrl", ""), obj.optString("logo_url", ""));
-            String coverUrl = firstNonEmpty(obj.optString("coverUrl", ""), obj.optString("cover_url", ""));
-            String source = obj.optString("source", "firestore");
-            String mapsUrl = obj.optString("mapsUrl", obj.optString("maps_url", ""));
+            String status = firstNonEmpty(optCleanString(obj, "status"), "approved");
+            String rejectionReason = firstNonEmpty(
+                    optCleanString(obj, "rejectReason"),
+                    optCleanString(obj, "rejectionReason"),
+                    optCleanString(obj, "rejection_reason"),
+                    optCleanString(obj, "reason"));
+            String logoUrl = firstNonEmpty(optCleanString(obj, "logoUrl"), optCleanString(obj, "logo_url"));
+            String coverUrl = firstNonEmpty(optCleanString(obj, "coverUrl"), optCleanString(obj, "cover_url"));
+            String source = firstNonEmpty(optCleanString(obj, "source"), "firestore");
+            String mapsUrl = firstNonEmpty(optCleanString(obj, "mapsUrl"), optCleanString(obj, "maps_url"));
             Boolean isOpen = obj.isNull("isOpen") ? null : obj.optBoolean("isOpen");
             double rating = obj.optDouble("rating", 0.0);
             if (!isFiniteCompat(rating)) rating = 0.0;
@@ -2881,7 +2985,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private List<ProductEntry> parseProductsObject(Object raw) {
         List<ProductEntry> list = new ArrayList<>();
-        if (raw == null) return list;
+        if (raw == null || raw == JSONObject.NULL) return list;
 
         if (raw instanceof JSONArray) {
             JSONArray arr = (JSONArray) raw;
@@ -2889,9 +2993,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 Object entry = arr.opt(i);
                 if (entry instanceof JSONObject) {
                     JSONObject o = (JSONObject) entry;
-                    String pName = firstNonEmpty(o.optString("name", ""), o.optString("title", ""));
-                    String pPrice = o.optString("price", "");
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice));
+                    String pName = firstNonEmpty(optCleanString(o, "name"), optCleanString(o, "title"));
+                    String pPrice = o.isNull("price") ? "" : formatPriceValue(o.opt("price"));
+                    String pUnit = optCleanString(o, "unit");
+                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
                 } else if (entry instanceof String) {
                     addProductLine(list, (String) entry);
                 }
@@ -2903,9 +3008,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     Map<?, ?> map = (Map<?, ?>) entry;
                     Object n = map.containsKey("name") ? map.get("name") : map.get("title");
                     Object p = map.get("price");
+                    Object u = map.get("unit");
                     String pName = n == null ? "" : String.valueOf(n).trim();
-                    String pPrice = p == null ? "" : String.valueOf(p).trim();
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice));
+                    String pPrice = formatPriceValue(p);
+                    String pUnit = u == null ? "" : String.valueOf(u).trim();
+                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
                 } else if (entry != null) {
                     addProductLine(list, String.valueOf(entry));
                 }
@@ -2919,6 +3026,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return list;
     }
 
+    private String formatPriceValue(Object p) {
+        if (p == null || p == JSONObject.NULL) return "";
+        if (p instanceof Number) {
+            double d = ((Number) p).doubleValue();
+            if (!isFiniteCompat(d)) return "";
+            if (Math.floor(d) == d && Math.abs(d) < 1e15) {
+                return String.valueOf((long) d);
+            }
+            return String.format(Locale.US, "%.2f", d)
+                    .replaceAll("0+$", "")
+                    .replaceAll("\\.$", "");
+        }
+        String s = String.valueOf(p).trim();
+        return "null".equalsIgnoreCase(s) ? "" : s;
+    }
+
     private void addProductLine(List<ProductEntry> list, String line) {
         if (line == null) return;
         String trimmed = line.trim();
@@ -2926,9 +3049,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int idx = trimmed.indexOf('-');
         if (idx == -1) idx = trimmed.indexOf(':');
         if (idx > 0 && idx < trimmed.length() - 1) {
-            list.add(new ProductEntry(trimmed.substring(0, idx), trimmed.substring(idx + 1)));
+            list.add(new ProductEntry(trimmed.substring(0, idx), trimmed.substring(idx + 1), ""));
         } else {
-            list.add(new ProductEntry(trimmed, ""));
+            list.add(new ProductEntry(trimmed, "", ""));
         }
     }
 
@@ -2994,6 +3117,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 userLocation.getLatitude(), userLocation.getLongitude(),
                 target.latitude, target.longitude, res);
         return res[0];
+    }
+
+    private Double getDoubleSafe(QueryDocumentSnapshot doc, String field) {
+        Object raw = doc.get(field);
+        if (raw instanceof Number) {
+            double v = ((Number) raw).doubleValue();
+            return isFiniteCompat(v) ? v : null;
+        }
+        if (raw instanceof String) {
+            try {
+                double v = Double.parseDouble(((String) raw).trim());
+                return isFiniteCompat(v) ? v : null;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private String optCleanString(JSONObject obj, String key) {
+        if (obj == null || obj.isNull(key)) return "";
+        String s = obj.optString(key, "").trim();
+        return "null".equalsIgnoreCase(s) ? "" : s;
     }
 
     private String firstNonEmpty(String... values) {
