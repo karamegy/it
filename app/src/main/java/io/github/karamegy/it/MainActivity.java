@@ -9,12 +9,17 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -82,6 +87,10 @@ import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
+import com.google.firebase.storage.FirebaseStorage;
+import com.google.firebase.storage.StorageException;
+import com.google.firebase.storage.StorageMetadata;
+import com.google.firebase.storage.StorageReference;
 
 import io.github.karamegy.it.databinding.ActivityMainBinding;
 import io.github.karamegy.it.databinding.BottomSheetBusinessProfileBinding;
@@ -90,6 +99,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
@@ -264,7 +276,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private JSONObject lastAssistantExtrasJson;
     private Location userLocation;
     private Runnable pendingLocationAction;
+    private interface ImagePickCallback {
+        void onImagePicked(Uri uri);
+    }
+
+    private interface UploadErrorCallback {
+        void onError(String message);
+    }
+
+    private interface ImageUploadCallback {
+        void onSuccess(String downloadUrl);
+        void onError(String message);
+    }
+
     private Runnable pendingPostLoginAction;
+    private ImagePickCallback pendingImagePickCallback;
+
+    private final ActivityResultLauncher<String> imagePickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                ImagePickCallback cb = pendingImagePickCallback;
+                pendingImagePickCallback = null;
+                if (uri != null && cb != null && !isFinishing() && !isDestroyed()) {
+                    cb.onImagePicked(uri);
+                }
+            });
 
     private final ActivityResultLauncher<String> audioPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
@@ -2302,8 +2337,37 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         etProducts.setMinLines(3);
         etProducts.setGravity(Gravity.TOP | Gravity.START);
         etProducts.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        EditText etLogoUrl = createInput("رابط صورة الشعار (اختياري https://...)");
-        EditText etCoverUrl = createInput("رابط صورة الغلاف (اختياري https://...)");
+        final String[] currentLogoUrl = {existing != null ? existing.logoUrl : ""};
+        final String[] currentCoverUrl = {existing != null ? existing.coverUrl : ""};
+        final Uri[] pendingLogoUri = {null};
+        final Uri[] pendingCoverUri = {null};
+        final boolean[] isUploadingImages = {false};
+        final ImagePickCallback[] logoPickCbHolder = {null};
+        final ImagePickCallback[] coverPickCbHolder = {null};
+
+        final MaterialButton[] logoBtnPickHolder = {null};
+        final MaterialButton[] logoBtnRemoveHolder = {null};
+        final MaterialButton[] coverBtnPickHolder = {null};
+        final MaterialButton[] coverBtnRemoveHolder = {null};
+
+        View logoPickerCard = createImagePickerCard(
+                "صورة الشعار (اختياري)",
+                false,
+                currentLogoUrl,
+                pendingLogoUri,
+                isUploadingImages,
+                logoPickCbHolder,
+                logoBtnPickHolder,
+                logoBtnRemoveHolder);
+        View coverPickerCard = createImagePickerCard(
+                "صورة الغلاف (اختياري)",
+                true,
+                currentCoverUrl,
+                pendingCoverUri,
+                isUploadingImages,
+                coverPickCbHolder,
+                coverBtnPickHolder,
+                coverBtnRemoveHolder);
 
         CheckBox cbDelivery = new CheckBox(this);
         cbDelivery.setText("يوجد خدمة توصيل (دليفري)");
@@ -2384,8 +2448,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             etAddress.setText(existing.address);
             etDescription.setText(existing.description);
             etHours.setText(existing.workingHours);
-            etLogoUrl.setText(existing.logoUrl);
-            etCoverUrl.setText(existing.coverUrl);
             cbDelivery.setChecked(existing.delivery);
             StringBuilder pLines = new StringBuilder();
             for (ProductEntry p : existing.products) {
@@ -2404,8 +2466,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         form.addView(etDescription);
         form.addView(etHours);
         form.addView(etProducts);
-        form.addView(etLogoUrl);
-        form.addView(etCoverUrl);
+        form.addView(logoPickerCard);
+        form.addView(coverPickerCard);
         form.addView(cbDelivery);
         form.addView(cbOpen);
         form.addView(tvGps);
@@ -2422,8 +2484,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .setPositiveButton(positiveText, null)
                 .create();
 
+        dialog.setOnDismissListener(d -> {
+            if (pendingImagePickCallback != null
+                    && (pendingImagePickCallback == logoPickCbHolder[0]
+                    || pendingImagePickCallback == coverPickCbHolder[0])) {
+                pendingImagePickCallback = null;
+            }
+        });
+
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (isUploadingImages[0]) return;
             String name = etName.getText().toString().trim();
             String phone = etPhone.getText().toString().trim();
             String address = etAddress.getText().toString().trim();
@@ -2443,66 +2514,468 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 return;
             }
 
-            String logoUrl = etLogoUrl.getText().toString().trim();
-            String coverUrl = etCoverUrl.getText().toString().trim();
-            if (logoUrl.toLowerCase(Locale.ROOT).startsWith("http://")
-                    || coverUrl.toLowerCase(Locale.ROOT).startsWith("http://")) {
-                toast("تنبيه: السيرفر يقبل روابط صور https:// فقط وسيحذف رابط http://");
-            }
-
+            String whatsappVal = etWhatsapp.getText().toString().trim();
+            String descriptionVal = etDescription.getText().toString().trim();
+            String hoursVal = etHours.getText().toString().trim();
             JSONArray productsArr = dynamicHelper.parseProductsInputSafe(etProducts.getText().toString());
             int catIndex = Math.max(0, Math.min(spCategory.getSelectedItemPosition(), bizKeys.length - 1));
-            JSONObject payload = new JSONObject();
+            String selectedCatKey = bizKeys[catIndex];
+            boolean hasDeliveryVal = cbDelivery.isChecked();
+            boolean isOpenVal = cbOpen.isChecked();
+
+            Runnable restoreDialogControls = () -> {
+                isUploadingImages[0] = false;
+                if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                dialog.setCancelable(true);
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(positiveText);
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                if (logoBtnPickHolder[0] != null) logoBtnPickHolder[0].setEnabled(true);
+                if (logoBtnRemoveHolder[0] != null) logoBtnRemoveHolder[0].setEnabled(true);
+                if (coverBtnPickHolder[0] != null) coverBtnPickHolder[0].setEnabled(true);
+                if (coverBtnRemoveHolder[0] != null) coverBtnRemoveHolder[0].setEnabled(true);
+            };
+
+            Runnable submitPayloadTask = () -> {
+                if (isFinishing() || isDestroyed()) return;
+                JSONObject payload = new JSONObject();
+                try {
+                    String actionName = existing == null
+                            ? "submit_business"
+                            : (isResubmit ? "resubmit_business" : "update_my_business");
+                    payload.put("action", actionName);
+                    if (existing != null) {
+                        payload.put("service_id", existing.id);
+                    }
+                    payload.put("name", name);
+                    payload.put("category", selectedCatKey);
+                    payload.put("phone", phone);
+                    payload.put("whatsapp", whatsappVal);
+                    payload.put("address", address);
+                    payload.put("description", descriptionVal);
+                    payload.put("hours", hoursVal);
+                    payload.put("products", productsArr);
+                    payload.put("hasDelivery", hasDeliveryVal);
+                    payload.put("isOpen", isOpenVal);
+                    payload.put("logoUrl", currentLogoUrl[0]);
+                    payload.put("coverUrl", currentCoverUrl[0]);
+                    if (hasCoords[0]) {
+                        payload.put("lat", chosenLat[0]);
+                        payload.put("lng", chosenLng[0]);
+                    }
+                } catch (JSONException e) {
+                    restoreDialogControls.run();
+                    toast("تعذر تجهيز البيانات");
+                    return;
+                }
+
+                if (dialog.isShowing()) {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("جاري الحفظ...");
+                }
+                sendBackendRequest(payload, true, new BackendCallback() {
+                    @Override
+                    public void onSuccess(JSONObject json) {
+                        isUploadingImages[0] = false;
+                        captureAdminFlag(json);
+                        if (dialog.isShowing()) dialog.dismiss();
+                        toast(json.optString("reply_ar",
+                                existing == null
+                                        ? "تم إرسال نشاطك بنجاح وسيُراجع قريباً"
+                                        : "تم حفظ تعديلات نشاطك بنجاح"));
+                        loadMyBusinesses(false);
+                        loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        restoreDialogControls.run();
+                        toast(message);
+                    }
+                });
+            };
+
+            isUploadingImages[0] = true;
+            dialog.setCancelable(false);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            if (logoBtnPickHolder[0] != null) logoBtnPickHolder[0].setEnabled(false);
+            if (logoBtnRemoveHolder[0] != null) logoBtnRemoveHolder[0].setEnabled(false);
+            if (coverBtnPickHolder[0] != null) coverBtnPickHolder[0].setEnabled(false);
+            if (coverBtnRemoveHolder[0] != null) coverBtnRemoveHolder[0].setEnabled(false);
+
+            uploadPendingBusinessImages(
+                    dialog,
+                    pendingLogoUri,
+                    currentLogoUrl,
+                    pendingCoverUri,
+                    currentCoverUrl,
+                    () -> submitPayloadTask.run(),
+                    errorMsg -> {
+                        restoreDialogControls.run();
+                        toast(errorMsg);
+                    });
+        });
+    }
+
+    private View createImagePickerCard(
+            String title,
+            boolean isCover,
+            String[] currentUrlHolder,
+            Uri[] pendingUriHolder,
+            boolean[] isUploadingHolder,
+            ImagePickCallback[] pickCallbackHolder,
+            MaterialButton[] btnPickHolder,
+            MaterialButton[] btnRemoveHolder) {
+
+        MaterialCardView card = new MaterialCardView(this);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(0, dp(4), 0, dp(10));
+        card.setLayoutParams(cardLp);
+        card.setRadius(dp(14));
+        card.setCardElevation(0f);
+        applyCardTheme(card);
+
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(13.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setTextColor(primaryTextColor());
+        inner.addView(tvTitle);
+
+        MaterialCardView previewWrap = new MaterialCardView(this);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                isCover ? LinearLayout.LayoutParams.MATCH_PARENT : dp(84),
+                isCover ? dp(120) : dp(84));
+        previewLp.setMargins(0, dp(8), 0, dp(4));
+        previewWrap.setLayoutParams(previewLp);
+        previewWrap.setRadius(dp(12));
+        previewWrap.setCardElevation(0f);
+        previewWrap.setVisibility(View.GONE);
+
+        ImageView ivPreview = new ImageView(this);
+        ivPreview.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        ivPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        previewWrap.addView(ivPreview);
+        inner.addView(previewWrap);
+
+        TextView tvState = new TextView(this);
+        tvState.setTextSize(12f);
+        tvState.setTextColor(secondaryTextColor());
+        tvState.setPadding(0, dp(4), 0, dp(6));
+        inner.addView(tvState);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        MaterialButton btnPick = createActionButton("اختيار صورة", "#E1F5EE", "#0F6E56");
+        MaterialButton btnRemove = createActionButton("إزالة", "#FEE2E2", "#991B1B");
+        btnPickHolder[0] = btnPick;
+        btnRemoveHolder[0] = btnRemove;
+
+        Runnable refreshUi = () -> {
+            if (isFinishing() || isDestroyed()) return;
+            Uri picked = pendingUriHolder[0];
+            String savedUrl = currentUrlHolder[0] == null ? "" : currentUrlHolder[0].trim();
+            if (picked != null) {
+                previewWrap.setVisibility(View.VISIBLE);
+                Glide.with(this).load(picked).centerCrop().into(ivPreview);
+                tvState.setText("تم اختيار صورة جديدة (ستُرفع عند الحفظ)");
+                btnPick.setText("تغيير الصورة");
+                btnRemove.setVisibility(View.VISIBLE);
+            } else if (!savedUrl.isEmpty()) {
+                previewWrap.setVisibility(View.VISIBLE);
+                Glide.with(this).load(savedUrl).centerCrop().into(ivPreview);
+                tvState.setText("الصورة الحالية مرفوعة ✓");
+                btnPick.setText("تغيير الصورة");
+                btnRemove.setVisibility(View.VISIBLE);
+            } else {
+                Glide.with(this).clear(ivPreview);
+                previewWrap.setVisibility(View.GONE);
+                tvState.setText(isCover
+                        ? "لم يتم اختيار صورة غلاف بعد"
+                        : "لم يتم اختيار صورة شعار بعد");
+                btnPick.setText("اختيار صورة");
+                btnRemove.setVisibility(View.GONE);
+            }
+        };
+
+        ImagePickCallback pickCallback = uri -> {
+            pendingUriHolder[0] = uri;
+            refreshUi.run();
+        };
+        pickCallbackHolder[0] = pickCallback;
+
+        btnPick.setOnClickListener(v -> {
+            if (isUploadingHolder[0]) return;
             try {
-                String actionName = existing == null
-                        ? "submit_business"
-                        : (isResubmit ? "resubmit_business" : "update_my_business");
-                payload.put("action", actionName);
-                if (existing != null) {
-                    payload.put("service_id", existing.id);
-                }
-                payload.put("name", name);
-                payload.put("category", bizKeys[catIndex]);
-                payload.put("phone", phone);
-                payload.put("whatsapp", etWhatsapp.getText().toString().trim());
-                payload.put("address", address);
-                payload.put("description", etDescription.getText().toString().trim());
-                payload.put("hours", etHours.getText().toString().trim());
-                payload.put("products", productsArr);
-                payload.put("hasDelivery", cbDelivery.isChecked());
-                payload.put("isOpen", cbOpen.isChecked());
-                payload.put("logoUrl", logoUrl);
-                payload.put("coverUrl", coverUrl);
-                if (hasCoords[0]) {
-                    payload.put("lat", chosenLat[0]);
-                    payload.put("lng", chosenLng[0]);
-                }
-            } catch (JSONException e) {
-                toast("تعذر تجهيز البيانات");
+                pendingImagePickCallback = pickCallback;
+                imagePickerLauncher.launch("image/*");
+            } catch (ActivityNotFoundException e) {
+                pendingImagePickCallback = null;
+                toast("لا يوجد تطبيق معرض صور متاح على هذا الجهاز");
+            }
+        });
+
+        btnRemove.setOnClickListener(v -> {
+            if (isUploadingHolder[0]) return;
+            pendingUriHolder[0] = null;
+            currentUrlHolder[0] = "";
+            refreshUi.run();
+        });
+
+        btnRow.addView(btnPick);
+        btnRow.addView(btnRemove);
+        inner.addView(btnRow);
+        card.addView(inner);
+
+        refreshUi.run();
+        return card;
+    }
+
+    private void uploadPendingBusinessImages(
+            AlertDialog dialog,
+            Uri[] pendingLogoUri,
+            String[] currentLogoUrl,
+            Uri[] pendingCoverUri,
+            String[] currentCoverUrl,
+            Runnable onAllDone,
+            UploadErrorCallback onError) {
+
+        Runnable uploadCoverStep = () -> {
+            if (pendingCoverUri[0] == null) {
+                onAllDone.run();
+                return;
+            }
+            if (dialog.isShowing()) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("جاري رفع الغلاف...");
+            }
+            compressAndUploadBusinessImage(pendingCoverUri[0], "cover", 1280, 80, 650 * 1024,
+                    new ImageUploadCallback() {
+                        @Override
+                        public void onSuccess(String downloadUrl) {
+                            currentCoverUrl[0] = downloadUrl;
+                            pendingCoverUri[0] = null;
+                            onAllDone.run();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            onError.onError(message);
+                        }
+                    });
+        };
+
+        if (pendingLogoUri[0] != null) {
+            if (dialog.isShowing()) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("جاري رفع الشعار...");
+            }
+            compressAndUploadBusinessImage(pendingLogoUri[0], "logo", 600, 82, 250 * 1024,
+                    new ImageUploadCallback() {
+                        @Override
+                        public void onSuccess(String downloadUrl) {
+                            currentLogoUrl[0] = downloadUrl;
+                            pendingLogoUri[0] = null;
+                            uploadCoverStep.run();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            onError.onError(message);
+                        }
+                    });
+        } else {
+            uploadCoverStep.run();
+        }
+    }
+
+    private void compressAndUploadBusinessImage(
+            @NonNull Uri sourceUri,
+            @NonNull String kindPrefix,
+            int maxDim,
+            int initialQuality,
+            int maxBytes,
+            @NonNull ImageUploadCallback callback) {
+
+        FirebaseUser curUser = auth.getCurrentUser();
+        if (curUser == null || curUser.isAnonymous()) {
+            callback.onError("يرجى تسجيل الدخول بحساب جوجل أولاً لرفع الصور");
+            return;
+        }
+        String uid = curUser.getUid();
+
+        new Thread(() -> {
+            byte[] jpegBytes;
+            try {
+                jpegBytes = decodeAndCompressImage(sourceUri, maxDim, initialQuality, maxBytes);
+            } catch (Exception | OutOfMemoryError e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    callback.onError("تعذر تجهيز الصورة المختارة: "
+                            + (e.getMessage() == null ? "تأكد من صلاحية الصورة" : e.getMessage()));
+                });
                 return;
             }
 
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            sendBackendRequest(payload, true, new BackendCallback() {
-                @Override
-                public void onSuccess(JSONObject json) {
-                    captureAdminFlag(json);
-                    dialog.dismiss();
-                    toast(json.optString("reply_ar",
-                            existing == null
-                                    ? "تم إرسال نشاطك بنجاح وسيُراجع قريباً"
-                                    : "تم حفظ تعديلات نشاطك بنجاح"));
-                    loadMyBusinesses(false);
-                    loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-                }
+            if (jpegBytes == null || jpegBytes.length == 0) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    callback.onError("تعذر قراءة بيانات الصورة المختارة");
+                });
+                return;
+            }
 
-                @Override
-                public void onError(String message) {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-                    toast(message);
-                }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                String fileName = kindPrefix + "_" + System.currentTimeMillis() + ".jpg";
+                StorageReference ref = FirebaseStorage.getInstance()
+                        .getReference()
+                        .child("business_images")
+                        .child(uid)
+                        .child(fileName);
+                StorageMetadata metadata = new StorageMetadata.Builder()
+                        .setContentType("image/jpeg")
+                        .build();
+
+                ref.putBytes(jpegBytes, metadata)
+                        .addOnSuccessListener(taskSnapshot -> ref.getDownloadUrl()
+                                .addOnSuccessListener(downloadUri -> {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    String url = downloadUri != null ? downloadUri.toString().trim() : "";
+                                    if (url.isEmpty()) {
+                                        callback.onError("تعذر الحصول على رابط الصورة بعد الرفع");
+                                    } else {
+                                        callback.onSuccess(url);
+                                    }
+                                })
+                                .addOnFailureListener(e -> {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    callback.onError(formatStorageUploadError(e));
+                                }))
+                        .addOnFailureListener(e -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            callback.onError(formatStorageUploadError(e));
+                        });
             });
-        });
+        }).start();
+    }
+
+    private byte[] decodeAndCompressImage(@NonNull Uri uri, int maxDim, int initialQuality, int maxBytes)
+            throws IOException {
+        Bitmap decoded = null;
+        Bitmap scaled = null;
+        Bitmap flattened = null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
+                decoded = ImageDecoder.decodeBitmap(source, (decoder, info, s) -> {
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int w = info.getSize().getWidth();
+                    int h = info.getSize().getHeight();
+                    int largest = Math.max(w, h);
+                    if (largest > maxDim && largest > 0) {
+                        float ratio = (float) maxDim / (float) largest;
+                        decoder.setTargetSize(
+                                Math.max(1, Math.round(w * ratio)),
+                                Math.max(1, Math.round(h * ratio)));
+                    }
+                });
+            } else {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream isBounds = getContentResolver().openInputStream(uri)) {
+                    if (isBounds == null) throw new IOException("تعذر فتح ملف الصورة");
+                    BitmapFactory.decodeStream(isBounds, null, bounds);
+                }
+                int sampleSize = 1;
+                int largest = Math.max(bounds.outWidth, bounds.outHeight);
+                while (largest / (sampleSize * 2) >= maxDim) {
+                    sampleSize *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = Math.max(1, sampleSize);
+                try (InputStream isDecode = getContentResolver().openInputStream(uri)) {
+                    if (isDecode == null) throw new IOException("تعذر فتح ملف الصورة");
+                    decoded = BitmapFactory.decodeStream(isDecode, null, opts);
+                }
+            }
+
+            if (decoded == null) {
+                throw new IOException("تعذر قراءة بيانات الصورة");
+            }
+
+            int w = decoded.getWidth();
+            int h = decoded.getHeight();
+            int largest = Math.max(w, h);
+            Bitmap target = decoded;
+            if (largest > maxDim && largest > 0) {
+                float ratio = (float) maxDim / (float) largest;
+                scaled = Bitmap.createScaledBitmap(
+                        decoded,
+                        Math.max(1, Math.round(w * ratio)),
+                        Math.max(1, Math.round(h * ratio)),
+                        true);
+                target = scaled;
+            }
+
+            if (target.hasAlpha()) {
+                flattened = Bitmap.createBitmap(
+                        target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(flattened);
+                canvas.drawColor(Color.WHITE);
+                canvas.drawBitmap(target, 0f, 0f, null);
+                target = flattened;
+            }
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            int quality = initialQuality;
+            target.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+            while (baos.size() > maxBytes && quality > 50) {
+                baos.reset();
+                quality -= 10;
+                target.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+            }
+            return baos.toByteArray();
+        } finally {
+            if (flattened != null && flattened != scaled && flattened != decoded && !flattened.isRecycled()) {
+                flattened.recycle();
+            }
+            if (scaled != null && scaled != decoded && !scaled.isRecycled()) {
+                scaled.recycle();
+            }
+            if (decoded != null && !decoded.isRecycled()) {
+                decoded.recycle();
+            }
+        }
+    }
+
+    private String formatStorageUploadError(Exception e) {
+        if (e instanceof StorageException) {
+            int code = ((StorageException) e).getErrorCode();
+            if (code == StorageException.ERROR_NOT_AUTHORIZED) {
+                return "مرفوض رفع الصورة — تحقق من قواعد Firebase Storage للمسار business_images/{uid}";
+            }
+            if (code == StorageException.ERROR_UNAUTHENTICATED) {
+                return "انتهت جلسة الدخول — سجّل الدخول بحساب جوجل وحاول مجدداً";
+            }
+            if (code == StorageException.ERROR_BUCKET_NOT_FOUND
+                    || code == StorageException.ERROR_PROJECT_NOT_FOUND) {
+                return "فعّل خدمة Firebase Storage في لوحة Firebase أولاً لرفع الصور";
+            }
+            if (code == StorageException.ERROR_QUOTA_EXCEEDED) {
+                return "تم الوصول للحد الأقصى لمساحة التخزين في Firebase Storage";
+            }
+            if (code == StorageException.ERROR_RETRY_LIMIT_EXCEEDED) {
+                return "ضعف الاتصال بالإنترنت أثناء رفع الصورة — حاول مجدداً";
+            }
+        }
+        return "تعذر رفع الصورة: " + safeMsg(e);
     }
 
     // ==================== لوحة الإدارة والتوثيق + مركز الإدارة الديناميكية ====================
@@ -3522,4 +3995,4 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tts = null;
         }
     }
-}
+                                       }
