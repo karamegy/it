@@ -1,0 +1,2728 @@
+package io.github.karamegy.it;
+
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.net.Uri;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.bumptech.glide.Glide;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/**
+ * ملف مساعد مستقل يربط MainActivity.java بالكامل بقدرات السيرفر (index_3.js - dynamic-expandable-v2)
+ * بدون تضخيم ملف MainActivity.java أو تغيير تصميم XML.
+ *
+ * يشمل:
+ *  - جلب وكاش إعدادات التطبيق الديناميكية (get_app_config) والأقسام والإعلان وأرقام الطوارئ.
+ *  - دمج أرقام الطوارئ الأساسية (123، 122، 180، 121، 125) مع أرقام السيرفر (مثل الغاز).
+ *  - جلب تنبيهات المدينة (city_alerts) مع فحص active وexpiresAt وstatus وpinned ودمجها مع announcement.
+ *  - بورصة الأسعار (list_market_prices) مع فلتر الأقسام والترتيب والوحدة والملاحظات والصور.
+ *  - نداءات التبرع بالدم (blood_requests) مع الفلترة وأزرار الاتصال والواتساب وإتاحة الإرسال عند فتحه.
+ *  - إرسال بلاغات المواطنين (submit_item -> city_reports) بالمصادقة الآمنة والتحديث التلقائي للتوكن عند 401.
+ *  - عرض بطاقات market_prices وsection_items الراجعة من رد Gemini داخل الحاوية الحالية.
+ *  - تصفح والمشاركة في أي أقسام مخصصة جديدة (customSections / sections_data).
+ *  - لوحة إدارة ديناميكية كاملة (الإعدادات، الطوارئ، الأقسام، البورصة، التنبيهات، الدم، البلاغات، الأقسام المخصصة، حذف نشاط).
+ */
+public class ShabramantDynamicHelper {
+
+    public interface HostCallbacks {
+        default void onConfigUpdated(@NonNull AppConfig config) {}
+        default void onAdminFlagChanged(boolean isAdmin) {}
+        default void onCategoryPicked(@NonNull String categoryKey) {}
+        default void onRequestGoogleSignIn(@NonNull Runnable afterLogin) {}
+        default void onAlertBannerChanged(boolean visible, @NonNull String text) {}
+        default void onHighlightsChanged(@NonNull String summary, @NonNull String updatedLabel) {}
+        default void onGasEmergencyChanged(@NonNull String gasNumber) {}
+        default Location getCurrentLocation() { return null; }
+        default boolean isLocalAdmin() { return false; }
+    }
+
+    public interface JsonCallback {
+        void onSuccess(@NonNull JSONObject json);
+        void onError(@NonNull String message);
+    }
+
+    public static final class CategoryEntry {
+        public final String key;
+        public final String label;
+        public final String icon;
+        public final boolean active;
+        public final int sortOrder;
+        public final List<String> keywords;
+        public final String description;
+        public final boolean publicRead;
+        public final boolean allowUserSubmit;
+        public final boolean allowAnonSubmit;
+        public final boolean autoApprove;
+
+        CategoryEntry(String key, String label, String icon, boolean active, int sortOrder,
+                      List<String> keywords, String description, boolean publicRead,
+                      boolean allowUserSubmit, boolean allowAnonSubmit, boolean autoApprove) {
+            this.key = safeStr(key);
+            this.label = safeStr(label);
+            this.icon = safeStr(icon);
+            this.active = active;
+            this.sortOrder = sortOrder;
+            this.keywords = keywords == null ? new ArrayList<>() : keywords;
+            this.description = safeStr(description);
+            this.publicRead = publicRead;
+            this.allowUserSubmit = allowUserSubmit;
+            this.allowAnonSubmit = allowAnonSubmit;
+            this.autoApprove = autoApprove;
+        }
+    }
+
+    public static final class EmergencyEntry {
+        public final String label;
+        public final String number;
+
+        EmergencyEntry(String label, String number) {
+            this.label = safeStr(label);
+            this.number = safeStr(number);
+        }
+    }
+
+    public static final class AppConfig {
+        public String appName = "شبرامنت لايف";
+        public String cityName = "شبرامنت، أبو النمرس، الجيزة";
+        public int version = 1;
+        public String aiModel = "";
+        public String assistantSystemHint = "";
+        public String announcement = "";
+        public boolean strictCategories = false;
+        public int servicesQueryLimit = 300;
+        public int cacheTtlMs = 60000;
+        public final List<CategoryEntry> serviceCategories = new ArrayList<>();
+        public final List<CategoryEntry> marketCategories = new ArrayList<>();
+        public final List<CategoryEntry> customSections = new ArrayList<>();
+        public final List<EmergencyEntry> emergencyNumbers = new ArrayList<>();
+        public final List<String> extraStopWords = new ArrayList<>();
+        public final List<String> extraPriceKeywords = new ArrayList<>();
+        public String updatedAt = "";
+    }
+
+    public static final class MarketPriceItem {
+        public final String id;
+        public final String item;
+        public final String price;
+        public final Double priceValue;
+        public final String unit;
+        public final String category;
+        public final String notes;
+        public final String imageUrl;
+        public final int sortOrder;
+        public final boolean active;
+        public final String updatedAt;
+
+        MarketPriceItem(String id, String item, String price, Double priceValue, String unit,
+                        String category, String notes, String imageUrl, int sortOrder,
+                        boolean active, String updatedAt) {
+            this.id = safeStr(id);
+            this.item = safeStr(item);
+            this.price = safeStr(price);
+            this.priceValue = priceValue;
+            this.unit = safeStr(unit);
+            this.category = safeStr(category).isEmpty() ? "general" : safeStr(category);
+            this.notes = safeStr(notes);
+            this.imageUrl = safeStr(imageUrl);
+            this.sortOrder = sortOrder;
+            this.active = active;
+            this.updatedAt = safeStr(updatedAt);
+        }
+
+        public String formattedPrice() {
+            if (price.isEmpty()) return unit.isEmpty() ? "-" : unit;
+            if (!unit.isEmpty() && !price.toLowerCase(Locale.ROOT).contains(unit.toLowerCase(Locale.ROOT))) {
+                return price + " " + unit;
+            }
+            return price;
+        }
+    }
+
+    public static final class SectionItem {
+        public final String id;
+        public final String section;
+        public final String title;
+        public final String message;
+        public final String body;
+        public final String details;
+        public final String category;
+        public final String type;
+        public final String bloodType;
+        public final String location;
+        public final String address;
+        public final String phone;
+        public final String whatsapp;
+        public final String price;
+        public final String unit;
+        public final String imageUrl;
+        public final String linkUrl;
+        public final String status;
+        public final boolean active;
+        public final boolean pinned;
+        public final int sortOrder;
+        public final String expiresAt;
+        public final String adminNote;
+        public final String createdAt;
+        public final String updatedAt;
+
+        SectionItem(String id, String section, String title, String message, String body,
+                    String details, String category, String type, String bloodType,
+                    String location, String address, String phone, String whatsapp,
+                    String price, String unit, String imageUrl, String linkUrl,
+                    String status, boolean active, boolean pinned, int sortOrder,
+                    String expiresAt, String adminNote, String createdAt, String updatedAt) {
+            this.id = safeStr(id);
+            this.section = safeStr(section);
+            this.title = safeStr(title);
+            this.message = safeStr(message);
+            this.body = safeStr(body);
+            this.details = safeStr(details);
+            this.category = safeStr(category).isEmpty() ? "general" : safeStr(category);
+            this.type = safeStr(type);
+            this.bloodType = safeStr(bloodType);
+            this.location = safeStr(location);
+            this.address = safeStr(address);
+            this.phone = safeStr(phone);
+            this.whatsapp = safeStr(whatsapp);
+            this.price = safeStr(price);
+            this.unit = safeStr(unit);
+            this.imageUrl = safeStr(imageUrl);
+            this.linkUrl = safeStr(linkUrl);
+            this.status = safeStr(status).isEmpty() ? "approved" : safeStr(status);
+            this.active = active;
+            this.pinned = pinned;
+            this.sortOrder = sortOrder;
+            this.expiresAt = safeStr(expiresAt);
+            this.adminNote = safeStr(adminNote);
+            this.createdAt = safeStr(createdAt);
+            this.updatedAt = safeStr(updatedAt);
+        }
+
+        public String bestHeading() {
+            if (!title.isEmpty()) return title;
+            if (!message.isEmpty()) return message;
+            if (!bloodType.isEmpty()) return "فصيلة " + bloodType;
+            if (!type.isEmpty()) return type;
+            return "عنصر";
+        }
+
+        public String bestContent() {
+            if (!details.isEmpty()) return details;
+            if (!body.isEmpty()) return body;
+            if (!message.isEmpty() && !message.equals(bestHeading())) return message;
+            return "";
+        }
+
+        public String bestLocation() {
+            return !address.isEmpty() ? address : location;
+        }
+
+        public String formattedPrice() {
+            if (price.isEmpty()) return "";
+            if (!unit.isEmpty() && !price.toLowerCase(Locale.ROOT).contains(unit.toLowerCase(Locale.ROOT))) {
+                return price + " " + unit;
+            }
+            return price;
+        }
+    }
+
+    private static final String PREFS_NAME = "shabramant_dynamic_prefs";
+    private static final String KEY_CONFIG_JSON = "cached_app_config_json";
+    private static final String KEY_CONFIG_SAVED_MS = "cached_app_config_ms";
+    private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
+
+    private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{1,47}$");
+    private static final Pattern MODEL_PATTERN = Pattern.compile("^gemini-[a-z0-9.-]{2,60}$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DATE_ONLY_PATTERN = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+    private static final Pattern PRICE_PATTERN = Pattern.compile("^(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)\\s*(.*)$");
+    private static final Pattern THOUSANDS_PATTERN = Pattern.compile("^\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?$");
+    private static final Pattern RANGE_REST_PATTERN = Pattern.compile("^(?:[-–—]|إلى|الى|الي)\\s*\\d");
+
+    private static final String[] LEGACY_SECTION_KEYS = {"city_alerts", "blood_requests", "city_reports"};
+    private static final String[] EXTRA_CARD_TAGS = {"dyn_extra_market_card", "dyn_extra_sections_card"};
+
+    private static final String[][] CORE_EMERGENCY = {
+            {"إسعاف", "123"},
+            {"نجدة", "122"},
+            {"مطافئ", "180"},
+            {"كهرباء", "121"},
+            {"مياه", "125"}
+    };
+
+    private final AppCompatActivity activity;
+    private final String backendUrl;
+    private final FirebaseAuth auth;
+    private final OkHttpClient httpClient;
+    private final HostCallbacks callbacks;
+    private final SharedPreferences prefs;
+
+    private AppConfig currentConfig = buildDefaultConfig();
+    private final Map<String, String> serviceCategoryLabels = new LinkedHashMap<>();
+    private final Map<String, String> marketCategoryLabels = new LinkedHashMap<>();
+
+    private String latestUrgentAlertText = "";
+    private boolean latestAlertLoaded = false;
+    private boolean isAdminFromServer = false;
+
+    public ShabramantDynamicHelper(@NonNull AppCompatActivity activity,
+                                   @NonNull String backendUrl,
+                                   @NonNull FirebaseAuth auth,
+                                   @NonNull OkHttpClient httpClient,
+                                   @NonNull HostCallbacks callbacks) {
+        this.activity = activity;
+        this.backendUrl = backendUrl;
+        this.auth = auth;
+        this.httpClient = httpClient;
+        this.callbacks = callbacks;
+        this.prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        rebuildLabelMaps();
+    }
+
+    // ==================== 1) الإعدادات الديناميكية (get_app_config) ====================
+
+    public AppConfig getConfig() {
+        return currentConfig;
+    }
+
+    public void loadCachedConfigAndApply() {
+        String raw = prefs.getString(KEY_CONFIG_JSON, "");
+        if (!raw.isEmpty()) {
+            try {
+                currentConfig = parseConfigObject(new JSONObject(raw));
+                rebuildLabelMaps();
+            } catch (JSONException ignored) {
+                currentConfig = buildDefaultConfig();
+                rebuildLabelMaps();
+            }
+        }
+        applyConfigToHost();
+    }
+
+    public void refreshAppConfig(boolean showToastOnDone) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "get_app_config");
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                JSONObject cfgObj = json.optJSONObject("config");
+                if (cfgObj != null) {
+                    currentConfig = parseConfigObject(cfgObj);
+                    rebuildLabelMaps();
+                    prefs.edit()
+                            .putString(KEY_CONFIG_JSON, cfgObj.toString())
+                            .putLong(KEY_CONFIG_SAVED_MS, System.currentTimeMillis())
+                            .apply();
+                    applyConfigToHost();
+                    if (showToastOnDone) toast("تم تحديث إعدادات وأقسام التطبيق");
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (showToastOnDone) toast("تعذر تحديث الإعدادات: " + message);
+            }
+        });
+    }
+
+    private void applyConfigToHost() {
+        callbacks.onConfigUpdated(currentConfig);
+        callbacks.onGasEmergencyChanged(findGasEmergencyNumber());
+        applyAlertBannerState(false);
+    }
+
+    private void rebuildLabelMaps() {
+        serviceCategoryLabels.clear();
+        for (CategoryEntry c : currentConfig.serviceCategories) {
+            if (c.active) serviceCategoryLabels.put(c.key, c.label);
+        }
+        if (!serviceCategoryLabels.containsKey("all")) {
+            serviceCategoryLabels.put("all", "الكل");
+        }
+        marketCategoryLabels.clear();
+        for (CategoryEntry c : currentConfig.marketCategories) {
+            if (c.active) marketCategoryLabels.put(c.key, c.label);
+        }
+    }
+
+    public String getServiceCategoryLabel(@NonNull String key) {
+        String clean = safeStr(key);
+        if (clean.isEmpty()) return "خدمات شبرامنت";
+        String label = serviceCategoryLabels.get(clean);
+        return label != null && !label.isEmpty() ? label : clean;
+    }
+
+    public String getMarketCategoryLabel(@NonNull String key) {
+        String clean = safeStr(key);
+        if (clean.isEmpty() || "general".equals(clean)) return "عام";
+        String label = marketCategoryLabels.get(clean);
+        return label != null && !label.isEmpty() ? label : clean;
+    }
+
+    public String[] getAllServiceCategoryKeys() {
+        List<String> keys = new ArrayList<>();
+        for (CategoryEntry c : currentConfig.serviceCategories) {
+            if (c.active) keys.add(c.key);
+        }
+        if (keys.isEmpty()) keys.add("all");
+        return keys.toArray(new String[0]);
+    }
+
+    public String[] getAllServiceCategoryLabels() {
+        List<String> labels = new ArrayList<>();
+        for (CategoryEntry c : currentConfig.serviceCategories) {
+            if (c.active) labels.add(c.label);
+        }
+        if (labels.isEmpty()) labels.add("الكل");
+        return labels.toArray(new String[0]);
+    }
+
+    public String[] getBusinessCategoryKeys() {
+        return getBusinessCategoryKeys(null);
+    }
+
+    public String[] getBusinessCategoryKeys(String preserveKey) {
+        List<String> keys = new ArrayList<>();
+        for (CategoryEntry c : currentConfig.serviceCategories) {
+            if (c.active && !"all".equals(c.key)) keys.add(c.key);
+        }
+        String cleanPreserve = safeStr(preserveKey);
+        if (!cleanPreserve.isEmpty() && !keys.contains(cleanPreserve)) {
+            keys.add(cleanPreserve);
+        }
+        if (keys.isEmpty()) keys.add("all");
+        return keys.toArray(new String[0]);
+    }
+
+    public String[] getBusinessCategoryLabels(String preserveKey) {
+        String[] keys = getBusinessCategoryKeys(preserveKey);
+        String[] labels = new String[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            String k = keys[i];
+            if ("all".equals(k)) {
+                labels[i] = "عام (غير مصنف)";
+            } else {
+                String lbl = getServiceCategoryLabel(k);
+                labels[i] = lbl.equals(k) ? k + " (قسم سابق)" : lbl;
+            }
+        }
+        return labels;
+    }
+
+    public int findCategoryIndex(String[] keys, String targetKey) {
+        String clean = safeStr(targetKey);
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(clean)) return i;
+        }
+        return 0;
+    }
+
+    /**
+     * يحل خطأ البحث الذكي: إذا لم يطابق السؤال فئة مختلفة أو كانت الفئة الحالية هي الافتراضية،
+     * يرسل "all" للسيرفر ليعتمد على inferCategory في index_3.js بدلاً من تفضيل الصيدليات خطأً.
+     */
+    public String resolveAssistantCategoryHint(String query, String selectedCategory) {
+        return "all";
+    }
+
+    // ==================== 2) الطوارئ المدمجة (الأساسية + السيرفر) ====================
+
+    public List<EmergencyEntry> getMergedEmergencyNumbers() {
+        Map<String, EmergencyEntry> merged = new LinkedHashMap<>();
+        for (String[] row : CORE_EMERGENCY) {
+            merged.put(row[1], new EmergencyEntry(row[0], row[1]));
+        }
+        for (EmergencyEntry srv : currentConfig.emergencyNumbers) {
+            String cleanNum = srv.number.replaceAll("[^0-9+#*]", "");
+            if (!cleanNum.isEmpty()) {
+                merged.put(cleanNum, new EmergencyEntry(srv.label, cleanNum));
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    public String findGasEmergencyNumber() {
+        for (EmergencyEntry e : currentConfig.emergencyNumbers) {
+            String lower = e.label.toLowerCase(Locale.ROOT);
+            if (lower.contains("غاز") || lower.contains("gas")) {
+                return e.number;
+            }
+        }
+        return "";
+    }
+
+    public void showEmergencyDialog() {
+        List<EmergencyEntry> entries = getMergedEmergencyNumbers();
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            labels[i] = entries.get(i).label + " " + entries.get(i).number;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("أرقام الطوارئ الفورية")
+                .setItems(labels, (d, which) -> dialNumber(entries.get(which).number))
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    // ==================== 3) تنبيهات المدينة (city_alerts + announcement) ====================
+
+    public void loadCityAlerts(boolean showFeedbackIfEmpty) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "list_items");
+        putSafe(payload, "section", "city_alerts");
+
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<SectionItem> all = parseSectionItemsArray(json.optJSONArray("items"), "city_alerts");
+                List<SectionItem> valid = new ArrayList<>();
+                for (SectionItem s : all) {
+                    if (isPubliclyVisibleItem(s, true)) valid.add(s);
+                }
+                latestAlertLoaded = true;
+                if (!valid.isEmpty()) {
+                    SectionItem top = valid.get(0);
+                    String txt = !top.message.isEmpty() ? top.message
+                            : (!top.title.isEmpty() ? top.title : top.body);
+                    latestUrgentAlertText = txt;
+                } else {
+                    latestUrgentAlertText = "";
+                }
+                applyAlertBannerState(showFeedbackIfEmpty);
+                if (showFeedbackIfEmpty && valid.size() > 1) {
+                    showAlertsListDialog(valid);
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (showFeedbackIfEmpty) {
+                    callbacks.onAlertBannerChanged(true, "تعذر جلب التنبيهات حالياً — تحقق من الإنترنت.");
+                }
+            }
+        });
+    }
+
+    private void applyAlertBannerState(boolean showFeedbackIfEmpty) {
+        String textToShow = !latestUrgentAlertText.isEmpty()
+                ? latestUrgentAlertText
+                : safeStr(currentConfig.announcement);
+        if (!textToShow.isEmpty()) {
+            callbacks.onAlertBannerChanged(true, textToShow);
+            callbacks.onHighlightsChanged(textToShow, "محدّث");
+        } else if (showFeedbackIfEmpty && latestAlertLoaded) {
+            callbacks.onAlertBannerChanged(true, "لا توجد تنبيهات عاجلة حالياً.");
+        } else if (latestAlertLoaded) {
+            callbacks.onAlertBannerChanged(false, "");
+        }
+    }
+
+    private void showAlertsListDialog(@NonNull List<SectionItem> alerts) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(18, 12);
+        scroll.addView(box);
+
+        for (SectionItem a : alerts) {
+            MaterialCardView card = createCard(10);
+            LinearLayout inner = paddedVerticalLayout(12, 10);
+            if (a.pinned) {
+                inner.addView(createBadge("عاجل ومثبّت", "#FEE2E2", "#991B1B"));
+            }
+            TextView tvTitle = makeText(!a.message.isEmpty() ? a.message : a.bestHeading(), 14.5f, true, primaryTextColor());
+            tvTitle.setPadding(0, dp(4), 0, 0);
+            inner.addView(tvTitle);
+            if (!a.body.isEmpty() && !a.body.equals(a.message)) {
+                inner.addView(makeText(a.body, 13f, false, secondaryTextColor()));
+            }
+            if (!a.updatedAt.isEmpty()) {
+                inner.addView(makeText("آخر تحديث: " + formatFriendlyDate(a.updatedAt), 11.5f, false, secondaryTextColor()));
+            }
+            card.addView(inner);
+            box.addView(card);
+        }
+
+        new AlertDialog.Builder(activity)
+                .setTitle("تنبيهات شبرامنت (" + alerts.size() + ")")
+                .setView(scroll)
+                .setPositiveButton("إغلاق", null)
+                .show();
+    }
+
+    // ==================== 4) بورصة وأسعار اليوم (list_market_prices) ====================
+
+    public void showMarketPricesDialog() {
+        showMarketPricesDialog("all");
+    }
+
+    public void showMarketPricesDialog(@NonNull String categoryFilter) {
+        toast("جاري تحديث بورصة الأسعار...");
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "list_market_prices");
+        putSafe(payload, "category", categoryFilter);
+
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<MarketPriceItem> items = parseMarketPricesArray(json.optJSONArray("prices"));
+                if ("all".equals(categoryFilter) && !items.isEmpty()) {
+                    StringBuilder summary = new StringBuilder();
+                    int limit = Math.min(3, items.size());
+                    for (int i = 0; i < limit; i++) {
+                        if (i > 0) summary.append(" | ");
+                        summary.append(items.get(i).item).append(": ").append(items.get(i).formattedPrice());
+                    }
+                    callbacks.onHighlightsChanged(summary.toString(), "محدّث الآن");
+                }
+                renderMarketPricesDialog(categoryFilter, items);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن: " + message);
+            }
+        });
+    }
+
+    private void renderMarketPricesDialog(@NonNull String activeCat, @NonNull List<MarketPriceItem> items) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout root = paddedVerticalLayout(16, 10);
+        scroll.addView(root);
+
+        AlertDialog[] holder = new AlertDialog[1];
+
+        HorizontalScrollView catScroll = new HorizontalScrollView(activity);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout catRow = new LinearLayout(activity);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        catRow.setPadding(0, 0, 0, dp(10));
+
+        MaterialButton allBtn = makeChipBtn("الكل", "all".equals(activeCat));
+        allBtn.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showMarketPricesDialog("all");
+        });
+        catRow.addView(allBtn);
+
+        for (CategoryEntry mc : currentConfig.marketCategories) {
+            if (!mc.active) continue;
+            MaterialButton b = makeChipBtn(mc.label, mc.key.equals(activeCat));
+            b.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                showMarketPricesDialog(mc.key);
+            });
+            catRow.addView(b);
+        }
+        catScroll.addView(catRow);
+        root.addView(catScroll);
+
+        if (items.isEmpty()) {
+            root.addView(makeText("لا توجد أسعار مسجلة في هذا التصنيف حالياً.", 14f, false, secondaryTextColor()));
+        } else {
+            for (MarketPriceItem mp : items) {
+                MaterialCardView card = createCard(8);
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+                if (!mp.imageUrl.isEmpty() && isAlive()) {
+                    ImageView iv = new ImageView(activity);
+                    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    ivLp.setMarginEnd(dp(10));
+                    iv.setLayoutParams(ivLp);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    Glide.with(activity).load(mp.imageUrl).into(iv);
+                    row.addView(iv);
+                }
+
+                LinearLayout textCol = new LinearLayout(activity);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                textCol.addView(makeText(mp.item, 14.5f, true, primaryTextColor()));
+                String meta = getMarketCategoryLabel(mp.category)
+                        + (mp.updatedAt.isEmpty() ? "" : " • " + formatFriendlyDate(mp.updatedAt));
+                textCol.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
+                if (!mp.notes.isEmpty()) {
+                    textCol.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+                }
+                row.addView(textCol);
+
+                TextView tvPrice = makeText(mp.formattedPrice(), 14f, true, Color.parseColor("#0F6E56"));
+                tvPrice.setPadding(dp(8), dp(4), dp(8), dp(4));
+                tvPrice.setBackground(pillBg("#E1F5EE"));
+                row.addView(tvPrice);
+
+                card.addView(row);
+                root.addView(card);
+            }
+        }
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("بورصة وأسعار اليوم (" + items.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("تحديث", (d, w) -> showMarketPricesDialog(activeCat))
+                .create();
+        holder[0].show();
+    }
+
+    // ==================== 5) نداءات التبرع بالدم (list_items -> blood_requests) ====================
+
+    public void showBloodRequestsDialog() {
+        toast("جاري فحص نداءات التبرع بالدم...");
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "list_items");
+        putSafe(payload, "section", "blood_requests");
+
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<SectionItem> raw = parseSectionItemsArray(json.optJSONArray("items"), "blood_requests");
+                List<SectionItem> visible = new ArrayList<>();
+                for (SectionItem s : raw) {
+                    if (isPubliclyVisibleItem(s, true)) visible.add(s);
+                }
+                renderBloodRequestsDialog(visible);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                showSimpleDialog("نداءات التبرع بالدم", "تعذر جلب النداءات حالياً: " + message);
+            }
+        });
+    }
+
+    private void renderBloodRequestsDialog(@NonNull List<SectionItem> items) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+
+        CategoryEntry secCfg = findCustomSection("blood_requests");
+        boolean allowSubmit = secCfg != null && secCfg.active && secCfg.allowUserSubmit;
+
+        if (items.isEmpty()) {
+            box.addView(makeText("لا توجد نداءات تبرع بالدم عاجلة حالياً.", 14f, false, secondaryTextColor()));
+        } else {
+            for (SectionItem req : items) {
+                MaterialCardView card = createCard(10);
+                LinearLayout inner = paddedVerticalLayout(12, 10);
+
+                LinearLayout badges = new LinearLayout(activity);
+                badges.setOrientation(LinearLayout.HORIZONTAL);
+                badges.addView(createBadge("فصيلة " + (req.bloodType.isEmpty() ? "غير محددة" : req.bloodType), "#FEE2E2", "#991B1B"));
+                if (req.pinned) badges.addView(createBadge("عاجل", "#FEF3C7", "#92400E"));
+                inner.addView(badges);
+
+                if (!req.title.isEmpty()) {
+                    TextView tvT = makeText(req.title, 14.5f, true, primaryTextColor());
+                    tvT.setPadding(0, dp(4), 0, 0);
+                    inner.addView(tvT);
+                }
+                String loc = req.bestLocation();
+                inner.addView(makeText("المكان: " + (loc.isEmpty() ? "شبرامنت" : loc), 13f, false, secondaryTextColor()));
+                String content = req.bestContent();
+                if (!content.isEmpty()) inner.addView(makeText(content, 13f, false, primaryTextColor()));
+
+                HorizontalScrollView hs = new HorizontalScrollView(activity);
+                hs.setHorizontalScrollBarEnabled(false);
+                LinearLayout actions = new LinearLayout(activity);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setPadding(0, dp(8), 0, 0);
+
+                if (!req.phone.isEmpty()) {
+                    MaterialButton bCall = actionBtn("اتصال", "#E1F5EE", "#0F6E56");
+                    bCall.setOnClickListener(v -> dialNumber(req.phone));
+                    actions.addView(bCall);
+                }
+                String wa = !req.whatsapp.isEmpty() ? req.whatsapp : req.phone;
+                if (!wa.isEmpty()) {
+                    MaterialButton bWa = actionBtn("واتساب", "#DCFCE7", "#166534");
+                    bWa.setOnClickListener(v -> openWhatsApp(wa, "نداء تبرع بالدم فصيلة " + req.bloodType));
+                    actions.addView(bWa);
+                }
+                if (actions.getChildCount() > 0) {
+                    hs.addView(actions);
+                    inner.addView(hs);
+                }
+
+                card.addView(inner);
+                box.addView(card);
+            }
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                .setTitle("نداءات التبرع بالدم (" + items.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null);
+        if (allowSubmit && secCfg != null) {
+            builder.setPositiveButton("إرسال نداء جديد", (d, w) -> showSubmitSectionItemDialog(secCfg));
+        }
+        builder.show();
+    }
+
+    // ==================== 6) بلاغات المواطنين (submit_item -> city_reports) ====================
+
+    public void showCitizenReportDialog(@NonNull String title) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        String[] reportTypes = {"انقطاع مياه", "انقطاع كهرباء", "مشكلة طريق", "قمامة ونظافة", "إنارة شوارع", "أخرى"};
+        Spinner spType = new Spinner(activity);
+        spType.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, reportTypes));
+
+        EditText etDetails = makeInput("اكتب تفاصيل البلاغ ومكانه بالتفصيل *");
+        etDetails.setMinLines(3);
+        etDetails.setGravity(Gravity.TOP | Gravity.START);
+        EditText etLocation = makeInput("الشارع أو أقرب علامة مميزة (اختياري)");
+        EditText etPhone = makeInput("رقم هاتف للمتابعة (اختياري)");
+        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+
+        form.addView(spType);
+        form.addView(etDetails);
+        form.addView(etLocation);
+        form.addView(etPhone);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال البلاغ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String details = etDetails.getText().toString().trim();
+            if (details.isEmpty()) {
+                etDetails.setError("اكتب تفاصيل البلاغ أولاً");
+                etDetails.requestFocus();
+                return;
+            }
+            String type = reportTypes[Math.max(0, spType.getSelectedItemPosition())];
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "submit_item");
+            putSafe(payload, "section", "city_reports");
+            putSafe(payload, "type", type);
+            putSafe(payload, "title", type);
+            putSafe(payload, "details", details);
+            putSafe(payload, "body", details);
+            String locText = etLocation.getText().toString().trim();
+            String phoneText = etPhone.getText().toString().trim();
+            if (!locText.isEmpty()) putSafe(payload, "location", locText);
+            if (!phoneText.isEmpty()) putSafe(payload, "phone", phoneText);
+            Location gps = callbacks.getCurrentLocation();
+            if (gps != null) {
+                putSafe(payload, "lat", gps.getLatitude());
+                putSafe(payload, "lng", gps.getLongitude());
+            }
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast(optCleanString(json, "reply_ar").isEmpty() ? "تم استلام بلاغك بنجاح" : optCleanString(json, "reply_ar"));
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    // ==================== 7) الأقسام الديناميكية + المجتمع (customSections) ====================
+
+    public void showAllSectionsDialog() {
+        String[] keys = getAllServiceCategoryKeys();
+        String[] labels = getAllServiceCategoryLabels();
+
+        List<CategoryEntry> extraSections = getPublicCustomSections(false);
+        String[] displayLabels = new String[labels.length + (extraSections.isEmpty() ? 0 : 1)];
+        System.arraycopy(labels, 0, displayLabels, 0, labels.length);
+        if (!extraSections.isEmpty()) {
+            displayLabels[labels.length] = "أقسام المجتمع والمشاركات (" + extraSections.size() + ")";
+        }
+
+        new AlertDialog.Builder(activity)
+                .setTitle("أقسام " + currentConfig.cityName + " (" + labels.length + " قسماً)")
+                .setItems(displayLabels, (d, which) -> {
+                    if (which < keys.length) {
+                        callbacks.onCategoryPicked(keys[which]);
+                    } else {
+                        showCustomSectionsDirectoryDialog();
+                    }
+                })
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    public List<CategoryEntry> getPublicCustomSections(boolean includeLegacy) {
+        List<CategoryEntry> out = new ArrayList<>();
+        Set<String> legacy = new LinkedHashSet<>(Arrays.asList(LEGACY_SECTION_KEYS));
+        for (CategoryEntry c : currentConfig.customSections) {
+            if (!c.active || !c.publicRead) continue;
+            if (!includeLegacy && legacy.contains(c.key)) continue;
+            out.add(c);
+        }
+        return out;
+    }
+
+    public void showCustomSectionsDirectoryDialog() {
+        List<CategoryEntry> list = getPublicCustomSections(false);
+        if (list.isEmpty()) {
+            showSimpleDialog("أقسام المجتمع", "لا توجد أقسام مجتمعية إضافية حالياً.\nيمكن للمشرف إضافة أقسام جديدة من لوحة الإدارة الديناميكية.");
+            return;
+        }
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            CategoryEntry c = list.get(i);
+            labels[i] = c.label + (c.description.isEmpty() ? "" : "\n" + c.description);
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("أقسام المجتمع والمشاركات")
+                .setItems(labels, (d, which) -> showCustomSectionItemsDialog(list.get(which)))
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    public void showCustomSectionItemsDialog(@NonNull CategoryEntry section) {
+        toast("جاري تحميل " + section.label + "...");
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "list_items");
+        putSafe(payload, "section", section.key);
+
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<SectionItem> items = parseSectionItemsArray(json.optJSONArray("items"), section.key);
+                renderCustomSectionItemsDialog(section, items);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                showSimpleDialog(section.label, "تعذر تحميل العناصر: " + message);
+            }
+        });
+    }
+
+    private void renderCustomSectionItemsDialog(@NonNull CategoryEntry section, @NonNull List<SectionItem> items) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+
+        if (!section.description.isEmpty()) {
+            box.addView(makeText(section.description, 12.5f, false, secondaryTextColor()));
+        }
+
+        if (items.isEmpty()) {
+            box.addView(makeText("لا توجد مشاركات منشورة في هذا القسم بعد.", 14f, false, secondaryTextColor()));
+        } else {
+            for (SectionItem item : items) {
+                MaterialCardView card = createCard(10);
+                LinearLayout inner = paddedVerticalLayout(12, 10);
+
+                if (!item.imageUrl.isEmpty() && isAlive()) {
+                    ImageView iv = new ImageView(activity);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(130));
+                    lp.setMargins(0, 0, 0, dp(8));
+                    iv.setLayoutParams(lp);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    Glide.with(activity).load(item.imageUrl).into(iv);
+                    inner.addView(iv);
+                }
+
+                if (item.pinned) inner.addView(createBadge("مثبّت", "#FEF3C7", "#92400E"));
+                inner.addView(makeText(item.bestHeading(), 15f, true, primaryTextColor()));
+                String content = item.bestContent();
+                if (!content.isEmpty()) inner.addView(makeText(content, 13f, false, primaryTextColor()));
+                if (!item.formattedPrice().isEmpty()) {
+                    inner.addView(makeText("السعر: " + item.formattedPrice(), 13f, true, Color.parseColor("#0F6E56")));
+                }
+                if (!item.bestLocation().isEmpty()) {
+                    inner.addView(makeText("المكان: " + item.bestLocation(), 12.5f, false, secondaryTextColor()));
+                }
+
+                HorizontalScrollView hs = new HorizontalScrollView(activity);
+                hs.setHorizontalScrollBarEnabled(false);
+                LinearLayout act = new LinearLayout(activity);
+                act.setOrientation(LinearLayout.HORIZONTAL);
+                act.setPadding(0, dp(8), 0, 0);
+                if (!item.phone.isEmpty()) {
+                    MaterialButton bCall = actionBtn("اتصال", "#E1F5EE", "#0F6E56");
+                    bCall.setOnClickListener(v -> dialNumber(item.phone));
+                    act.addView(bCall);
+                }
+                String wa = !item.whatsapp.isEmpty() ? item.whatsapp : item.phone;
+                if (!wa.isEmpty()) {
+                    MaterialButton bWa = actionBtn("واتساب", "#DCFCE7", "#166534");
+                    bWa.setOnClickListener(v -> openWhatsApp(wa, item.bestHeading()));
+                    act.addView(bWa);
+                }
+                if (!item.linkUrl.isEmpty()) {
+                    MaterialButton bLink = actionBtn("فتح الرابط", "#D3E3FD", "#041E49");
+                    bLink.setOnClickListener(v -> openExternalUrl(item.linkUrl));
+                    act.addView(bLink);
+                }
+                if (act.getChildCount() > 0) {
+                    hs.addView(act);
+                    inner.addView(hs);
+                }
+
+                card.addView(inner);
+                box.addView(card);
+            }
+        }
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                .setTitle(section.label + " (" + items.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null);
+        if (section.allowUserSubmit) {
+            builder.setPositiveButton("إضافة مشاركة", (d, w) -> showSubmitSectionItemDialog(section));
+        }
+        builder.show();
+    }
+
+    private void showSubmitSectionItemDialog(@NonNull CategoryEntry section) {
+        if (!section.allowAnonSubmit && !isSignedInWithGoogle()) {
+            callbacks.onRequestGoogleSignIn(() -> showSubmitSectionItemDialog(section));
+            return;
+        }
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        boolean isBlood = "blood_requests".equals(section.key);
+        EditText etTitle = makeInput(isBlood ? "عنوان النداء (اختياري)" : "عنوان المشاركة *");
+        EditText etBlood = isBlood ? makeInput("فصيلة الدم * (مثال: O+ أو A-)") : null;
+        EditText etBody = makeInput("التفاصيل *");
+        etBody.setMinLines(3);
+        EditText etLoc = makeInput("العنوان أو المستشفى (اختياري)");
+        EditText etPhone = makeInput("رقم التواصل (اختياري)");
+        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditText etPrice = !isBlood ? makeInput("السعر إن وجد (اختياري)") : null;
+        EditText etImage = !isBlood ? makeInput("رابط صورة https:// (اختياري)") : null;
+
+        if (etBlood != null) form.addView(etBlood);
+        form.addView(etTitle);
+        form.addView(etBody);
+        form.addView(etLoc);
+        form.addView(etPhone);
+        if (etPrice != null) form.addView(etPrice);
+        if (etImage != null) form.addView(etImage);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle("إضافة في: " + section.label)
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String t = etTitle.getText().toString().trim();
+            String b = etBody.getText().toString().trim();
+            String blood = etBlood == null ? "" : etBlood.getText().toString().trim();
+            if (isBlood && blood.isEmpty()) {
+                etBlood.setError("أدخل فصيلة الدم");
+                return;
+            }
+            if (t.isEmpty() && b.isEmpty() && blood.isEmpty()) {
+                etBody.setError("اكتب المحتوى أولاً");
+                return;
+            }
+            String img = etImage == null ? "" : etImage.getText().toString().trim();
+            warnIfHttpUrl(img);
+
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "submit_item");
+            putSafe(payload, "section", section.key);
+            if (!t.isEmpty()) putSafe(payload, "title", t);
+            if (!blood.isEmpty()) putSafe(payload, "bloodType", blood);
+            if (!b.isEmpty()) {
+                putSafe(payload, "body", b);
+                putSafe(payload, "details", b);
+            }
+            String loc = etLoc.getText().toString().trim();
+            String phone = etPhone.getText().toString().trim();
+            if (!loc.isEmpty()) putSafe(payload, "location", loc);
+            if (!phone.isEmpty()) putSafe(payload, "phone", phone);
+            if (etPrice != null && !etPrice.getText().toString().trim().isEmpty()) {
+                putSafe(payload, "price", etPrice.getText().toString().trim());
+            }
+            if (!img.isEmpty()) putSafe(payload, "imageUrl", img);
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast(optCleanString(json, "reply_ar").isEmpty() ? "تم إرسال مشاركتك بنجاح" : optCleanString(json, "reply_ar"));
+                    if (section.autoApprove) showCustomSectionItemsDialog(section);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    // ==================== 8) عرض market_prices وsection_items من رد Gemini ====================
+
+    /**
+     * يُستدعى داخل onSuccess في sendQueryToAssistant بعد تطبيق الأماكن.
+     * يعرض بطاقات أسعار البورصة وعناصر الأقسام الراجعة من السيرفر داخل llServicesContainer بدون تعديل XML.
+     */
+    public void handleAssistantResponseExtras(@NonNull JSONObject json, @NonNull LinearLayout container) {
+        removePreviousExtraCards(container);
+
+        JSONArray mpArr = json.optJSONArray("market_prices");
+        JSONArray secArr = json.optJSONArray("section_items");
+        List<MarketPriceItem> prices = parseMarketPricesArray(mpArr);
+        List<SectionItem> secItems = parseSectionItemsArray(secArr, "");
+
+        if (!prices.isEmpty()) {
+            StringBuilder summary = new StringBuilder();
+            int limit = Math.min(3, prices.size());
+            for (int i = 0; i < limit; i++) {
+                if (i > 0) summary.append(" | ");
+                summary.append(prices.get(i).item).append(": ").append(prices.get(i).formattedPrice());
+            }
+            callbacks.onHighlightsChanged(summary.toString(), "من بحث Gemini");
+
+            MaterialCardView card = createCard(10);
+            card.setTag(EXTRA_CARD_TAGS[0]);
+            LinearLayout inner = paddedVerticalLayout(12, 10);
+            inner.addView(createBadge("بورصة الأسعار المطابقة", "#E1F5EE", "#0F6E56"));
+            for (MarketPriceItem mp : prices) {
+                String line = "• " + mp.item + ": " + mp.formattedPrice()
+                        + (mp.notes.isEmpty() ? "" : " (" + mp.notes + ")");
+                TextView tv = makeText(line, 13f, false, primaryTextColor());
+                tv.setPadding(0, dp(3), 0, 0);
+                inner.addView(tv);
+            }
+            MaterialButton bMore = actionBtn("فتح البورصة كاملة", "#D3E3FD", "#041E49");
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+            bLp.setMargins(0, dp(8), 0, 0);
+            bMore.setLayoutParams(bLp);
+            bMore.setOnClickListener(v -> showMarketPricesDialog());
+            inner.addView(bMore);
+
+            card.addView(inner);
+            container.addView(card, 0);
+        }
+
+        if (!secItems.isEmpty()) {
+            MaterialCardView card = createCard(10);
+            card.setTag(EXTRA_CARD_TAGS[1]);
+            LinearLayout inner = paddedVerticalLayout(12, 10);
+            inner.addView(createBadge("نتائج من أقسام التطبيق", "#FEF3C7", "#92400E"));
+
+            for (SectionItem s : secItems) {
+                String heading = s.bestHeading();
+                if (!s.price.isEmpty()) heading += " — " + s.formattedPrice();
+                TextView tvH = makeText("• " + heading, 13.5f, true, primaryTextColor());
+                tvH.setPadding(0, dp(4), 0, 0);
+                inner.addView(tvH);
+                if (!s.body.isEmpty()) {
+                    inner.addView(makeText(s.body, 12.5f, false, secondaryTextColor()));
+                }
+                if (!s.address.isEmpty()) {
+                    inner.addView(makeText(s.address, 12f, false, secondaryTextColor()));
+                }
+                if (!s.phone.isEmpty()) {
+                    MaterialButton bCall = actionBtn("اتصال: " + s.phone, "#E1F5EE", "#0F6E56");
+                    LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+                    cLp.setMargins(0, dp(4), 0, dp(2));
+                    bCall.setLayoutParams(cLp);
+                    bCall.setOnClickListener(v -> dialNumber(s.phone));
+                    inner.addView(bCall);
+                }
+            }
+
+            card.addView(inner);
+            int insertPos = prices.isEmpty() ? 0 : Math.min(1, container.getChildCount());
+            container.addView(card, insertPos);
+        }
+    }
+
+    public void removePreviousExtraCards(@NonNull LinearLayout container) {
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            Object tag = container.getChildAt(i).getTag();
+            if (EXTRA_CARD_TAGS[0].equals(tag) || EXTRA_CARD_TAGS[1].equals(tag)) {
+                container.removeViewAt(i);
+            }
+        }
+    }
+
+    // ==================== 9) مساعد آمن لتحليل المنتجات وحذف النشاط ====================
+
+    /**
+     * يحلل نص المنتجات مع الحفاظ على الشرطات داخل اسم المنتج (مثل: زيت 5W-30 - 500 جنيه).
+     */
+    public JSONArray parseProductsInputSafe(String rawText) {
+        JSONArray arr = new JSONArray();
+        if (rawText == null || rawText.trim().isEmpty()) return arr;
+        String[] lines = rawText.split("\\r?\\n");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            String pName = trimmed;
+            String rawPrice = "";
+            int idx = trimmed.lastIndexOf(" - ");
+            if (idx == -1) idx = trimmed.lastIndexOf(':');
+            if (idx == -1) idx = trimmed.lastIndexOf('-');
+            if (idx > 0 && idx < trimmed.length() - 1) {
+                int sepLen = trimmed.startsWith(" - ", idx) ? 3 : 1;
+                pName = trimmed.substring(0, idx).trim();
+                rawPrice = trimmed.substring(idx + sepLen).trim();
+            }
+            if (pName.isEmpty()) continue;
+
+            Object priceVal = JSONObject.NULL;
+            String unit = "";
+            if (!rawPrice.isEmpty()) {
+                String norm = normalizeDigits(rawPrice);
+                Matcher m = PRICE_PATTERN.matcher(norm);
+                if (m.matches() && !RANGE_REST_PATTERN.matcher(safeStr(m.group(2))).find()) {
+                    String numStr = m.group(1);
+                    numStr = THOUSANDS_PATTERN.matcher(numStr).matches()
+                            ? numStr.replace(",", "") : numStr.replace(",", ".");
+                    try {
+                        double d = Double.parseDouble(numStr);
+                        if (isFiniteCompat(d) && d >= 0) {
+                            double r = Math.round(d * 100.0) / 100.0;
+                            priceVal = (Math.floor(r) == r && Math.abs(r) < 1e15) ? (Object) ((long) r) : r;
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                    unit = safeStr(m.group(2));
+                } else {
+                    unit = rawPrice;
+                }
+            }
+            JSONObject obj = new JSONObject();
+            putSafe(obj, "name", pName);
+            putSafe(obj, "price", priceVal);
+            putSafe(obj, "unit", unit);
+            putSafe(obj, "available", true);
+            arr.put(obj);
+        }
+        return arr;
+    }
+
+    public void confirmDeleteBusiness(@NonNull String serviceId, @NonNull String bizName, @NonNull Runnable onDeleted) {
+        if (!hasAdminAccess()) {
+            toast("هذه الصلاحية خاصة بالإدارة فقط");
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف نهائي: " + bizName)
+                .setMessage("هل أنت متأكد من حذف هذا النشاط نهائياً من قاعدة البيانات؟ لا يمكن التراجع.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف نهائي", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    putSafe(payload, "action", "admin_delete_business");
+                    putSafe(payload, "service_id", serviceId);
+                    postAction(payload, true, new JsonCallback() {
+                        @Override
+                        public void onSuccess(@NonNull JSONObject json) {
+                            toast(optCleanString(json, "reply_ar").isEmpty() ? "تم حذف النشاط" : optCleanString(json, "reply_ar"));
+                            onDeleted.run();
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    // ==================== 10) مركز الإدارة الديناميكية (للأدمن فقط) ====================
+
+    public void showDynamicAdminHubDialog() {
+        if (!hasAdminAccess()) {
+            toast("هذه اللوحة متاحة لمشرف الدليل فقط");
+            return;
+        }
+        String[] options = {
+                "إعدادات التطبيق والذكاء الاصطناعي والإعلان",
+                "إدارة أرقام الطوارئ الديناميكية",
+                "إدارة أقسام الخدمات (Services)",
+                "إدارة أقسام البورصة (Market)",
+                "إدارة أقسام المجتمع (Custom Sections)",
+                "إدارة أصناف بورصة الأسعار",
+                "إدارة تنبيهات المدينة (city_alerts)",
+                "إدارة نداءات التبرع بالدم (blood_requests)",
+                "مراجعة بلاغات المواطنين (city_reports)",
+                "إدارة عناصر قسم مخصص آخر"
+        };
+        new AlertDialog.Builder(activity)
+                .setTitle("مركز الإدارة الديناميكية")
+                .setItems(options, (d, which) -> {
+                    switch (which) {
+                        case 0: fetchAdminConfigAndEdit(false); break;
+                        case 1: fetchAdminConfigAndEdit(true); break;
+                        case 2: fetchAdminConfigAndManageCategories("services"); break;
+                        case 3: fetchAdminConfigAndManageCategories("market"); break;
+                        case 4: fetchAdminConfigAndManageCategories("sections"); break;
+                        case 5: showAdminMarketPricesDialog(); break;
+                        case 6: showAdminSectionItemsDialog("city_alerts", "تنبيهات المدينة"); break;
+                        case 7: showAdminSectionItemsDialog("blood_requests", "نداءات التبرع بالدم"); break;
+                        case 8: showAdminSectionItemsDialog("city_reports", "بلاغات المواطنين"); break;
+                        case 9: chooseCustomSectionForAdmin(); break;
+                    }
+                })
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    private void fetchAdminConfigAndEdit(boolean emergencyMode) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_get_config");
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                JSONObject cObj = json.optJSONObject("config");
+                if (cObj != null) {
+                    currentConfig = parseConfigObject(cObj);
+                    rebuildLabelMaps();
+                }
+                if (emergencyMode) showAdminEmergencyNumbersDialog();
+                else showAdminSettingsFormDialog();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void showAdminSettingsFormDialog() {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        EditText etAppName = makeInput("اسم التطبيق");
+        etAppName.setText(currentConfig.appName);
+        EditText etCity = makeInput("اسم المدينة / المنطقة");
+        etCity.setText(currentConfig.cityName);
+        EditText etModel = makeInput("موديل Gemini (مثال: gemini-3.5-flash-lite)");
+        etModel.setText(currentConfig.aiModel);
+        EditText etHint = makeInput("توجيه إضافي لمساعد Gemini");
+        etHint.setMinLines(2);
+        etHint.setText(currentConfig.assistantSystemHint);
+        EditText etAnn = makeInput("إعلان / شريط علوي ثابت (اتركه فارغاً للإخفاء)");
+        etAnn.setMinLines(2);
+        etAnn.setText(currentConfig.announcement);
+        EditText etLimit = makeInput("حد الأنشطة (50 - 1000)");
+        etLimit.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etLimit.setText(String.valueOf(currentConfig.servicesQueryLimit));
+        EditText etTtl = makeInput("مدة الكاش بالملي ثانية (15000 - 300000)");
+        etTtl.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etTtl.setText(String.valueOf(currentConfig.cacheTtlMs));
+        EditText etStopWords = makeInput("كلمات توقف إضافية (مفصولة بفاصلة)");
+        etStopWords.setText(TextUtils.join("، ", currentConfig.extraStopWords));
+        EditText etPriceKw = makeInput("كلمات دالة على الأسعار (مفصولة بفاصلة)");
+        etPriceKw.setText(TextUtils.join("، ", currentConfig.extraPriceKeywords));
+        CheckBox cbStrict = new CheckBox(activity);
+        cbStrict.setText("تفعيل strictCategories (قبول الأقسام المعرفة فقط)");
+        cbStrict.setChecked(currentConfig.strictCategories);
+
+        form.addView(etAppName);
+        form.addView(etCity);
+        form.addView(etModel);
+        form.addView(etHint);
+        form.addView(etAnn);
+        form.addView(etLimit);
+        form.addView(etTtl);
+        form.addView(etStopWords);
+        form.addView(etPriceKw);
+        form.addView(cbStrict);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle("إعدادات التطبيق والذكاء الاصطناعي")
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String model = etModel.getText().toString().trim().replaceFirst("^models/", "");
+            if (!model.isEmpty() && !MODEL_PATTERN.matcher(model).matches()) {
+                etModel.setError("صيغة اسم الموديل غير صالحة (يجب أن تبدأ بـ gemini-)");
+                return;
+            }
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "admin_save_config");
+            putSafe(payload, "appName", etAppName.getText().toString().trim());
+            putSafe(payload, "cityName", etCity.getText().toString().trim());
+            putSafe(payload, "aiModel", model);
+            putSafe(payload, "assistantSystemHint", etHint.getText().toString().trim());
+            putSafe(payload, "announcement", etAnn.getText().toString().trim());
+            putSafe(payload, "strictCategories", cbStrict.isChecked());
+            putSafe(payload, "servicesQueryLimit", parseIntSafe(etLimit.getText().toString(), 300));
+            putSafe(payload, "cacheTtlMs", parseIntSafe(etTtl.getText().toString(), 60000));
+            putSafe(payload, "extraStopWords", splitCsvToJson(etStopWords.getText().toString()));
+            putSafe(payload, "extraPriceKeywords", splitCsvToJson(etPriceKw.getText().toString()));
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    JSONObject saved = json.optJSONObject("config");
+                    if (saved != null) {
+                        currentConfig = parseConfigObject(saved);
+                        rebuildLabelMaps();
+                        prefs.edit().putString(KEY_CONFIG_JSON, saved.toString()).apply();
+                        applyConfigToHost();
+                    }
+                    toast(optCleanString(json, "reply_ar").isEmpty() ? "تم حفظ الإعدادات" : optCleanString(json, "reply_ar"));
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    private void showAdminEmergencyNumbersDialog() {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(18, 10);
+        scroll.addView(box);
+
+        box.addView(makeText("أرقام الطوارئ الأساسية (123، 122، 180، 121، 125) تظل ظاهرة تلقائياً دائماً.\nأضف هنا أرقاماً إضافية مثل طوارئ الغاز أو الصيانة المحلية:", 12.5f, false, secondaryTextColor()));
+
+        AlertDialog[] holder = new AlertDialog[1];
+        List<EmergencyEntry> list = new ArrayList<>(currentConfig.emergencyNumbers);
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            EmergencyEntry e = list.get(i);
+            MaterialCardView card = createCard(8);
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            TextView tv = makeText(e.label + " • " + e.number, 14f, true, primaryTextColor());
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(tv);
+            MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+            bDel.setOnClickListener(v -> {
+                List<EmergencyEntry> next = new ArrayList<>(list);
+                next.remove(idx);
+                saveEmergencyNumbers(next, holder[0]);
+            });
+            row.addView(bDel);
+            card.addView(row);
+            box.addView(card);
+        }
+
+        EditText etLabel = makeInput("الاسم (مثال: طوارئ الغاز)");
+        EditText etNumber = makeInput("الرقم (مثال: 129)");
+        etNumber.setInputType(InputType.TYPE_CLASS_PHONE);
+        box.addView(etLabel);
+        box.addView(etNumber);
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("إدارة أرقام الطوارئ الإضافية")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("إضافة وحفظ", null)
+                .create();
+        holder[0].show();
+        holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String lbl = etLabel.getText().toString().trim();
+            String num = etNumber.getText().toString().replaceAll("[^0-9+#*]", "");
+            if (lbl.isEmpty() || num.isEmpty()) {
+                toast("أدخل الاسم والرقم أولاً");
+                return;
+            }
+            List<EmergencyEntry> next = new ArrayList<>(list);
+            next.add(new EmergencyEntry(lbl, num));
+            saveEmergencyNumbers(next, holder[0]);
+        });
+    }
+
+    private void saveEmergencyNumbers(List<EmergencyEntry> list, AlertDialog parent) {
+        JSONArray arr = new JSONArray();
+        for (EmergencyEntry e : list) {
+            JSONObject o = new JSONObject();
+            putSafe(o, "label", e.label);
+            putSafe(o, "number", e.number);
+            arr.put(o);
+        }
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_save_config");
+        putSafe(payload, "emergencyNumbers", arr);
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                if (parent != null) parent.dismiss();
+                JSONObject saved = json.optJSONObject("config");
+                if (saved != null) {
+                    currentConfig = parseConfigObject(saved);
+                    prefs.edit().putString(KEY_CONFIG_JSON, saved.toString()).apply();
+                    applyConfigToHost();
+                }
+                toast("تم تحديث أرقام الطوارئ");
+                showAdminEmergencyNumbersDialog();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void fetchAdminConfigAndManageCategories(String target) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_get_config");
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                JSONObject cObj = json.optJSONObject("config");
+                if (cObj != null) {
+                    currentConfig = parseConfigObject(cObj);
+                    rebuildLabelMaps();
+                }
+                showAdminCategoriesDialog(target);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void showAdminCategoriesDialog(String target) {
+        List<CategoryEntry> list = "market".equals(target) ? currentConfig.marketCategories
+                : ("sections".equals(target) ? currentConfig.customSections : currentConfig.serviceCategories);
+
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+        AlertDialog[] holder = new AlertDialog[1];
+
+        for (CategoryEntry c : list) {
+            MaterialCardView card = createCard(8);
+            LinearLayout inner = paddedVerticalLayout(12, 8);
+            inner.addView(makeText(c.label + " (" + c.key + ")", 14f, true, primaryTextColor()));
+            inner.addView(makeText("الترتيب: " + c.sortOrder + " • " + (c.active ? "مفعّل" : "مخفي"), 12f, false, secondaryTextColor()));
+
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(6), 0, 0);
+            MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+            bEdit.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                showCategoryFormDialog(target, c);
+            });
+            row.addView(bEdit);
+
+            if (!("services".equals(target) && "all".equals(c.key))) {
+                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                bDel.setOnClickListener(v -> deleteCategory(target, c.key, holder[0]));
+                row.addView(bDel);
+            }
+            inner.addView(row);
+            card.addView(inner);
+            box.addView(card);
+        }
+
+        String title = "market".equals(target) ? "أقسام البورصة"
+                : ("sections".equals(target) ? "أقسام المجتمع" : "أقسام الخدمات");
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle(title + " (" + list.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("إضافة قسم", (d, w) -> showCategoryFormDialog(target, null))
+                .create();
+        holder[0].show();
+    }
+
+    private void showCategoryFormDialog(String target, CategoryEntry existing) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        EditText etKey = makeInput("المعرّف الإنجليزي key * (مثال: toys_shop)");
+        EditText etLabel = makeInput("الاسم بالعربية *");
+        EditText etOrder = makeInput("ترتيب الظهور (رقم مثل 10 أو 200)");
+        etOrder.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText etKeywords = !"sections".equals(target) ? makeInput("كلمات البحث (مفصولة بفاصلة)") : null;
+        EditText etDesc = "sections".equals(target) ? makeInput("وصف القسم") : null;
+
+        CheckBox cbActive = new CheckBox(activity);
+        cbActive.setText("مفعّل وظاهر");
+        cbActive.setChecked(existing == null || existing.active);
+
+        CheckBox cbPublic = "sections".equals(target) ? new CheckBox(activity) : null;
+        CheckBox cbUserSubmit = "sections".equals(target) ? new CheckBox(activity) : null;
+        CheckBox cbAnonSubmit = "sections".equals(target) ? new CheckBox(activity) : null;
+        CheckBox cbAutoApprove = "sections".equals(target) ? new CheckBox(activity) : null;
+
+        if (cbPublic != null) {
+            cbPublic.setText("قراءة عامة للجميع");
+            cbPublic.setChecked(existing == null || existing.publicRead);
+            cbUserSubmit.setText("السماح بإضافة مشاركات من المستخدمين");
+            cbUserSubmit.setChecked(existing != null && existing.allowUserSubmit);
+            cbAnonSubmit.setText("السماح بالمشاركة بدون حساب جوجل (مجهول)");
+            cbAnonSubmit.setChecked(existing != null && existing.allowAnonSubmit);
+            cbAutoApprove.setText("اعتماد تلقائي بدون مراجعة");
+            cbAutoApprove.setChecked(existing != null && existing.autoApprove);
+        }
+
+        if (existing != null) {
+            etKey.setText(existing.key);
+            etKey.setEnabled(false);
+            etLabel.setText(existing.label);
+            etOrder.setText(String.valueOf(existing.sortOrder));
+            if (etKeywords != null) etKeywords.setText(TextUtils.join("، ", existing.keywords));
+            if (etDesc != null) etDesc.setText(existing.description);
+        } else {
+            etOrder.setText("200");
+        }
+
+        form.addView(etKey);
+        form.addView(etLabel);
+        form.addView(etOrder);
+        if (etKeywords != null) form.addView(etKeywords);
+        if (etDesc != null) form.addView(etDesc);
+        form.addView(cbActive);
+        if (cbPublic != null) {
+            form.addView(cbPublic);
+            form.addView(cbUserSubmit);
+            form.addView(cbAnonSubmit);
+            form.addView(cbAutoApprove);
+        }
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(existing == null ? "إضافة قسم جديد" : "تعديل قسم")
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String key = etKey.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String label = etLabel.getText().toString().trim();
+            if (!SLUG_PATTERN.matcher(key).matches()) {
+                etKey.setError("حروف إنجليزية صغيرة/أرقام/_/- (2 إلى 48 حرف)");
+                return;
+            }
+            if (label.isEmpty()) {
+                etLabel.setError("اكتب الاسم العربي");
+                return;
+            }
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "admin_save_category");
+            putSafe(payload, "target", target);
+            putSafe(payload, "key", key);
+            putSafe(payload, "label", label);
+            putSafe(payload, "sortOrder", parseIntSafe(etOrder.getText().toString(), 200));
+            putSafe(payload, "active", cbActive.isChecked());
+            if (etKeywords != null) putSafe(payload, "keywords", splitCsvToJson(etKeywords.getText().toString()));
+            if (etDesc != null) putSafe(payload, "description", etDesc.getText().toString().trim());
+            if (cbPublic != null) {
+                putSafe(payload, "publicRead", cbPublic.isChecked());
+                putSafe(payload, "allowUserSubmit", cbUserSubmit.isChecked());
+                putSafe(payload, "allowAnonSubmit", cbAnonSubmit.isChecked());
+                putSafe(payload, "autoApprove", cbAutoApprove.isChecked());
+            }
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast(optCleanString(json, "reply_ar").isEmpty() ? "تم حفظ القسم" : optCleanString(json, "reply_ar"));
+                    refreshAppConfig(false);
+                    fetchAdminConfigAndManageCategories(target);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    private void deleteCategory(String target, String key, AlertDialog parent) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف القسم: " + key)
+                .setMessage("هل تريد حذف هذا القسم من الإعدادات؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    putSafe(payload, "action", "admin_delete_category");
+                    putSafe(payload, "target", target);
+                    putSafe(payload, "key", key);
+                    postAction(payload, true, new JsonCallback() {
+                        @Override
+                        public void onSuccess(@NonNull JSONObject json) {
+                            if (parent != null) parent.dismiss();
+                            toast("تم حذف القسم");
+                            refreshAppConfig(false);
+                            fetchAdminConfigAndManageCategories(target);
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void showAdminMarketPricesDialog() {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_list_market_prices");
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<MarketPriceItem> items = parseMarketPricesArray(json.optJSONArray("prices"));
+                renderAdminMarketPricesDialog(items);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void renderAdminMarketPricesDialog(@NonNull List<MarketPriceItem> items) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+        AlertDialog[] holder = new AlertDialog[1];
+
+        if (items.isEmpty()) {
+            box.addView(makeText("لا توجد أصناف في البورصة حالياً.", 14f, false, secondaryTextColor()));
+        } else {
+            for (MarketPriceItem mp : items) {
+                MaterialCardView card = createCard(8);
+                LinearLayout inner = paddedVerticalLayout(12, 8);
+                inner.addView(makeText(mp.item + " — " + mp.formattedPrice(), 14f, true, primaryTextColor()));
+                inner.addView(makeText(getMarketCategoryLabel(mp.category)
+                        + " • ترتيب: " + mp.sortOrder
+                        + " • " + (mp.active ? "ظاهر" : "مخفي"), 12f, false, secondaryTextColor()));
+                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(6), 0, 0);
+                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                bEdit.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminMarketFormDialog(mp);
+                });
+                row.addView(bEdit);
+
+                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                bDel.setOnClickListener(v -> deleteMarketPrice(mp.id, holder[0]));
+                row.addView(bDel);
+
+                inner.addView(row);
+                card.addView(inner);
+                box.addView(card);
+            }
+        }
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("إدارة البورصة (" + items.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("إضافة صنف", (d, w) -> showAdminMarketFormDialog(null))
+                .create();
+        holder[0].show();
+    }
+
+    private void showAdminMarketFormDialog(MarketPriceItem existing) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        EditText etItem = makeInput("اسم الصنف *");
+        EditText etPrice = makeInput("السعر * (مثال: 1500 أو 100 - 120)");
+        EditText etUnit = makeInput("الوحدة (مثال: جنيه/شكارة)");
+        EditText etNotes = makeInput("ملاحظات (اختياري)");
+        EditText etImage = makeInput("رابط صورة https:// (اختياري)");
+        EditText etOrder = makeInput("الترتيب (مثال: 10)");
+        etOrder.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        List<CategoryEntry> cats = currentConfig.marketCategories;
+        String[] catKeys = new String[Math.max(1, cats.size())];
+        String[] catLabels = new String[catKeys.length];
+        if (cats.isEmpty()) {
+            catKeys[0] = "general";
+            catLabels[0] = "عام";
+        } else {
+            for (int i = 0; i < cats.size(); i++) {
+                catKeys[i] = cats.get(i).key;
+                catLabels[i] = cats.get(i).label;
+            }
+        }
+        Spinner spCat = new Spinner(activity);
+        spCat.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, catLabels));
+
+        CheckBox cbActive = new CheckBox(activity);
+        cbActive.setText("نشط وظاهر في البورصة");
+        cbActive.setChecked(existing == null || existing.active);
+
+        if (existing != null) {
+            etItem.setText(existing.item);
+            etPrice.setText(existing.price);
+            etUnit.setText(existing.unit);
+            etNotes.setText(existing.notes);
+            etImage.setText(existing.imageUrl);
+            etOrder.setText(String.valueOf(existing.sortOrder));
+            spCat.setSelection(findCategoryIndex(catKeys, existing.category));
+        } else {
+            etOrder.setText("100");
+        }
+
+        form.addView(etItem);
+        form.addView(etPrice);
+        form.addView(etUnit);
+        form.addView(spCat);
+        form.addView(etNotes);
+        form.addView(etImage);
+        form.addView(etOrder);
+        form.addView(cbActive);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(existing == null ? "إضافة صنف للبورصة" : "تعديل صنف البورصة")
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String itemName = etItem.getText().toString().trim();
+            if (itemName.isEmpty()) {
+                etItem.setError("اسم الصنف مطلوب");
+                return;
+            }
+            String img = etImage.getText().toString().trim();
+            warnIfHttpUrl(img);
+
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "admin_save_market_price");
+            if (existing != null && !existing.id.isEmpty()) putSafe(payload, "price_id", existing.id);
+            putSafe(payload, "item", itemName);
+            putSafe(payload, "price", etPrice.getText().toString().trim());
+            putSafe(payload, "unit", etUnit.getText().toString().trim());
+            putSafe(payload, "category", catKeys[Math.max(0, spCat.getSelectedItemPosition())]);
+            putSafe(payload, "notes", etNotes.getText().toString().trim());
+            putSafe(payload, "imageUrl", img);
+            putSafe(payload, "sortOrder", parseIntSafe(etOrder.getText().toString(), 100));
+            putSafe(payload, "active", cbActive.isChecked());
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast("تم حفظ الصنف");
+                    showAdminMarketPricesDialog();
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    private void deleteMarketPrice(String id, AlertDialog parent) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف الصنف")
+                .setMessage("هل تريد حذف هذا الصنف من بورصة الأسعار؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    putSafe(payload, "action", "admin_delete_market_price");
+                    putSafe(payload, "price_id", id);
+                    postAction(payload, true, new JsonCallback() {
+                        @Override
+                        public void onSuccess(@NonNull JSONObject json) {
+                            if (parent != null) parent.dismiss();
+                            toast("تم حذف الصنف");
+                            showAdminMarketPricesDialog();
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void chooseCustomSectionForAdmin() {
+        List<CategoryEntry> list = currentConfig.customSections;
+        List<CategoryEntry> extra = new ArrayList<>();
+        Set<String> legacy = new LinkedHashSet<>(Arrays.asList(LEGACY_SECTION_KEYS));
+        for (CategoryEntry c : list) {
+            if (!legacy.contains(c.key)) extra.add(c);
+        }
+        if (extra.isEmpty()) {
+            toast("أضف قسماً مخصصاً جديداً أولاً من (إدارة أقسام المجتمع)");
+            return;
+        }
+        String[] labels = new String[extra.size()];
+        for (int i = 0; i < extra.size(); i++) labels[i] = extra.get(i).label + " (" + extra.get(i).key + ")";
+        new AlertDialog.Builder(activity)
+                .setTitle("اختر القسم للإدارة")
+                .setItems(labels, (d, which) -> showAdminSectionItemsDialog(extra.get(which).key, extra.get(which).label))
+                .show();
+    }
+
+    private void showAdminSectionItemsDialog(String section, String sectionLabel) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_list_items");
+        putSafe(payload, "section", section);
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                List<SectionItem> items = parseSectionItemsArray(json.optJSONArray("items"), section);
+                renderAdminSectionItemsDialog(section, sectionLabel, items);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void renderAdminSectionItemsDialog(String section, String sectionLabel, @NonNull List<SectionItem> items) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+        AlertDialog[] holder = new AlertDialog[1];
+
+        if (items.isEmpty()) {
+            box.addView(makeText("لا توجد عناصر مسجلة في «" + sectionLabel + "».", 14f, false, secondaryTextColor()));
+        } else {
+            for (SectionItem item : items) {
+                MaterialCardView card = createCard(8);
+                LinearLayout inner = paddedVerticalLayout(12, 8);
+                inner.addView(makeText(item.bestHeading() + (item.pinned ? " • مثبّت" : ""), 14f, true, primaryTextColor()));
+                String meta = "الحالة: " + item.status + " • " + (item.active ? "مفعّل" : "مخفي")
+                        + (item.expiresAt.isEmpty() ? "" : " • ينتهي: " + item.expiresAt);
+                inner.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
+                String content = item.bestContent();
+                if (!content.isEmpty()) inner.addView(makeText(content, 12.5f, false, primaryTextColor()));
+                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, Color.parseColor("#0F6E56")));
+
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(6), 0, 0);
+                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                bEdit.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminSectionItemForm(section, sectionLabel, item);
+                });
+                row.addView(bEdit);
+
+                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                bDel.setOnClickListener(v -> deleteSectionItem(section, sectionLabel, item.id, holder[0]));
+                row.addView(bDel);
+                inner.addView(row);
+                card.addView(inner);
+                box.addView(card);
+            }
+        }
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("إدارة: " + sectionLabel + " (" + items.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("إضافة عنصر", (d, w) -> showAdminSectionItemForm(section, sectionLabel, null))
+                .create();
+        holder[0].show();
+    }
+
+    private void showAdminSectionItemForm(String section, String sectionLabel, SectionItem existing) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        boolean isAlert = "city_alerts".equals(section);
+        boolean isBlood = "blood_requests".equals(section);
+        boolean isReport = "city_reports".equals(section);
+
+        EditText etTitle = makeInput(isAlert ? "رسالة التنبيه العاجل *" : "العنوان");
+        EditText etBlood = isBlood ? makeInput("فصيلة الدم * (مثل O+)") : null;
+        EditText etBody = makeInput("التفاصيل / المحتوى");
+        etBody.setMinLines(2);
+        EditText etLoc = makeInput("المكان / المستشفى / العنوان");
+        EditText etPhone = makeInput("رقم الهاتف");
+        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditText etExpires = makeInput("تاريخ الانتهاء (مثال: 2026-12-31 أو فارغ)");
+        EditText etOrder = makeInput("الترتيب (100 افتراضي)");
+        etOrder.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText etImage = (!isAlert && !isBlood) ? makeInput("رابط صورة https:// (اختياري)") : null;
+        EditText etNote = makeInput("ملاحظة إدارية");
+
+        String[] statuses = isReport
+                ? new String[]{"open", "in_progress", "resolved", "closed"}
+                : new String[]{"approved", "pending", "rejected", "suspended"};
+        Spinner spStatus = new Spinner(activity);
+        spStatus.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, statuses));
+
+        CheckBox cbActive = new CheckBox(activity);
+        cbActive.setText("مفعّل");
+        cbActive.setChecked(existing == null || existing.active);
+        CheckBox cbPinned = new CheckBox(activity);
+        cbPinned.setText("مثبّت / عاجل في الأعلى");
+        cbPinned.setChecked(existing != null && existing.pinned);
+
+        if (existing != null) {
+            etTitle.setText(isAlert ? (!existing.message.isEmpty() ? existing.message : existing.title) : existing.title);
+            if (etBlood != null) etBlood.setText(existing.bloodType);
+            etBody.setText(existing.bestContent());
+            etLoc.setText(existing.bestLocation());
+            etPhone.setText(existing.phone);
+            etExpires.setText(existing.expiresAt);
+            etOrder.setText(String.valueOf(existing.sortOrder));
+            if (etImage != null) etImage.setText(existing.imageUrl);
+            etNote.setText(existing.adminNote);
+            spStatus.setSelection(findCategoryIndex(statuses, existing.status));
+        } else {
+            etOrder.setText("100");
+        }
+
+        if (etBlood != null) form.addView(etBlood);
+        form.addView(etTitle);
+        form.addView(etBody);
+        form.addView(etLoc);
+        form.addView(etPhone);
+        if (etImage != null) form.addView(etImage);
+        form.addView(etExpires);
+        form.addView(etOrder);
+        form.addView(spStatus);
+        form.addView(etNote);
+        form.addView(cbActive);
+        form.addView(cbPinned);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle((existing == null ? "إضافة في: " : "تعديل في: ") + sectionLabel)
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String title = etTitle.getText().toString().trim();
+            String body = etBody.getText().toString().trim();
+            String blood = etBlood == null ? "" : etBlood.getText().toString().trim();
+            if (title.isEmpty() && body.isEmpty() && blood.isEmpty()) {
+                toast("أدخل العنوان أو المحتوى أولاً");
+                return;
+            }
+            String img = etImage == null ? "" : etImage.getText().toString().trim();
+            warnIfHttpUrl(img);
+            String exp = normalizeExpiresAt(etExpires.getText().toString().trim());
+
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "admin_save_item");
+            putSafe(payload, "section", section);
+            if (existing != null && !existing.id.isEmpty()) putSafe(payload, "item_id", existing.id);
+            if (isAlert) {
+                putSafe(payload, "message", title);
+                putSafe(payload, "title", title);
+            } else {
+                putSafe(payload, "title", title);
+            }
+            if (etBlood != null) putSafe(payload, "bloodType", blood);
+            putSafe(payload, isReport ? "details" : "body", body);
+            if (isReport) putSafe(payload, "body", body);
+            putSafe(payload, "location", etLoc.getText().toString().trim());
+            putSafe(payload, "phone", etPhone.getText().toString().trim());
+            if (etImage != null) putSafe(payload, "imageUrl", img);
+            putSafe(payload, "expiresAt", exp.isEmpty() ? JSONObject.NULL : exp);
+            putSafe(payload, "sortOrder", parseIntSafe(etOrder.getText().toString(), 100));
+            putSafe(payload, "status", statuses[Math.max(0, spStatus.getSelectedItemPosition())]);
+            putSafe(payload, "adminNote", etNote.getText().toString().trim());
+            putSafe(payload, "active", cbActive.isChecked());
+            putSafe(payload, "pinned", cbPinned.isChecked());
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast("تم الحفظ بنجاح");
+                    if (isAlert) loadCityAlerts(false);
+                    showAdminSectionItemsDialog(section, sectionLabel);
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    private void deleteSectionItem(String section, String sectionLabel, String id, AlertDialog parent) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف العنصر")
+                .setMessage("هل تريد حذف هذا العنصر نهائياً؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    putSafe(payload, "action", "admin_delete_item");
+                    putSafe(payload, "section", section);
+                    putSafe(payload, "item_id", id);
+                    postAction(payload, true, new JsonCallback() {
+                        @Override
+                        public void onSuccess(@NonNull JSONObject json) {
+                            if (parent != null) parent.dismiss();
+                            toast("تم الحذف");
+                            if ("city_alerts".equals(section)) loadCityAlerts(false);
+                            showAdminSectionItemsDialog(section, sectionLabel);
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    // ==================== الشبكة + تجديد التوكن التلقائي عند 401 ====================
+
+    public void postAction(@NonNull JSONObject payload, boolean requireToken, @NonNull JsonCallback callback) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user != null) {
+            user.getIdToken(false)
+                    .addOnSuccessListener(res -> executePost(payload, res.getToken(), requireToken, true, callback))
+                    .addOnFailureListener(e -> executePost(payload, null, requireToken, false, callback));
+            return;
+        }
+        if (!requireToken) {
+            executePost(payload, null, false, false, callback);
+            return;
+        }
+        auth.signInAnonymously()
+                .addOnSuccessListener(res -> {
+                    FirebaseUser anon = res.getUser();
+                    if (anon != null) {
+                        anon.getIdToken(false)
+                                .addOnSuccessListener(tok -> executePost(payload, tok.getToken(), true, true, callback))
+                                .addOnFailureListener(err -> callback.onError("تعذر تجهيز جلسة المصادقة"));
+                    } else {
+                        callback.onError("تعذر تسجيل الجلسة");
+                    }
+                })
+                .addOnFailureListener(e -> callback.onError("تعذر المصادقة — تأكد من الإنترنت وتفعيل Anonymous Auth"));
+    }
+
+    private void executePost(JSONObject payload, String token, boolean requireToken,
+                             boolean allowRefreshOn401, JsonCallback callback) {
+        Request.Builder rb = new Request.Builder()
+                .url(backendUrl)
+                .post(RequestBody.create(payload.toString(), JSON_MEDIA));
+        if (token != null && !token.isEmpty()) {
+            rb.addHeader("Authorization", "Bearer " + token);
+        }
+        httpClient.newCall(rb.build()).enqueue(new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                activity.runOnUiThread(() -> {
+                    if (isAlive()) callback.onError("تعذر الاتصال بالخادم — تحقق من الإنترنت.");
+                });
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                final int code = response.code();
+                final boolean ok = response.isSuccessful();
+                final String body;
+                try (ResponseBody respBody = response.body()) {
+                    body = respBody != null ? respBody.string() : "{}";
+                }
+                if (code == 401 && allowRefreshOn401 && auth.getCurrentUser() != null) {
+                    auth.getCurrentUser().getIdToken(true)
+                            .addOnSuccessListener(fresh -> executePost(payload, fresh.getToken(), requireToken, false, callback))
+                            .addOnFailureListener(err -> activity.runOnUiThread(() -> {
+                                if (isAlive()) callback.onError("انتهت صلاحية الجلسة، أعد المحاولة.");
+                            }));
+                    return;
+                }
+                activity.runOnUiThread(() -> {
+                    if (!isAlive()) return;
+                    try {
+                        JSONObject json = new JSONObject(body);
+                        captureAdminFlag(json);
+                        if (!ok || (json.has("ok") && !json.optBoolean("ok", true))) {
+                            String err = optCleanString(json, "reply_ar");
+                            if (err.isEmpty()) err = optCleanString(json, "error");
+                            if (err.isEmpty()) err = "خطأ من الخادم (" + code + ")";
+                            callback.onError(err);
+                            return;
+                        }
+                        callback.onSuccess(json);
+                    } catch (JSONException e) {
+                        callback.onError("تعذر قراءة رد الخادم.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void captureAdminFlag(JSONObject json) {
+        if (json.has("isAdmin") || json.has("is_admin")) {
+            boolean flag = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+            if (flag != isAdminFromServer) {
+                isAdminFromServer = flag;
+                callbacks.onAdminFlagChanged(flag);
+            }
+        }
+    }
+
+    // ==================== تحليل JSON والافتراضيات ====================
+
+    private AppConfig buildDefaultConfig() {
+        AppConfig c = new AppConfig();
+        String[][] svc = {
+                {"all", "الكل"}, {"pharmacies", "صيدليات ونوبتجية"}, {"clinics", "أطباء وعيادات ومستشفيات"},
+                {"labs", "معامل تحاليل وأشعة"}, {"vet", "بيطري وثروة حيوانية"}, {"transport", "مواصلات ومواقف ونقل"},
+                {"market", "السوق والأعلاف والحبوب"}, {"grocery", "سوبرماركت ومخابز وخضار"}, {"food", "مطاعم ومشويات وحلويات"},
+                {"crafts", "صنايعية وصيانة منزلية"}, {"cars", "سيارات وميكانيكا وقطع غيار"}, {"utilities", "غاز ومياه وكهرباء وإنترنت"},
+                {"emergency", "طوارئ وشرطة وإسعاف"}, {"gov", "جهات حكومية وبريد وتموين"}, {"education", "مدارس وحضانات ومكتبات"},
+                {"banks_atm", "بنوك وATM ومدفوعات"}, {"real_estate", "عقارات وإيجارات ومواد بناء"}, {"jobs_used", "وظائف وسوق المستعمل"},
+                {"mosques_charity", "مساجد وخير ومناسبات"}, {"news_lost", "أخبار ومفقودات ووفيات"}
+        };
+        for (int i = 0; i < svc.length; i++) {
+            c.serviceCategories.add(new CategoryEntry(svc[i][0], svc[i][1], "", true, i * 10, new ArrayList<>(), "", true, false, false, false));
+        }
+        String[][] mkt = {
+                {"feeds", "أعلاف"}, {"grain", "حبوب وغلال"}, {"grocery", "بقالة وتموين"},
+                {"poultry", "دواجن وبيض"}, {"meat", "لحوم"}, {"veggies", "خضار وفاكهة"},
+                {"fuel", "وقود وغاز"}, {"construction", "مواد بناء"}, {"general", "عام"}
+        };
+        for (int i = 0; i < mkt.length; i++) {
+            c.marketCategories.add(new CategoryEntry(mkt[i][0], mkt[i][1], "", true, i * 10, new ArrayList<>(), "", true, false, false, false));
+        }
+        c.customSections.add(new CategoryEntry("city_alerts", "تنبيهات المدينة", "", true, 10, new ArrayList<>(), "التنبيهات العاجلة لشبرامنت", true, false, false, false));
+        c.customSections.add(new CategoryEntry("blood_requests", "نداءات التبرع بالدم", "", true, 20, new ArrayList<>(), "طلبات الدم العاجلة", true, false, false, false));
+        c.customSections.add(new CategoryEntry("city_reports", "بلاغات المواطنين", "", true, 30, new ArrayList<>(), "شكاوى وبلاغات الأهالي", false, true, true, false));
+        return c;
+    }
+
+    private AppConfig parseConfigObject(JSONObject o) {
+        AppConfig def = buildDefaultConfig();
+        AppConfig c = new AppConfig();
+        c.appName = firstNonEmpty(optCleanString(o, "appName"), def.appName);
+        c.cityName = firstNonEmpty(optCleanString(o, "cityName"), def.cityName);
+        c.version = o.optInt("version", 1);
+        c.aiModel = optCleanString(o, "aiModel");
+        c.assistantSystemHint = optCleanString(o, "assistantSystemHint");
+        c.announcement = optCleanString(o, "announcement");
+        c.strictCategories = o.optBoolean("strictCategories", false);
+        c.servicesQueryLimit = o.optInt("servicesQueryLimit", 300);
+        c.cacheTtlMs = o.optInt("cacheTtlMs", 60000);
+        c.updatedAt = optCleanString(o, "updatedAt");
+
+        JSONArray sc = o.optJSONArray("serviceCategories");
+        if (sc != null && sc.length() > 0) parseCategoryArray(sc, c.serviceCategories);
+        else c.serviceCategories.addAll(def.serviceCategories);
+
+        JSONArray mc = o.optJSONArray("marketCategories");
+        if (mc != null && mc.length() > 0) parseCategoryArray(mc, c.marketCategories);
+        else c.marketCategories.addAll(def.marketCategories);
+
+        JSONArray cs = o.optJSONArray("customSections");
+        if (cs != null) parseCategoryArray(cs, c.customSections);
+        else c.customSections.addAll(def.customSections);
+
+        JSONArray em = o.optJSONArray("emergencyNumbers");
+        if (em != null) {
+            for (int i = 0; i < em.length(); i++) {
+                JSONObject eo = em.optJSONObject(i);
+                if (eo == null) continue;
+                String lbl = optCleanString(eo, "label");
+                String num = optCleanString(eo, "number");
+                if (!lbl.isEmpty() && !num.isEmpty()) c.emergencyNumbers.add(new EmergencyEntry(lbl, num));
+            }
+        }
+        parseStringArray(o.optJSONArray("extraStopWords"), c.extraStopWords);
+        parseStringArray(o.optJSONArray("extraPriceKeywords"), c.extraPriceKeywords);
+        return c;
+    }
+
+    private void parseCategoryArray(JSONArray arr, List<CategoryEntry> out) {
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String key = optCleanString(o, "key");
+            String label = optCleanString(o, "label");
+            if (key.isEmpty() || label.isEmpty()) continue;
+            List<String> kws = new ArrayList<>();
+            parseStringArray(o.optJSONArray("keywords"), kws);
+            out.add(new CategoryEntry(
+                    key, label, optCleanString(o, "icon"),
+                    o.optBoolean("active", true), o.optInt("sortOrder", i * 10), kws,
+                    optCleanString(o, "description"), o.optBoolean("publicRead", true),
+                    o.optBoolean("allowUserSubmit", false), o.optBoolean("allowAnonSubmit", false),
+                    o.optBoolean("autoApprove", false)
+            ));
+        }
+        Collections.sort(out, (a, b) -> Integer.compare(a.sortOrder, b.sortOrder));
+    }
+
+    private List<MarketPriceItem> parseMarketPricesArray(JSONArray arr) {
+        List<MarketPriceItem> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String item = firstNonEmpty(optCleanString(o, "item"), optCleanString(o, "name"));
+            if (item.isEmpty()) continue;
+            String price = optCleanString(o, "price");
+            Double pVal = null;
+            if (!o.isNull("priceValue")) {
+                double d = o.optDouble("priceValue", Double.NaN);
+                if (isFiniteCompat(d)) pVal = d;
+            } else if (!o.isNull("price_egp")) {
+                double d = o.optDouble("price_egp", Double.NaN);
+                if (isFiniteCompat(d)) pVal = d;
+            }
+            if (price.isEmpty() && pVal != null) {
+                price = formatCleanNumber(pVal);
+            }
+            out.add(new MarketPriceItem(
+                    optCleanString(o, "id"), item, price, pVal,
+                    optCleanString(o, "unit"), optCleanString(o, "category"),
+                    optCleanString(o, "notes"), optCleanString(o, "imageUrl"),
+                    o.optInt("sortOrder", 100), o.optBoolean("active", true),
+                    optCleanString(o, "updatedAt")
+            ));
+        }
+        return out;
+    }
+
+    private List<SectionItem> parseSectionItemsArray(JSONArray arr, String fallbackSection) {
+        List<SectionItem> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            out.add(new SectionItem(
+                    optCleanString(o, "id"),
+                    firstNonEmpty(optCleanString(o, "section"), fallbackSection),
+                    optCleanString(o, "title"), optCleanString(o, "message"),
+                    optCleanString(o, "body"), optCleanString(o, "details"),
+                    optCleanString(o, "category"), optCleanString(o, "type"),
+                    optCleanString(o, "bloodType"), optCleanString(o, "location"),
+                    optCleanString(o, "address"), optCleanString(o, "phone"),
+                    optCleanString(o, "whatsapp"), optCleanString(o, "price"),
+                    optCleanString(o, "unit"), optCleanString(o, "imageUrl"),
+                    optCleanString(o, "linkUrl"), optCleanString(o, "status"),
+                    o.optBoolean("active", true), o.optBoolean("pinned", false),
+                    o.optInt("sortOrder", 100), optCleanString(o, "expiresAt"),
+                    optCleanString(o, "adminNote"), optCleanString(o, "createdAt"),
+                    optCleanString(o, "updatedAt")
+            ));
+        }
+        return out;
+    }
+
+    private boolean isPubliclyVisibleItem(SectionItem item, boolean requireApprovedStatus) {
+        if (!item.active) return false;
+        if (isExpiredIso(item.expiresAt)) return false;
+        if (requireApprovedStatus && !"approved".equalsIgnoreCase(item.status)) return false;
+        return true;
+    }
+
+    private boolean isExpiredIso(String iso) {
+        String s = safeStr(iso);
+        if (s.isEmpty()) return false;
+        String[] patterns = {"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd"};
+        for (String p : patterns) {
+            try {
+                SimpleDateFormat sdf = new SimpleDateFormat(p, Locale.US);
+                sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Date d = sdf.parse(s);
+                if (d != null) return d.getTime() < System.currentTimeMillis();
+            } catch (ParseException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private String normalizeExpiresAt(String raw) {
+        if (raw.isEmpty()) return "";
+        if (DATE_ONLY_PATTERN.matcher(raw).matches()) {
+            return raw + "T23:59:59Z";
+        }
+        return raw;
+    }
+
+    private CategoryEntry findCustomSection(String key) {
+        for (CategoryEntry c : currentConfig.customSections) {
+            if (c.key.equals(key)) return c;
+        }
+        return null;
+    }
+
+    // ==================== أدوات مساعدة للواجهة والنظام ====================
+
+    private boolean hasAdminAccess() {
+        return isAdminFromServer || callbacks.isLocalAdmin();
+    }
+
+    private boolean isSignedInWithGoogle() {
+        FirebaseUser u = auth.getCurrentUser();
+        return u != null && !u.isAnonymous();
+    }
+
+    private boolean isAlive() {
+        return !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    private void warnIfHttpUrl(String url) {
+        if (!url.isEmpty() && url.toLowerCase(Locale.ROOT).startsWith("http://")) {
+            toast("تنبيه: السيرفر يقبل روابط https:// فقط وسيحذف رابط http://");
+        }
+    }
+
+    private void dialNumber(String phone) {
+        String clean = safeStr(phone);
+        if (clean.isEmpty()) return;
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + clean)));
+        } catch (ActivityNotFoundException e) {
+            toast("لا يوجد تطبيق اتصال على الجهاز");
+        }
+    }
+
+    private void openWhatsApp(String rawPhone, String title) {
+        String digits = rawPhone.replaceAll("[^0-9]", "");
+        if (digits.startsWith("00")) digits = digits.substring(2);
+        if (digits.startsWith("0") && digits.length() == 11) digits = "2" + digits;
+        else if (digits.startsWith("1") && digits.length() == 10) digits = "20" + digits;
+        if (digits.isEmpty()) {
+            toast("رقم واتساب غير صالح");
+            return;
+        }
+        String text = "السلام عليكم، بخصوص " + title + " (من تطبيق " + currentConfig.appName + ")";
+        String encoded = "";
+        try {
+            encoded = URLEncoder.encode(text, "UTF-8");
+        } catch (UnsupportedEncodingException ignored) {
+        }
+        String url = "https://wa.me/" + digits + (encoded.isEmpty() ? "" : "?text=" + encoded);
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            toast("تعذر فتح واتساب");
+        }
+    }
+
+    private void openExternalUrl(String url) {
+        if (!url.toLowerCase(Locale.ROOT).startsWith("https://")) {
+            toast("الرابط غير آمن أو غير صالح");
+            return;
+        }
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            toast("تعذر فتح الرابط");
+        }
+    }
+
+    private LinearLayout paddedVerticalLayout(int hDp, int vDp) {
+        LinearLayout ll = new LinearLayout(activity);
+        ll.setOrientation(LinearLayout.VERTICAL);
+        ll.setPadding(dp(hDp), dp(vDp), dp(hDp), dp(vDp));
+        return ll;
+    }
+
+    private MaterialCardView createCard(int bottomMarginDp) {
+        MaterialCardView card = new MaterialCardView(activity);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(bottomMarginDp));
+        card.setLayoutParams(lp);
+        card.setRadius(dp(14));
+        card.setCardElevation(dp(1));
+        return card;
+    }
+
+    private TextView makeText(String text, float sp, boolean bold, int color) {
+        TextView tv = new TextView(activity);
+        tv.setText(text);
+        tv.setTextSize(sp);
+        if (bold) tv.setTypeface(null, Typeface.BOLD);
+        tv.setTextColor(color);
+        return tv;
+    }
+
+    private TextView createBadge(String text, String bgHex, String textHex) {
+        TextView badge = new TextView(activity);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(6));
+        badge.setLayoutParams(lp);
+        badge.setText(text);
+        badge.setTextSize(11f);
+        badge.setTypeface(null, Typeface.BOLD);
+        badge.setTextColor(Color.parseColor(textHex));
+        badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        badge.setBackground(pillBg(bgHex));
+        return badge;
+    }
+
+    private GradientDrawable pillBg(String hex) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor(hex));
+        gd.setCornerRadius(dp(12));
+        return gd;
+    }
+
+    private MaterialButton actionBtn(String text, String bgHex, String textHex) {
+        MaterialButton btn = new MaterialButton(activity);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+        lp.setMarginEnd(dp(8));
+        btn.setLayoutParams(lp);
+        btn.setText(text);
+        btn.setTextSize(12f);
+        btn.setTextColor(Color.parseColor(textHex));
+        btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(bgHex)));
+        btn.setCornerRadius(dp(12));
+        btn.setElevation(0f);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setPadding(dp(12), 0, dp(12), 0);
+        return btn;
+    }
+
+    private MaterialButton makeChipBtn(String text, boolean active) {
+        return actionBtn(text, active ? "#0F6E56" : "#E5E7EB", active ? "#FFFFFF" : "#1F2937");
+    }
+
+    private EditText makeInput(String hint) {
+        EditText et = new EditText(activity);
+        et.setHint(hint);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        et.setLayoutParams(lp);
+        return et;
+    }
+
+    private int primaryTextColor() {
+        return resolveAttrColor(android.R.attr.textColorPrimary, Color.BLACK);
+    }
+
+    private int secondaryTextColor() {
+        return resolveAttrColor(android.R.attr.textColorSecondary, Color.GRAY);
+    }
+
+    private int resolveAttrColor(int attrRes, int fallback) {
+        TypedValue tv = new TypedValue();
+        return activity.getTheme().resolveAttribute(attrRes, tv, true) ? tv.data : fallback;
+    }
+
+    private void showSimpleDialog(String title, String message) {
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("حسناً", null)
+                .show();
+    }
+
+    private void toast(String msg) {
+        if (isAlive()) Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private static String safeStr(String s) {
+        return s == null ? "" : s.trim();
+    }
+
+    private static String optCleanString(JSONObject obj, String key) {
+        if (obj == null || obj.isNull(key)) return "";
+        String s = obj.optString(key, "").trim();
+        return "null".equalsIgnoreCase(s) ? "" : s;
+    }
+
+    private static String firstNonEmpty(String... vals) {
+        for (String v : vals) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    private static void parseStringArray(JSONArray arr, List<String> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim();
+            if (!s.isEmpty() && !"null".equalsIgnoreCase(s)) out.add(s);
+        }
+    }
+
+    private static JSONArray splitCsvToJson(String raw) {
+        JSONArray arr = new JSONArray();
+        if (raw == null || raw.trim().isEmpty()) return arr;
+        String[] parts = raw.split("[,،\\n]+");
+        for (String p : parts) {
+            String clean = p.trim();
+            if (!clean.isEmpty()) arr.put(clean);
+        }
+        return arr;
+    }
+
+    private static int parseIntSafe(String s, int fallback) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private static void putSafe(JSONObject obj, String key, Object val) {
+        try {
+            obj.put(key, val);
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private static boolean isFiniteCompat(double d) {
+        return !Double.isNaN(d) && !Double.isInfinite(d);
+    }
+
+    private static String formatCleanNumber(double d) {
+        if (Math.floor(d) == d && Math.abs(d) < 1e15) {
+            return String.valueOf((long) d);
+        }
+        return String.format(Locale.US, "%.2f", d).replaceAll("0+$", "").replaceAll("\\.$", "");
+    }
+
+    private static String normalizeDigits(String input) {
+        if (input == null) return "";
+        StringBuilder sb = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (c >= '\u0660' && c <= '\u0669') sb.append((char) ('0' + (c - '\u0660')));
+            else if (c >= '\u06F0' && c <= '\u06F9') sb.append((char) ('0' + (c - '\u06F0')));
+            else if (c == '\u066B') sb.append('.');
+            else if (c == '\u066C') sb.append(',');
+            else sb.append(c);
+        }
+        return sb.toString().trim();
+    }
+
+    private static String formatFriendlyDate(String iso) {
+        String s = safeStr(iso);
+        if (s.isEmpty()) return "";
+        String[] patterns = {"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'"};
+        for (String p : patterns) {
+            try {
+                SimpleDateFormat in = new SimpleDateFormat(p, Locale.US);
+                in.setTimeZone(TimeZone.getTimeZone("UTC"));
+                Date d = in.parse(s);
+                if (d != null) {
+                    return new SimpleDateFormat("d/M h:mm a", Locale.US).format(d);
+                }
+            } catch (ParseException ignored) {
+            }
+        }
+        return s.length() > 16 ? s.substring(0, 16) : s;
+    }
+    }
