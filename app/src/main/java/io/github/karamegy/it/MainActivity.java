@@ -326,6 +326,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private EditText pendingCoverUrlInput;
     private ImageView pendingLogoPreview;
     private ImageView pendingCoverPreview;
+    private TextView pendingLogoStatus;
+    private TextView pendingCoverStatus;
+    private MaterialButton pendingPickLogoBtn;
+    private MaterialButton pendingPickCoverBtn;
+    private String pendingLogoSavedUrl = "";
+    private String pendingCoverSavedUrl = "";
+    private AlertDialog activeBusinessFormDialog;
+    private int activeImageUploads = 0;
 
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
@@ -333,7 +341,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 boolean isLogo = "logo".equals(pendingImageUploadType);
                 EditText targetInput = isLogo ? pendingLogoUrlInput : pendingCoverUrlInput;
                 ImageView targetPreview = isLogo ? pendingLogoPreview : pendingCoverPreview;
-                uploadSelectedImage(uri, pendingImageUploadType, targetInput, targetPreview);
+                TextView targetStatus = isLogo ? pendingLogoStatus : pendingCoverStatus;
+                MaterialButton pickBtn = isLogo ? pendingPickLogoBtn : pendingPickCoverBtn;
+                String fallbackUrl = isLogo ? pendingLogoSavedUrl : pendingCoverSavedUrl;
+                if (targetInput == null || targetPreview == null) {
+                    toast("تم إعادة تحميل الشاشة — افتح التعديل واختر الصورة مرة أخرى");
+                    return;
+                }
+                uploadSelectedImage(uri, pendingImageUploadType, targetInput, targetPreview,
+                        targetStatus, pickBtn, fallbackUrl);
             });
 
     @Override
@@ -2424,9 +2440,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         form.addView(etDescription);
         form.addView(etHours);
         form.addView(etProducts);
+        // إخفاء حقول الرابط افتراضياً (الرفع من المعرض يملأها تلقائياً)
+        etLogoUrl.setVisibility(View.GONE);
+        etCoverUrl.setVisibility(View.GONE);
+        pendingLogoSavedUrl = existing != null ? existing.logoUrl : "";
+        pendingCoverSavedUrl = existing != null ? existing.coverUrl : "";
+
         // قسم رفع ومعاينة الشعار (Logo)
         TextView tvLogoLabel = new TextView(this);
-        tvLogoLabel.setText("شعار النشاط (صورة من المعرض أو رابط https://)");
+        tvLogoLabel.setText("شعار النشاط");
         tvLogoLabel.setTextSize(12.5f);
         tvLogoLabel.setTypeface(null, Typeface.BOLD);
         tvLogoLabel.setTextColor(accentGreenTextColor());
@@ -2435,7 +2457,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         LinearLayout logoRow = new LinearLayout(this);
         logoRow.setOrientation(LinearLayout.HORIZONTAL);
         logoRow.setGravity(Gravity.CENTER_VERTICAL);
-        logoRow.setPadding(0, 0, 0, dp(6));
+        logoRow.setPadding(0, 0, 0, dp(4));
 
         ImageView ivLogoPreview = new ImageView(this);
         LinearLayout.LayoutParams lpLogoImg = new LinearLayout.LayoutParams(dp(56), dp(56));
@@ -2443,15 +2465,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         ivLogoPreview.setLayoutParams(lpLogoImg);
         ivLogoPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivLogoPreview.setBackgroundColor(isNightMode() ? Color.parseColor("#2A313D") : Color.parseColor("#E5E7EB"));
-        if (existing != null && !existing.logoUrl.isEmpty()) {
-            Glide.with(this).load(existing.logoUrl).centerCrop().into(ivLogoPreview);
+        if (!pendingLogoSavedUrl.isEmpty()) {
+            Glide.with(this).load(pendingLogoSavedUrl).centerCrop().into(ivLogoPreview);
         }
 
-        MaterialButton btnPickLogo = createActionButton("رفع الشعار من المعرض", "#0F6E56", "#FFFFFF");
+        TextView tvLogoStatus = new TextView(this);
+        tvLogoStatus.setTextSize(11.5f);
+        tvLogoStatus.setTextColor(pendingLogoSavedUrl.isEmpty() ? secondaryTextColor() : accentGreenTextColor());
+        tvLogoStatus.setText(pendingLogoSavedUrl.isEmpty() ? "لم يتم رفع شعار بعد" : "الشعار الحالي محفوظ ✓");
+        tvLogoStatus.setPadding(0, 0, 0, dp(6));
+
+        MaterialButton btnPickLogo = createActionButton("اختر شعار من المعرض", "#0F6E56", "#FFFFFF");
         btnPickLogo.setOnClickListener(v -> {
             pendingImageUploadType = "logo";
             pendingLogoUrlInput = etLogoUrl;
             pendingLogoPreview = ivLogoPreview;
+            pendingLogoStatus = tvLogoStatus;
+            pendingPickLogoBtn = btnPickLogo;
             imagePickerLauncher.launch("image/*");
         });
         logoRow.addView(ivLogoPreview);
@@ -2459,7 +2489,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         // قسم رفع ومعاينة الغلاف (Cover)
         TextView tvCoverLabel = new TextView(this);
-        tvCoverLabel.setText("صورة الغلاف (صورة من المعرض أو رابط https://)");
+        tvCoverLabel.setText("صورة الغلاف");
         tvCoverLabel.setTextSize(12.5f);
         tvCoverLabel.setTypeface(null, Typeface.BOLD);
         tvCoverLabel.setTextColor(accentGreenTextColor());
@@ -2468,7 +2498,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         LinearLayout coverRow = new LinearLayout(this);
         coverRow.setOrientation(LinearLayout.HORIZONTAL);
         coverRow.setGravity(Gravity.CENTER_VERTICAL);
-        coverRow.setPadding(0, 0, 0, dp(6));
+        coverRow.setPadding(0, 0, 0, dp(4));
 
         ImageView ivCoverPreview = new ImageView(this);
         LinearLayout.LayoutParams lpCoverImg = new LinearLayout.LayoutParams(dp(84), dp(52));
@@ -2476,25 +2506,49 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         ivCoverPreview.setLayoutParams(lpCoverImg);
         ivCoverPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ivCoverPreview.setBackgroundColor(isNightMode() ? Color.parseColor("#2A313D") : Color.parseColor("#E5E7EB"));
-        if (existing != null && !existing.coverUrl.isEmpty()) {
-            Glide.with(this).load(existing.coverUrl).centerCrop().into(ivCoverPreview);
+        if (!pendingCoverSavedUrl.isEmpty()) {
+            Glide.with(this).load(pendingCoverSavedUrl).centerCrop().into(ivCoverPreview);
         }
 
-        MaterialButton btnPickCover = createActionButton("رفع الغلاف من المعرض", "#0F6E56", "#FFFFFF");
+        TextView tvCoverStatus = new TextView(this);
+        tvCoverStatus.setTextSize(11.5f);
+        tvCoverStatus.setTextColor(pendingCoverSavedUrl.isEmpty() ? secondaryTextColor() : accentGreenTextColor());
+        tvCoverStatus.setText(pendingCoverSavedUrl.isEmpty() ? "لم يتم رفع غلاف بعد" : "صورة الغلاف الحالية محفوظة ✓");
+        tvCoverStatus.setPadding(0, 0, 0, dp(6));
+
+        MaterialButton btnPickCover = createActionButton("اختر غلاف من المعرض", "#0F6E56", "#FFFFFF");
         btnPickCover.setOnClickListener(v -> {
             pendingImageUploadType = "cover";
             pendingCoverUrlInput = etCoverUrl;
             pendingCoverPreview = ivCoverPreview;
+            pendingCoverStatus = tvCoverStatus;
+            pendingPickCoverBtn = btnPickCover;
             imagePickerLauncher.launch("image/*");
         });
         coverRow.addView(ivCoverPreview);
         coverRow.addView(btnPickCover);
 
+        // زر اختياري فقط لو احتجت لصق رابط جاهز بدل الرفع
+        TextView tvToggleUrls = new TextView(this);
+        tvToggleUrls.setText("لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
+        tvToggleUrls.setTextSize(11.5f);
+        tvToggleUrls.setTextColor(secondaryTextColor());
+        tvToggleUrls.setPadding(0, dp(4), 0, dp(8));
+        tvToggleUrls.setOnClickListener(v -> {
+            boolean show = etLogoUrl.getVisibility() != View.VISIBLE;
+            etLogoUrl.setVisibility(show ? View.VISIBLE : View.GONE);
+            etCoverUrl.setVisibility(show ? View.VISIBLE : View.GONE);
+            tvToggleUrls.setText(show ? "إخفاء حقول الروابط" : "لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
+        });
+
         form.addView(tvLogoLabel);
         form.addView(logoRow);
-        form.addView(etLogoUrl);
+        form.addView(tvLogoStatus);
         form.addView(tvCoverLabel);
         form.addView(coverRow);
+        form.addView(tvCoverStatus);
+        form.addView(tvToggleUrls);
+        form.addView(etLogoUrl);
         form.addView(etCoverUrl);
         form.addView(cbDelivery);
         form.addView(cbOpen);
@@ -2512,8 +2566,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .setPositiveButton(positiveText, null)
                 .create();
 
+        activeImageUploads = 0;
+        activeBusinessFormDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            activeBusinessFormDialog = null;
+            activeImageUploads = 0;
+        });
+
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeImageUploads > 0) {
+                toast("انتظر اكتمال رفع الصورة أولاً");
+                return;
+            }
             String name = etName.getText().toString().trim();
             String phone = etPhone.getText().toString().trim();
             String address = etAddress.getText().toString().trim();
@@ -3601,20 +3666,38 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     // ==================== رفع وضغط الصور من المعرض (الشعار والغلاف) ====================
 
-    private void uploadSelectedImage(Uri uri, String imageType, EditText targetInput, ImageView targetPreview) {
-        toast("جاري ضغط ورفع الصورة...");
+    private void uploadSelectedImage(Uri uri, String imageType, EditText targetInput,
+                                     ImageView targetPreview, TextView targetStatus,
+                                     MaterialButton pickBtn, String fallbackUrl) {
+        activeImageUploads++;
+        setDialogSaveEnabled(false);
+        if (pickBtn != null) pickBtn.setEnabled(false);
+        if (targetStatus != null) {
+            targetStatus.setTextColor(secondaryTextColor());
+            targetStatus.setText("جاري ضغط ورفع الصورة للسيرفر...");
+        }
         if (targetPreview != null && !isFinishing() && !isDestroyed()) {
             Glide.with(this).load(uri).centerCrop().into(targetPreview);
         }
+
         new Thread(() -> {
             int maxDim = "logo".equals(imageType) ? 512 : 1280;
             String base64 = compressImageToBase64(uri, maxDim, 80);
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (base64 == null || base64.isEmpty()) {
-                    toast("تعذر قراءة أو ضغط الصورة المختارة");
+                if (isFinishing() || isDestroyed()) {
+                    activeImageUploads = 0;
                     return;
                 }
+                if (base64 == null || base64.isEmpty()) {
+                    finishUploadUi(pickBtn);
+                    restorePreview(targetPreview, fallbackUrl);
+                    if (targetStatus != null) {
+                        targetStatus.setTextColor(dangerTextColor());
+                        targetStatus.setText("فشل: تعذر قراءة أو ضغط الصورة المختارة");
+                    }
+                    return;
+                }
+
                 JSONObject payload = new JSONObject();
                 try {
                     payload.put("action", "upload_image");
@@ -3622,44 +3705,113 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     payload.put("mime_type", "image/jpeg");
                     payload.put("image_base64", base64);
                 } catch (JSONException e) {
-                    toast("تعذر تجهيز بيانات الصورة");
+                    finishUploadUi(pickBtn);
+                    restorePreview(targetPreview, fallbackUrl);
+                    if (targetStatus != null) {
+                        targetStatus.setTextColor(dangerTextColor());
+                        targetStatus.setText("فشل: تعذر تجهيز بيانات الصورة");
+                    }
                     return;
                 }
+
                 sendBackendRequest(payload, true, new BackendCallback() {
                     @Override
                     public void onSuccess(JSONObject json) {
+                        finishUploadUi(pickBtn);
                         String uploadedUrl = firstNonEmpty(
                                 optCleanString(json, "url"),
                                 optCleanString(json, "image_url"),
                                 optCleanString(json, "imageUrl"));
                         if (uploadedUrl.isEmpty()) {
-                            toast("تم الاتصال بالسيرفر لكن لم يعد رابط الصورة");
+                            restorePreview(targetPreview, fallbackUrl);
+                            String serverReply = optCleanString(json, "reply_ar");
+                            if (targetStatus != null) {
+                                targetStatus.setTextColor(dangerTextColor());
+                                targetStatus.setText(serverReply.isEmpty()
+                                        ? "السيرفر رد لكن لم يعد رابط الصورة (راجع تفعيل upload_image و ?test=diag)"
+                                        : "فشل الرفع: " + serverReply);
+                            }
                             return;
                         }
                         if (targetInput != null) {
                             targetInput.setText(uploadedUrl);
                         }
+                        if ("logo".equals(imageType)) {
+                            pendingLogoSavedUrl = uploadedUrl;
+                        } else {
+                            pendingCoverSavedUrl = uploadedUrl;
+                        }
                         if (targetPreview != null && !isFinishing() && !isDestroyed()) {
                             Glide.with(MainActivity.this).load(uploadedUrl).centerCrop().into(targetPreview);
                         }
-                        toast("تم رفع الصورة بنجاح ✓");
+                        if (targetStatus != null) {
+                            targetStatus.setTextColor(accentGreenTextColor());
+                            targetStatus.setText("تم رفع الصورة بنجاح ✓ — اضغط حفظ التعديلات");
+                        }
                     }
 
                     @Override
                     public void onError(String message) {
-                        toast(message.isEmpty() ? "فشل رفع الصورة — تأكد من دعم upload_image في السيرفر" : message);
+                        finishUploadUi(pickBtn);
+                        restorePreview(targetPreview, fallbackUrl);
+                        if (targetStatus != null) {
+                            targetStatus.setTextColor(dangerTextColor());
+                            targetStatus.setText("فشل الرفع: " + (message.isEmpty()
+                                    ? "تأكد من تفعيل upload_image وإضافة Cloudinary/ImgBB"
+                                    : message));
+                        }
                     }
                 });
             });
         }).start();
     }
 
+    private void finishUploadUi(MaterialButton pickBtn) {
+        activeImageUploads = Math.max(0, activeImageUploads - 1);
+        if (pickBtn != null) pickBtn.setEnabled(true);
+        setDialogSaveEnabled(activeImageUploads == 0);
+    }
+
+    private void setDialogSaveEnabled(boolean enabled) {
+        if (activeBusinessFormDialog != null && activeBusinessFormDialog.isShowing()) {
+            View posBtn = activeBusinessFormDialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (posBtn != null) posBtn.setEnabled(enabled);
+        }
+    }
+
+    private void restorePreview(ImageView preview, String fallbackUrl) {
+        if (preview == null || isFinishing() || isDestroyed()) return;
+        if (fallbackUrl != null && !fallbackUrl.trim().isEmpty()) {
+            Glide.with(this).load(fallbackUrl.trim()).centerCrop().into(preview);
+        } else {
+            Glide.with(this).clear(preview);
+            preview.setImageDrawable(null);
+        }
+    }
+
     private String compressImageToBase64(Uri uri, int maxDim, int quality) {
         try {
-            InputStream in = getContentResolver().openInputStream(uri);
-            if (in == null) return null;
-            Bitmap orig = BitmapFactory.decodeStream(in);
-            in.close();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int inSample = 1;
+            while ((bounds.outWidth / inSample) > maxDim * 2
+                    || (bounds.outHeight / inSample) > maxDim * 2) {
+                inSample *= 2;
+            }
+
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = inSample;
+            Bitmap orig;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                orig = BitmapFactory.decodeStream(in, null, decodeOpts);
+            }
             if (orig == null) return null;
 
             int w = orig.getWidth();
@@ -3678,7 +3830,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             if (scaled != orig) scaled.recycle();
             orig.recycle();
             return Base64.encodeToString(bytes, Base64.NO_WRAP);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }
@@ -3696,4 +3848,4 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tts = null;
         }
     }
-                            }
+}
