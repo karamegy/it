@@ -1,48 +1,24 @@
 package io.github.karamegy.it;
 
 import android.Manifest;
-import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.location.LocationManager;
-import android.net.Uri;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.text.Editable;
-import android.text.InputType;
-import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.util.Base64;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.View;
-import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.ArrayAdapter;
-import android.widget.CheckBox;
-import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -77,10 +53,6 @@ import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.tasks.Task;
-import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
 import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.FirebaseAuth;
@@ -89,30 +61,23 @@ import com.google.firebase.auth.GoogleAuthProvider;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
+import io.github.karamegy.it.ShabramantModelsAndUtils.BackendCallback;
+import io.github.karamegy.it.ShabramantModelsAndUtils.ProductEntry;
+import io.github.karamegy.it.ShabramantModelsAndUtils.ServiceItem;
 import io.github.karamegy.it.databinding.ActivityMainBinding;
-import io.github.karamegy.it.databinding.BottomSheetBusinessProfileBinding;
-import io.github.karamegy.it.databinding.BottomSheetReportDetailsBinding;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.UnsupportedEncodingException;
-import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -120,15 +85,13 @@ import okhttp3.OkHttpClient;
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
 
     private static final String BACKEND_URL = "https://dry-voice-98ef.haretg.workers.dev/api/assistant";
-    private static final LatLng SHABRAMANT_CENTER = new LatLng(29.945, 31.186);
+    private static final LatLng SHABRAMANT_CENTER = ShabramantModelsAndUtils.SHABRAMANT_CENTER;
 
     // بريد ومعرّف المشرف المطابقان لإعدادات السيرفر وقواعد Firestore
     private static final String ADMIN_EMAIL = "haretg@gmail.com";
     private static final String ADMIN_UID = "deJCEEu5FjY82yS2lMLIc6h3jVy1";
 
     private static final String PREFS_NAME = "shabramant_live_prefs";
-    private static final String KEY_FAVORITES = "favorite_service_ids";
-    private static final String KEY_FAVORITE_PLACES_JSON = "favorite_places_json";
     private static final String KEY_LAST_SYNC_MS = "last_sync_ms";
 
     // مفاتيح وشرائح XML الأساسية فقط (التسميات والظهور والأقسام الإضافية تأتي ديناميكياً من ShabramantDynamicHelper)
@@ -147,92 +110,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             R.id.chip_real_estate, R.id.chip_jobs_used, R.id.chip_mosques_charity, R.id.chip_news_lost
     };
 
-    private static final class ProductEntry {
-        final String name;
-        final String price;
-        final String unit;
-
-        ProductEntry(String name, String price, String unit) {
-            this.name = name == null ? "" : name.trim();
-            this.price = price == null ? "" : price.trim();
-            this.unit = unit == null ? "" : unit.trim();
-        }
-
-        String formattedPriceTag() {
-            StringBuilder rhs = new StringBuilder();
-            if (!price.isEmpty()) rhs.append(price);
-            if (!unit.isEmpty()) {
-                if (rhs.length() > 0) rhs.append(" ");
-                rhs.append(unit);
-            }
-            return rhs.toString();
-        }
-
-        String toDisplayLine() {
-            String rhs = formattedPriceTag();
-            if (rhs.isEmpty()) return name;
-            return name + " - " + rhs;
-        }
-    }
-
-    private static final class ServiceItem {
-        final String id;
-        final String ownerUid;
-        final String name;
-        final String category;
-        final String phone;
-        final String whatsapp;
-        final String address;
-        final String description;
-        final String workingHours;
-        final List<ProductEntry> products;
-        final boolean delivery;
-        final Boolean isOpen;
-        final boolean verified;
-        final String status;
-        final String rejectionReason;
-        final String logoUrl;
-        final String coverUrl;
-        final LatLng position;
-        final String source;
-        final double rating;
-        final String mapsUrl;
-
-        ServiceItem(String id, String ownerUid, String name, String category,
-                    String phone, String whatsapp, String address, String description,
-                    String workingHours, List<ProductEntry> products, boolean delivery,
-                    Boolean isOpen, boolean verified, String status, String rejectionReason,
-                    String logoUrl, String coverUrl, LatLng position, String source,
-                    double rating, String mapsUrl) {
-            this.id = id == null ? "" : id;
-            this.ownerUid = ownerUid == null ? "" : ownerUid;
-            this.name = name == null ? "" : name;
-            this.category = category == null ? "" : category;
-            this.phone = phone == null ? "" : phone;
-            this.whatsapp = whatsapp == null ? "" : whatsapp;
-            this.address = address == null ? "" : address;
-            this.description = description == null ? "" : description;
-            this.workingHours = workingHours == null ? "" : workingHours;
-            this.products = products == null ? new ArrayList<>() : products;
-            this.delivery = delivery;
-            this.isOpen = isOpen;
-            this.verified = verified;
-            this.status = status == null || status.isEmpty() ? "approved" : status;
-            this.rejectionReason = rejectionReason == null ? "" : rejectionReason;
-            this.logoUrl = logoUrl == null ? "" : logoUrl;
-            this.coverUrl = coverUrl == null ? "" : coverUrl;
-            this.position = position;
-            this.source = source == null ? "firestore" : source;
-            this.rating = rating;
-            this.mapsUrl = mapsUrl == null ? "" : mapsUrl;
-        }
-    }
-
-    private interface BackendCallback {
-        void onSuccess(JSONObject json);
-        void onError(String message);
-    }
-
     private ActivityMainBinding binding;
     private GoogleMap googleMap;
     private FirebaseFirestore db;
@@ -240,6 +117,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private GoogleSignInClient googleSignInClient;
     private OkHttpClient httpClient;
     private ShabramantDynamicHelper dynamicHelper;
+    private ShabramantSheetsHelper sheetsHelper;
+    private ShabramantOwnerAdminHelper ownerAdminHelper;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private SharedPreferences prefs;
@@ -247,12 +126,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final Map<Integer, String> chipToCategory = new HashMap<>();
     private final List<ServiceItem> loadedServices = new ArrayList<>();
     private final List<ServiceItem> assistantPlaces = new ArrayList<>();
-    private final List<ServiceItem> myBusinesses = new ArrayList<>();
     private final Map<String, ServiceItem> savedFavoriteItems = new HashMap<>();
     private final List<JSONObject> chatHistory = new ArrayList<>();
 
     private List<ServiceItem> displayedServices = new ArrayList<>();
-    private Set<String> favoriteIds = new HashSet<>();
+    private final Set<String> favoriteIds = new HashSet<>();
     private final List<ShabramantDynamicHelper.SectionItem> approvedReports = new ArrayList<>();
     private int currentReportCardIndex = 0;
 
@@ -327,35 +205,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 }
             });
 
-    private String pendingImageUploadType = "logo";
-    private EditText pendingLogoUrlInput;
-    private EditText pendingCoverUrlInput;
-    private ImageView pendingLogoPreview;
-    private ImageView pendingCoverPreview;
-    private TextView pendingLogoStatus;
-    private TextView pendingCoverStatus;
-    private MaterialButton pendingPickLogoBtn;
-    private MaterialButton pendingPickCoverBtn;
-    private String pendingLogoSavedUrl = "";
-    private String pendingCoverSavedUrl = "";
-    private AlertDialog activeBusinessFormDialog;
-    private int activeImageUploads = 0;
-
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri == null) return;
-                boolean isLogo = "logo".equals(pendingImageUploadType);
-                EditText targetInput = isLogo ? pendingLogoUrlInput : pendingCoverUrlInput;
-                ImageView targetPreview = isLogo ? pendingLogoPreview : pendingCoverPreview;
-                TextView targetStatus = isLogo ? pendingLogoStatus : pendingCoverStatus;
-                MaterialButton pickBtn = isLogo ? pendingPickLogoBtn : pendingPickCoverBtn;
-                String fallbackUrl = isLogo ? pendingLogoSavedUrl : pendingCoverSavedUrl;
-                if (targetInput == null || targetPreview == null) {
-                    toast("تم إعادة تحميل الشاشة — افتح التعديل واختر الصورة مرة أخرى");
-                    return;
+                if (ownerAdminHelper != null) {
+                    ownerAdminHelper.onImagePicked(uri);
                 }
-                uploadSelectedImage(uri, pendingImageUploadType, targetInput, targetPreview,
-                        targetStatus, pickBtn, fallbackUrl);
             });
 
     @Override
@@ -383,8 +238,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        loadSavedFavorites();
-        String savedSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+        ShabramantModelsAndUtils.loadSavedFavorites(prefs, favoriteIds, savedFavoriteItems);
+        String savedSync = ShabramantModelsAndUtils.formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
         if (!savedSync.isEmpty()) {
             binding.tvSyncBadge.setText("آخر مزامنة • " + savedSync);
         }
@@ -398,6 +253,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .build();
 
         initDynamicHelper();
+        initSheetsHelper();
+        initOwnerAdminHelper();
         initCategoryMaps();
         initGoogleSignIn();
         initMap();
@@ -419,6 +276,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         updateAccountUi();
         ensureUidAuth();
     }
+
+    // ==================== تهيئة الملفات المساعدة ====================
 
     private void initDynamicHelper() {
         dynamicHelper = new ShabramantDynamicHelper(
@@ -491,7 +350,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void onOpenReportDetails(@NonNull ShabramantDynamicHelper.SectionItem report) {
                         if (isFinishing() || isDestroyed()) return;
-                        showReportDetailBottomSheet(report);
+                        sheetsHelper.showReportDetailBottomSheet(report);
                     }
 
                     @Override
@@ -508,11 +367,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                             }
                         };
                         if (!hasLocationPermission()) {
-                            pendingLocationAction = capture;
-                            locationPermissionLauncher.launch(new String[]{
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                            });
+                            requestLocationPermission(capture);
                             return;
                         }
                         capture.run();
@@ -533,6 +388,149 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public boolean isLocalAdmin() {
                         return isLocalAdminUser(auth.getCurrentUser());
+                    }
+                });
+    }
+
+    private void initSheetsHelper() {
+        sheetsHelper = new ShabramantSheetsHelper(this, new ShabramantSheetsHelper.HostCallbacks() {
+            @Override
+            public String getCategoryLabel(String key) {
+                return MainActivity.this.getCategoryLabel(key);
+            }
+
+            @Override
+            public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+
+            @Override
+            public boolean isFavorite(String serviceId) {
+                return favoriteIds.contains(serviceId);
+            }
+
+            @Override
+            public void onToggleFavorite(ServiceItem item) {
+                toggleFavorite(item);
+            }
+
+            @Override
+            public boolean isNearestSortEnabled() {
+                return nearestSortEnabled;
+            }
+
+            @Override
+            public float distanceMetersFromUser(LatLng target) {
+                return MainActivity.this.distanceMetersFromUser(target);
+            }
+
+            @Override
+            public Location getReferenceLocation() {
+                return userLocation != null ? userLocation : getLastKnownUserLocation();
+            }
+
+            @Override
+            public boolean canEditBusiness(ServiceItem item) {
+                FirebaseUser curUser = auth.getCurrentUser();
+                boolean isOwner = curUser != null && !curUser.isAnonymous()
+                        && !item.ownerUid.isEmpty() && curUser.getUid().equals(item.ownerUid);
+                return isAdminUser(curUser)
+                        || (isOwner && (("approved".equals(item.status) && item.verified)
+                        || "rejected".equals(item.status)));
+            }
+
+            @Override
+            public boolean isAdmin() {
+                return isAdminUser(auth.getCurrentUser());
+            }
+
+            @Override
+            public void onEditBusiness(ServiceItem item) {
+                ownerAdminHelper.showBusinessFormDialog(item);
+            }
+
+            @Override
+            public void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report) {
+                dynamicHelper.openAdminEditReport(report);
+            }
+
+            @Override
+            public void onFocusMapLocation(@NonNull LatLng target, float zoom, float tilt, float bearing) {
+                binding.motionRoot.transitionToStart();
+                flyCameraTo(target, zoom, tilt, bearing);
+            }
+        });
+    }
+
+    private void initOwnerAdminHelper() {
+        ownerAdminHelper = new ShabramantOwnerAdminHelper(
+                this,
+                dynamicHelper,
+                new ShabramantOwnerAdminHelper.HostCallbacks() {
+                    @Override
+                    public boolean isSignedInWithGoogle() {
+                        return MainActivity.this.isSignedInWithGoogle();
+                    }
+
+                    @Override
+                    public boolean isAdmin() {
+                        return isAdminUser(auth.getCurrentUser());
+                    }
+
+                    @Override
+                    public void requireGoogleSignIn(Runnable onAuthorized) {
+                        MainActivity.this.requireGoogleSignIn(onAuthorized);
+                    }
+
+                    @Override
+                    public String getCategoryLabel(String key) {
+                        return MainActivity.this.getCategoryLabel(key);
+                    }
+
+                    @Override
+                    public Location getLastKnownLocation() {
+                        return getLastKnownUserLocation();
+                    }
+
+                    @Override
+                    public boolean hasLocationPermission() {
+                        return MainActivity.this.hasLocationPermission();
+                    }
+
+                    @Override
+                    public void requestLocationPermission(Runnable onGranted) {
+                        MainActivity.this.requestLocationPermission(onGranted);
+                    }
+
+                    @Override
+                    public void launchImagePicker() {
+                        imagePickerLauncher.launch("image/*");
+                    }
+
+                    @Override
+                    public void sendBackendRequest(JSONObject payload, boolean requireToken, BackendCallback callback) {
+                        MainActivity.this.sendBackendRequest(payload, requireToken, callback);
+                    }
+
+                    @Override
+                    public void captureAdminFlag(JSONObject json) {
+                        MainActivity.this.captureAdminFlag(json);
+                    }
+
+                    @Override
+                    public void onAccountUiRefreshNeeded() {
+                        updateAccountUi();
+                    }
+
+                    @Override
+                    public void onReloadServices() {
+                        loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
+                    }
+
+                    @Override
+                    public void onShowBusinessProfile(ServiceItem item) {
+                        sheetsHelper.showBusinessProfileDialog(item);
                     }
                 });
     }
@@ -707,13 +705,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.btnMyBusiness.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            requireGoogleSignIn(this::showMyBusinessDialog);
+            requireGoogleSignIn(() -> ownerAdminHelper.showMyBusinessDialog());
         });
 
         binding.btnAdminPanel.setOnClickListener(v -> {
             closeDrawerIfOpen();
             if (isAdminUser(auth.getCurrentUser())) {
-                showAdminPanelDialog("pending");
+                ownerAdminHelper.showAdminPanelDialog("pending");
             } else {
                 toast("هذه اللوحة متاحة لمشرف الدليل فقط");
             }
@@ -777,7 +775,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (dynamicHelper != null) dynamicHelper.resetAdminState();
                     updateAccountUi();
                     syncServerSession();
-                    loadMyBusinesses(false);
+                    ownerAdminHelper.loadMyBusinesses(false);
                     loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
                     if (dynamicHelper != null) dynamicHelper.loadCityReports(false);
                     toast("تم تسجيل الدخول بنجاح");
@@ -790,14 +788,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .addOnFailureListener(e -> {
                     if (isFinishing() || isDestroyed()) return;
                     pendingPostLoginAction = null;
-                    toast("فشل ربط حساب جوجل بـ Firebase: " + safeMsg(e));
+                    toast("فشل ربط حساب جوجل بـ Firebase: " + ShabramantModelsAndUtils.safeMsg(e));
                 });
     }
 
     private void signOutGoogle() {
         isAdminFromServer = false;
         if (dynamicHelper != null) dynamicHelper.resetAdminState();
-        myBusinesses.clear();
+        if (ownerAdminHelper != null) ownerAdminHelper.clearMyBusinesses();
         if (googleSignInClient != null) {
             googleSignInClient.signOut();
         }
@@ -850,27 +848,29 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void updateAccountStatusBadge(FirebaseUser user) {
         if (isAdminUser(user)) {
             binding.tvAccountBadge.setText("مشرف الدليل ✓");
-            binding.tvAccountBadge.setBackground(createPillBackground("#0F766E"));
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#0F766E"));
             binding.tvAccountBadge.setVisibility(View.VISIBLE);
             return;
         }
-        if (myBusinesses.isEmpty()) {
+        List<ServiceItem> myList = ownerAdminHelper != null
+                ? ownerAdminHelper.getMyBusinesses() : Collections.emptyList();
+        if (myList.isEmpty()) {
             binding.tvAccountBadge.setVisibility(View.GONE);
             return;
         }
-        ServiceItem primary = myBusinesses.get(0);
+        ServiceItem primary = myList.get(0);
         if (primary.verified) {
             binding.tvAccountBadge.setText("نشاط موثق ✓");
-            binding.tvAccountBadge.setBackground(createPillBackground("#166534"));
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#166534"));
         } else if ("approved".equals(primary.status)) {
             binding.tvAccountBadge.setText("نشاط معتمد");
-            binding.tvAccountBadge.setBackground(createPillBackground("#0F6E56"));
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#0F6E56"));
         } else if ("pending".equals(primary.status)) {
             binding.tvAccountBadge.setText("قيد المراجعة");
-            binding.tvAccountBadge.setBackground(createPillBackground("#D97706"));
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#D97706"));
         } else {
             binding.tvAccountBadge.setText("مرفوض / موقوف");
-            binding.tvAccountBadge.setBackground(createPillBackground("#DC2626"));
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#DC2626"));
         }
         binding.tvAccountBadge.setVisibility(View.VISIBLE);
     }
@@ -902,7 +902,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     })
                     .addOnFailureListener(e -> {
                         if (isFinishing() || isDestroyed()) return;
-                        String savedSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+                        String savedSync = ShabramantModelsAndUtils.formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
                         binding.tvSyncBadge.setText(savedSync.isEmpty()
                                 ? "دليل شبرامنت • Gemini"
                                 : "آخر مزامنة • " + savedSync);
@@ -911,7 +911,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         } else {
             if (isSignedInWithGoogle()) {
                 syncServerSession();
-                loadMyBusinesses(false);
+                ownerAdminHelper.loadMyBusinesses(false);
             }
             initialLoadData();
         }
@@ -924,6 +924,44 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         loadServicesByCategory(currentCategory);
         dynamicHelper.loadCityAlerts(false);
         dynamicHelper.loadCityReports(false);
+    }
+
+    private void syncServerSession() {
+        if (!isSignedInWithGoogle()) return;
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "get_session");
+        } catch (JSONException e) {
+            return;
+        }
+        sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                captureAdminFlag(json);
+            }
+
+            @Override
+            public void onError(String message) {
+                // تجاهل الخطأ الصامت عند ضعف الاتصال والاعتماد مؤقتاً على التحقق المحلي
+            }
+        });
+    }
+
+    private void captureAdminFlag(JSONObject json) {
+        if (json == null) return;
+        Boolean serverAdmin = null;
+        if (json.has("isAdmin") || json.has("is_admin")) {
+            serverAdmin = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+        } else {
+            JSONObject profile = json.optJSONObject("profile");
+            if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
+                serverAdmin = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
+            }
+        }
+        if (serverAdmin != null && serverAdmin != isAdminFromServer) {
+            isAdminFromServer = serverAdmin;
+            updateAccountUi();
+        }
     }
 
     // ==================== الخريطة ====================
@@ -955,9 +993,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         map.setOnInfoWindowClickListener(marker -> {
             Object tag = marker.getTag();
             if (tag instanceof ShabramantDynamicHelper.SectionItem) {
-                showReportDetailBottomSheet((ShabramantDynamicHelper.SectionItem) tag);
+                sheetsHelper.showReportDetailBottomSheet((ShabramantDynamicHelper.SectionItem) tag);
             } else if (tag instanceof ServiceItem) {
-                showBusinessProfileDialog((ServiceItem) tag);
+                sheetsHelper.showBusinessProfileDialog((ServiceItem) tag);
             }
         });
 
@@ -984,7 +1022,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 binding.drawerLayout.openDrawer(GravityCompat.START));
 
         binding.btnHeaderAdd.setOnClickListener(v ->
-                requireGoogleSignIn(() -> showBusinessFormDialog(null)));
+                requireGoogleSignIn(() -> ownerAdminHelper.showBusinessFormDialog(null)));
 
         binding.btnHeaderAlerts.setOnClickListener(v -> {
             boolean show = binding.cardCityAlert.getVisibility() != View.VISIBLE;
@@ -1010,7 +1048,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             dynamicHelper.loadCityReports(false);
             if (isSignedInWithGoogle()) {
                 syncServerSession();
-                loadMyBusinesses(false);
+                ownerAdminHelper.loadMyBusinesses(false);
             }
         });
     }
@@ -1023,11 +1061,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 return;
             }
             if (!hasLocationPermission()) {
-                pendingLocationAction = this::moveCameraToUserLocation;
-                locationPermissionLauncher.launch(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                });
+                requestLocationPermission(this::moveCameraToUserLocation);
                 return;
             }
             moveCameraToUserLocation();
@@ -1131,7 +1165,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 String typed = tv.getText() == null ? "" : tv.getText().toString().trim();
                 currentSearchQuery = typed;
-                hideKeyboard(tv);
+                ShabramantModelsAndUtils.hideKeyboard(this, tv);
                 if (!typed.isEmpty()) {
                     sendQueryToAssistant(typed);
                 } else {
@@ -1157,11 +1191,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             closeDrawerIfOpen();
             if (!nearestSortEnabled) {
                 if (!hasLocationPermission()) {
-                    pendingLocationAction = this::activateNearestSort;
-                    locationPermissionLauncher.launch(new String[]{
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                    });
+                    requestLocationPermission(this::activateNearestSort);
                     return;
                 }
                 activateNearestSort();
@@ -1180,7 +1210,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.btnFeatPrayer.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            showPrayerTimesDialog();
+            ShabramantModelsAndUtils.showPrayerTimesDialog(this);
         });
 
         binding.btnFeatDelivery.setOnClickListener(v -> {
@@ -1262,7 +1292,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
         binding.btnAddBusiness.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            requireGoogleSignIn(() -> showBusinessFormDialog(null));
+            requireGoogleSignIn(() -> ownerAdminHelper.showBusinessFormDialog(null));
         });
     }
 
@@ -1270,23 +1300,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void initEmergencyChips() {
         binding.chipEmAmbulance.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            dialNumber("123");
+            ShabramantModelsAndUtils.dialNumber(this, "123");
         });
         binding.chipEmPolice.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            dialNumber("122");
+            ShabramantModelsAndUtils.dialNumber(this, "122");
         });
         binding.chipEmFire.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            dialNumber("180");
+            ShabramantModelsAndUtils.dialNumber(this, "180");
         });
         binding.chipEmElectricity.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            dialNumber("121");
+            ShabramantModelsAndUtils.dialNumber(this, "121");
         });
         binding.chipEmWater.setOnClickListener(v -> {
             closeDrawerIfOpen();
-            dialNumber("125");
+            ShabramantModelsAndUtils.dialNumber(this, "125");
         });
         updateGasEmergencyChip();
     }
@@ -1298,94 +1328,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             binding.chipEmGas.setVisibility(View.VISIBLE);
             binding.chipEmGas.setOnClickListener(v -> {
                 closeDrawerIfOpen();
-                dialNumber(gasEmergencyNumber);
+                ShabramantModelsAndUtils.dialNumber(this, gasEmergencyNumber);
             });
         }
-    }
-
-    private void dialNumber(String phone) {
-        if (phone == null || phone.trim().isEmpty()) {
-            toast("رقم الاتصال غير متاح حالياً");
-            return;
-        }
-        try {
-            startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.trim())));
-        } catch (ActivityNotFoundException e) {
-            toast("لا يوجد تطبيق اتصال على هذا الجهاز");
-        }
-    }
-
-    private void openWhatsApp(String rawPhone, String bizName) {
-        String digits = normalizeEgyptianPhoneForWhatsApp(rawPhone);
-        if (digits.isEmpty()) {
-            toast("لا يوجد رقم واتساب صالح لهذا النشاط");
-            return;
-        }
-        String appName = (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
-                ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
-        String text = "السلام عليكم، بخصوص " + bizName + " (من تطبيق " + appName + ")";
-        String encoded;
-        try {
-            encoded = URLEncoder.encode(text, "UTF-8");
-        } catch (UnsupportedEncodingException e) {
-            encoded = "";
-        }
-        String url = "https://wa.me/" + digits + (encoded.isEmpty() ? "" : "?text=" + encoded);
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (ActivityNotFoundException e) {
-            toast("تعذر فتح واتساب على هذا الجهاز");
-        }
-    }
-
-    private void shareBusiness(ServiceItem item) {
-        String appName = (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
-                ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
-        StringBuilder sb = new StringBuilder();
-        sb.append(item.name).append(" (").append(getCategoryLabel(item.category)).append(")\n");
-        if (!item.address.isEmpty()) sb.append("العنوان: ").append(item.address).append("\n");
-        if (!item.workingHours.isEmpty()) sb.append("المواعيد: ").append(item.workingHours).append("\n");
-        if (!item.phone.isEmpty()) sb.append("الهاتف: ").append(item.phone).append("\n");
-        if (item.position != null) {
-            sb.append("الموقع: https://maps.google.com/?q=")
-                    .append(item.position.latitude).append(",").append(item.position.longitude).append("\n");
-        } else if (!item.mapsUrl.isEmpty()) {
-            sb.append("الموقع: ").append(item.mapsUrl).append("\n");
-        }
-        sb.append("\nعبر تطبيق ").append(appName);
-
-        Intent sendIntent = new Intent(Intent.ACTION_SEND);
-        sendIntent.setType("text/plain");
-        sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
-        try {
-            startActivity(Intent.createChooser(sendIntent, "مشاركة " + item.name));
-        } catch (ActivityNotFoundException e) {
-            toast("تعذر فتح قائمة المشاركة");
-        }
-    }
-
-    private void copyToClipboard(String label, String text) {
-        if (text == null || text.trim().isEmpty()) return;
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText(label, text.trim()));
-            toast("تم نسخ " + label);
-        }
-    }
-
-    private String normalizeEgyptianPhoneForWhatsApp(String raw) {
-        if (raw == null) return "";
-        String digits = raw.replaceAll("[^0-9]", "");
-        if (digits.isEmpty()) return "";
-        if (digits.startsWith("00")) {
-            digits = digits.substring(2);
-        }
-        if (digits.startsWith("0") && digits.length() == 11) {
-            digits = "2" + digits;
-        } else if (digits.startsWith("1") && digits.length() == 10) {
-            digits = "20" + digits;
-        }
-        return digits;
     }
 
     // ==================== جلب الأنشطة المعتمدة (Firestore + بديل السيرفر browse_category) ====================
@@ -1405,7 +1350,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                     List<ServiceItem> items = new ArrayList<>();
                     for (QueryDocumentSnapshot doc : querySnapshot) {
-                        ServiceItem item = parseBusinessDoc(doc, "approved");
+                        ServiceItem item = ShabramantModelsAndUtils.parseBusinessDoc(doc, "approved");
                         if (item != null) items.add(item);
                     }
                     applyLoadedServices(items, true);
@@ -1430,7 +1375,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onSuccess(JSONObject json) {
                 captureAdminFlag(json);
                 if (!favoritesOnlyMode && !category.equals(currentCategory)) return;
-                List<ServiceItem> items = parsePlacesArray(json.optJSONArray("places"));
+                List<ServiceItem> items = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
                 applyLoadedServices(items, true);
             }
 
@@ -1456,13 +1401,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (updateSyncTime) {
             long nowMs = System.currentTimeMillis();
             prefs.edit().putLong(KEY_LAST_SYNC_MS, nowMs).apply();
-            binding.tvSyncBadge.setText("دليل شبرامنت • " + formatSyncTime(nowMs));
+            binding.tvSyncBadge.setText("دليل شبرامنت • " + ShabramantModelsAndUtils.formatSyncTime(nowMs));
         }
         applyLocalFiltersAndRender();
     }
 
     private void handleServicesLoadError() {
-        String lastSync = formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
+        String lastSync = ShabramantModelsAndUtils.formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
         if (lastSync.isEmpty()) {
             binding.tvSyncBadge.setText("تعذر التحديث");
             binding.tvStatus.setText("تعذر قراءة الدليل — تأكد من الإنترنت وقواعد Firestore");
@@ -1471,45 +1416,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             binding.tvStatus.setText("تعذر التحديث — آخر مزامنة محفوظة: " + lastSync);
         }
         applyLocalFiltersAndRender();
-    }
-
-    private ServiceItem parseBusinessDoc(QueryDocumentSnapshot doc, String defaultStatus) {
-        String name = doc.getString("name");
-        if (name == null || name.trim().isEmpty()) return null;
-
-        String ownerUid = firstNonEmpty(doc.getString("ownerUid"), doc.getString("uid"));
-        String cat = doc.getString("category");
-        String phone = doc.getString("phone");
-        String whatsapp = firstNonEmpty(doc.getString("whatsapp"), doc.getString("whatsApp"));
-        String address = doc.getString("address");
-        String description = doc.getString("description");
-        String workingHours = firstNonEmpty(
-                doc.getString("hours"), doc.getString("workingHours"), doc.getString("working_hours"));
-        List<ProductEntry> products = parseProductsObject(doc.get("products"));
-        boolean delivery = Boolean.TRUE.equals(doc.getBoolean("hasDelivery"))
-                || Boolean.TRUE.equals(doc.getBoolean("delivery"));
-        Boolean isOpen = doc.getBoolean("isOpen");
-        boolean verified = Boolean.TRUE.equals(doc.getBoolean("verified"));
-        String status = firstNonEmpty(doc.getString("status"), defaultStatus);
-        String rejectionReason = firstNonEmpty(
-                doc.getString("rejectReason"),
-                doc.getString("rejectionReason"),
-                doc.getString("rejection_reason"),
-                doc.getString("reason"));
-        String logoUrl = firstNonEmpty(doc.getString("logoUrl"), doc.getString("logo_url"));
-        String coverUrl = firstNonEmpty(doc.getString("coverUrl"), doc.getString("cover_url"));
-        Double lat = getDoubleSafe(doc, "lat");
-        Double lng = getDoubleSafe(doc, "lng");
-        LatLng pos = (lat != null && lng != null && isFiniteCompat(lat) && isFiniteCompat(lng))
-                ? new LatLng(lat, lng) : null;
-        Double ratingObj = getDoubleSafe(doc, "rating");
-        double rating = (ratingObj != null && isFiniteCompat(ratingObj)) ? ratingObj : 0.0;
-        String mapsUrl = firstNonEmpty(doc.getString("mapsUrl"), doc.getString("maps_url"));
-
-        return new ServiceItem(
-                doc.getId(), ownerUid, name.trim(), cat, phone, whatsapp, address,
-                description, workingHours, products, delivery, isOpen, verified,
-                status, rejectionReason, logoUrl, coverUrl, pos, "firestore", rating, mapsUrl);
     }
 
     private void clearAssistantExtras() {
@@ -1571,7 +1477,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int count = 0;
         for (ServiceItem item : filtered) {
             count++;
-            addAnimatedServiceCard(item, count * 35L);
+            sheetsHelper.addAnimatedServiceCard(binding.llServicesContainer, item, count * 35L);
         }
 
         // عرض بطاقات بورصة الأسعار ونتائج الأقسام الراجعة من Gemini بعد removeAllViews حتى لا تُحذف
@@ -1642,521 +1548,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private void addAnimatedServiceCard(ServiceItem item, long delayMs) {
-        MaterialCardView card = new MaterialCardView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(10));
-        card.setLayoutParams(lp);
-        card.setRadius(dp(18));
-        card.setCardElevation(dp(1));
-        applyCardTheme(card);
-
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(14), dp(12), dp(14), dp(12));
-
-        // صف العنوان + الشعار + زر المفضلة
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        if (!item.logoUrl.isEmpty() && !isFinishing() && !isDestroyed()) {
-            MaterialCardView logoWrap = new MaterialCardView(this);
-            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-            logoLp.setMarginEnd(dp(10));
-            logoWrap.setLayoutParams(logoLp);
-            logoWrap.setRadius(dp(12));
-            logoWrap.setCardElevation(0f);
-
-            ImageView ivLogo = new ImageView(this);
-            ivLogo.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-            ivLogo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            logoWrap.addView(ivLogo);
-            Glide.with(this).load(item.logoUrl).into(ivLogo);
-            topRow.addView(logoWrap);
-        }
-
-        LinearLayout titleCol = new LinearLayout(this);
-        titleCol.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        titleCol.setOrientation(LinearLayout.VERTICAL);
-
-        TextView tvName = new TextView(this);
-        tvName.setText(item.name);
-        tvName.setTextSize(15.5f);
-        tvName.setTypeface(null, Typeface.BOLD);
-        tvName.setTextColor(primaryTextColor());
-        titleCol.addView(tvName);
-
-        // صف الشارات (موثق / مفتوح / مغلق / توصيل)
-        HorizontalScrollView badgesScroll = new HorizontalScrollView(this);
-        badgesScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout badgesRow = new LinearLayout(this);
-        badgesRow.setOrientation(LinearLayout.HORIZONTAL);
-        badgesRow.setPadding(0, dp(4), 0, 0);
-        if (item.verified) {
-            badgesRow.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
-        }
-        if (item.isOpen != null) {
-            badgesRow.addView(item.isOpen
-                    ? createBadgeView("● مفتوح الآن", "#E1F5EE", "#0F6E56")
-                    : createBadgeView("○ مغلق حالياً", "#FEE2E2", "#991B1B"));
-        }
-        if (item.delivery) {
-            badgesRow.addView(createBadgeView("توصيل متاح", "#DBEAFE", "#1E40AF"));
-        }
-        if (badgesRow.getChildCount() > 0) {
-            badgesScroll.addView(badgesRow);
-            titleCol.addView(badgesScroll);
-        }
-        topRow.addView(titleCol);
-
-        boolean isFav = favoriteIds.contains(item.id);
-        MaterialButton btnFav = new MaterialButton(this, null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        btnFav.setText(isFav ? "★" : "☆");
-        btnFav.setTextColor(isFav
-                ? (isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"))
-                : secondaryTextColor());
-        btnFav.setMinWidth(dp(40));
-        btnFav.setMinimumWidth(dp(40));
-        btnFav.setPadding(0, 0, 0, 0);
-        btnFav.setOnClickListener(v -> toggleFavorite(item));
-        topRow.addView(btnFav);
-
-        container.addView(topRow);
-
-        // البيانات الوصفية المختصرة
-        StringBuilder meta = new StringBuilder();
-        meta.append(getCategoryLabel(item.category));
-        if (item.rating > 0) {
-            meta.append(" • ★ ").append(String.format(Locale.US, "%.1f", item.rating));
-        }
-        if (nearestSortEnabled && userLocation != null && item.position != null) {
-            float meters = distanceMetersFromUser(item.position);
-            if (meters < Float.MAX_VALUE) {
-                meta.append(" • ").append(formatDistance(meters));
-            }
-        }
-        if (!item.workingHours.isEmpty()) {
-            meta.append("\nالمواعيد: ").append(item.workingHours);
-        }
-        if (!item.address.trim().isEmpty()) {
-            meta.append("\n").append(item.address);
-        }
-
-        TextView tvMeta = new TextView(this);
-        tvMeta.setPadding(0, dp(6), 0, 0);
-        tvMeta.setText(meta.toString());
-        tvMeta.setTextSize(12.5f);
-        tvMeta.setTextColor(secondaryTextColor());
-        container.addView(tvMeta);
-
-        // معاينة أول منتجين/أسعار
-        if (!item.products.isEmpty()) {
-            StringBuilder pPreview = new StringBuilder("أبرز المنتجات: ");
-            int limit = Math.min(2, item.products.size());
-            for (int i = 0; i < limit; i++) {
-                if (i > 0) pPreview.append(" | ");
-                pPreview.append(item.products.get(i).toDisplayLine());
-            }
-            if (item.products.size() > 2) {
-                pPreview.append(" ... (+").append(item.products.size() - 2).append(")");
-            }
-            TextView tvProducts = new TextView(this);
-            tvProducts.setPadding(0, dp(4), 0, 0);
-            tvProducts.setText(pPreview.toString());
-            tvProducts.setTextSize(12f);
-            tvProducts.setTextColor(accentGreenTextColor());
-            tvProducts.setMaxLines(2);
-            tvProducts.setEllipsize(TextUtils.TruncateAt.END);
-            container.addView(tvProducts);
-        }
-
-        // صف الأزرار القابل للتمرير أفقياً لمنع القص على الشاشات الصغيرة
-        HorizontalScrollView actionsScroll = new HorizontalScrollView(this);
-        actionsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout actionsRow = new LinearLayout(this);
-        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionsRow.setPadding(0, dp(8), 0, 0);
-
-        if (!item.phone.trim().isEmpty()) {
-            MaterialButton btnCall = createActionButton("اتصال", "#E1F5EE", "#0F6E56");
-            btnCall.setOnClickListener(v -> dialNumber(item.phone));
-            actionsRow.addView(btnCall);
-        }
-
-        String waNumber = !item.whatsapp.trim().isEmpty() ? item.whatsapp : item.phone;
-        if (!waNumber.trim().isEmpty()) {
-            MaterialButton btnWa = createActionButton("واتساب", "#DCFCE7", "#166534");
-            btnWa.setOnClickListener(v -> openWhatsApp(waNumber, item.name));
-            actionsRow.addView(btnWa);
-        }
-
-        if (item.position != null || !item.mapsUrl.isEmpty()) {
-            MaterialButton btnDir = createActionButton("الاتجاهات", "#0F6E56", "#FFFFFF");
-            btnDir.setOnClickListener(v -> openDirections(item));
-            actionsRow.addView(btnDir);
-        }
-
-        MaterialButton btnDetails = createActionButton("البروفايل", "#D3E3FD", "#041E49");
-        btnDetails.setOnClickListener(v -> showBusinessProfileDialog(item));
-        actionsRow.addView(btnDetails);
-
-        actionsScroll.addView(actionsRow);
-        container.addView(actionsScroll);
-
-        card.addView(container);
-        card.setOnClickListener(v -> showBusinessProfileDialog(item));
-
-        card.setAlpha(0f);
-        card.setTranslationY(dp(16));
-        binding.llServicesContainer.addView(card);
-        card.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(Math.min(delayMs, 300L))
-                .setDuration(260)
-                .setInterpolator(new OvershootInterpolator(0.7f))
-                .start();
-    }
-
-    private MaterialButton createActionButton(String text, String bgHex, String textHex) {
-        MaterialButton btn = new MaterialButton(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));
-        lp.setMarginEnd(dp(8));
-        btn.setLayoutParams(lp);
-        btn.setText(text);
-        btn.setTextSize(12f);
-        btn.setTextColor(Color.parseColor(textHex));
-        btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(bgHex)));
-        btn.setCornerRadius(dp(12));
-        btn.setElevation(0f);
-        btn.setInsetTop(0);
-        btn.setInsetBottom(0);
-        btn.setPadding(dp(12), 0, dp(12), 0);
-        return btn;
-    }
-
-    private TextView createBadgeView(String text, String bgHex, String textHex) {
-        TextView badge = new TextView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(6));
-        badge.setLayoutParams(lp);
-        badge.setText(text);
-        badge.setTextSize(11f);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setTextColor(Color.parseColor(textHex));
-        badge.setPadding(dp(8), dp(2), dp(8), dp(2));
-        badge.setBackground(createPillBackground(bgHex));
-        return badge;
-    }
-
-    private GradientDrawable createPillBackground(String colorHex) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(Color.parseColor(colorHex));
-        gd.setCornerRadius(dp(12));
-        return gd;
-    }
-
-    // ==================== نافذة بروفايل النشاط التجاري المتكامل (BottomSheet بدون تعديل Manifest) ====================
-
-    private void showBusinessProfileDialog(ServiceItem item) {
-        if (isFinishing() || isDestroyed()) return;
-
-        BottomSheetDialog sheetDialog = new BottomSheetDialog(this);
-        BottomSheetBusinessProfileBinding sb = BottomSheetBusinessProfileBinding.inflate(getLayoutInflater());
-        sheetDialog.setContentView(sb.getRoot());
-
-        int sheetBgFallback = isNightMode() ? Color.parseColor("#151A22") : Color.parseColor("#FFFFFF");
-        int sheetBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
-        GradientDrawable topRounded = new GradientDrawable();
-        topRounded.setColor(sheetBg);
-        float topR = dp(24);
-        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
-        sb.bsRoot.setBackground(topRounded);
-
-        int handleColor = isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
-        sb.bsHandle.setBackground(createPillBackground(String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
-
-        ViewCompat.setOnApplyWindowInsetsListener(sb.bsRoot, (v, insets) -> {
-            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            sb.bsScrollContent.setPadding(dp(18), dp(4), dp(18), sysBars.bottom + dp(20));
-            return insets;
-        });
-
-        sheetDialog.setOnShowListener(d -> {
-            View bottomSheet = sheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-            if (bottomSheet != null) {
-                bottomSheet.setBackgroundColor(Color.TRANSPARENT);
-                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
-                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-                behavior.setSkipCollapsed(true);
-            }
-        });
-
-        // صورة الغلاف
-        if (!item.coverUrl.isEmpty()) {
-            sb.cardProfileCover.setVisibility(View.VISIBLE);
-            Glide.with(this).load(item.coverUrl).centerCrop().into(sb.ivProfileCover);
-        }
-
-        // الشعار أو الحرف الافتراضي
-        if (!item.logoUrl.isEmpty()) {
-            sb.tvProfileLogoFallback.setVisibility(View.GONE);
-            sb.ivProfileLogo.setVisibility(View.VISIBLE);
-            Glide.with(this).load(item.logoUrl).centerCrop().into(sb.ivProfileLogo);
-        } else {
-            String initial = item.name.isEmpty() ? "ش" : item.name.substring(0, 1);
-            sb.tvProfileLogoFallback.setText(initial);
-            sb.tvProfileLogoFallback.setVisibility(View.VISIBLE);
-            sb.ivProfileLogo.setVisibility(View.GONE);
-        }
-
-        // العنوان والقسم والتقييم
-        sb.tvProfileName.setText(item.name);
-        sb.tvProfileName.setTextColor(primaryTextColor());
-        sb.tvProfileCategory.setText(getCategoryLabel(item.category));
-        sb.tvProfileCategory.setTextColor(accentGreenTextColor());
-        if (item.rating > 0) {
-            sb.tvProfileRating.setText("★ " + String.format(Locale.US, "%.1f", item.rating));
-            sb.tvProfileRating.setTextColor(isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309"));
-            sb.tvProfileRating.setVisibility(View.VISIBLE);
-        }
-
-        // زر المفضلة داخل البروفايل
-        updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
-        sb.btnProfileFav.setOnClickListener(v -> {
-            toggleFavorite(item);
-            updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
-        });
-
-        // الشارات
-        if (item.verified) sb.llProfileBadges.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
-        if ("pending".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("قيد المراجعة", "#FEF3C7", "#92400E"));
-        if ("rejected".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("مرفوض", "#FEE2E2", "#991B1B"));
-        if ("suspended".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("موقوف مؤقتاً", "#FEE2E2", "#991B1B"));
-        if (item.isOpen != null) {
-            sb.llProfileBadges.addView(item.isOpen
-                    ? createBadgeView("● مفتوح الآن", "#E1F5EE", "#0F6E56")
-                    : createBadgeView("○ مغلق حالياً", "#FEE2E2", "#991B1B"));
-        }
-        if (item.delivery) sb.llProfileBadges.addView(createBadgeView("توصيل متاح", "#DBEAFE", "#1E40AF"));
-        sb.scrollProfileBadges.setVisibility(sb.llProfileBadges.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-
-        // أزرار الإجراءات السريعة
-        if (!item.phone.trim().isEmpty()) {
-            sb.btnProfileCall.setVisibility(View.VISIBLE);
-            sb.btnProfileCall.setOnClickListener(v -> dialNumber(item.phone));
-        } else {
-            sb.btnProfileCall.setVisibility(View.GONE);
-        }
-
-        String waNum = !item.whatsapp.trim().isEmpty() ? item.whatsapp : item.phone;
-        if (!waNum.trim().isEmpty()) {
-            sb.btnProfileWhatsapp.setVisibility(View.VISIBLE);
-            sb.btnProfileWhatsapp.setOnClickListener(v -> openWhatsApp(waNum, item.name));
-        } else {
-            sb.btnProfileWhatsapp.setVisibility(View.GONE);
-        }
-
-        if (item.position != null || !item.mapsUrl.isEmpty()) {
-            sb.btnProfileDirections.setVisibility(View.VISIBLE);
-            sb.btnProfileDirections.setOnClickListener(v -> openDirections(item));
-        } else {
-            sb.btnProfileDirections.setVisibility(View.GONE);
-        }
-        sb.btnProfileShare.setOnClickListener(v -> shareBusiness(item));
-
-        // سبب الرفض أو الإيقاف
-        if (!item.rejectionReason.isEmpty() && ("rejected".equals(item.status) || "suspended".equals(item.status))) {
-            sb.cardProfileStatusNote.setVisibility(View.VISIBLE);
-            sb.cardProfileStatusNote.setCardBackgroundColor(
-                    Color.parseColor(isNightMode() ? "#3A1B1D" : "#FEE2E2"));
-            sb.tvProfileStatusNoteTitle.setTextColor(dangerTextColor());
-            sb.tvProfileStatusNote.setText(item.rejectionReason);
-            sb.tvProfileStatusNote.setTextColor(primaryTextColor());
-        }
-
-        // بطاقة المعلومات والتواصل
-        applyCardTheme(sb.cardProfileInfo);
-        sb.tvProfileInfoTitle.setTextColor(primaryTextColor());
-        int dividerColor = isNightMode() ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
-
-        if (!item.description.isEmpty()) {
-            addProfileInfoRow(sb.llProfileInfoRows, "عن النشاط", item.description, dividerColor, null);
-        }
-        if (!item.workingHours.isEmpty()) {
-            addProfileInfoRow(sb.llProfileInfoRows, "مواعيد العمل", item.workingHours, dividerColor, null);
-        }
-        if (!item.address.isEmpty()) {
-            String addrText = item.address;
-            Location refLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
-            if (refLoc != null && item.position != null) {
-                float[] res = new float[1];
-                Location.distanceBetween(
-                        refLoc.getLatitude(), refLoc.getLongitude(),
-                        item.position.latitude, item.position.longitude, res);
-                addrText += " (" + formatDistance(res[0]) + ")";
-            }
-            addProfileInfoRow(sb.llProfileInfoRows, "العنوان (اضغط للنسخ)", addrText, dividerColor,
-                    () -> copyToClipboard("العنوان", item.address));
-        }
-        if (!item.phone.isEmpty()) {
-            addProfileInfoRow(sb.llProfileInfoRows, "رقم الهاتف (اضغط للنسخ)", item.phone, dividerColor,
-                    () -> copyToClipboard("رقم الهاتف", item.phone));
-        }
-        if (!item.whatsapp.isEmpty() && !item.whatsapp.equals(item.phone)) {
-            addProfileInfoRow(sb.llProfileInfoRows, "واتساب (اضغط للنسخ)", item.whatsapp, dividerColor,
-                    () -> copyToClipboard("رقم الواتساب", item.whatsapp));
-        }
-        sb.cardProfileInfo.setVisibility(sb.llProfileInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-
-        // بطاقة المنتجات والأسعار
-        if (!item.products.isEmpty()) {
-            applyCardTheme(sb.cardProfileProducts);
-            sb.tvProfileProductsTitle.setTextColor(primaryTextColor());
-            for (int i = 0; i < item.products.size(); i++) {
-                ProductEntry p = item.products.get(i);
-                if (i > 0) {
-                    View div = new View(this);
-                    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-                    dLp.setMargins(0, dp(6), 0, dp(6));
-                    div.setLayoutParams(dLp);
-                    div.setBackgroundColor(dividerColor);
-                    sb.llProfileProductsList.addView(div);
-                }
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(2), 0, dp(2));
-
-                TextView tvPName = new TextView(this);
-                tvPName.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                tvPName.setText(p.name);
-                tvPName.setTextSize(14f);
-                tvPName.setTextColor(primaryTextColor());
-                row.addView(tvPName);
-
-                String priceTag = p.formattedPriceTag();
-                if (!priceTag.isEmpty()) {
-                    TextView tvPPrice = new TextView(this);
-                    tvPPrice.setText(priceTag);
-                    tvPPrice.setTextSize(12.5f);
-                    tvPPrice.setTypeface(null, Typeface.BOLD);
-                    tvPPrice.setTextColor(Color.parseColor("#0F6E56"));
-                    tvPPrice.setPadding(dp(10), dp(3), dp(10), dp(3));
-                    tvPPrice.setBackground(createPillBackground("#E1F5EE"));
-                    LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    pLp.setMarginStart(dp(8));
-                    tvPPrice.setLayoutParams(pLp);
-                    row.addView(tvPPrice);
-                }
-                sb.llProfileProductsList.addView(row);
-            }
-            sb.cardProfileProducts.setVisibility(View.VISIBLE);
-        }
-
-        // أزرار أسفل البروفايل
-        if (item.position != null) {
-            sb.btnProfileMap.setVisibility(View.VISIBLE);
-            sb.btnProfileMap.setOnClickListener(v -> {
-                sheetDialog.dismiss();
-                binding.motionRoot.transitionToStart();
-                flyCameraTo(item.position, 17f, 52f, 25f);
-            });
-        } else {
-            sb.btnProfileMap.setVisibility(View.GONE);
-        }
-
-        FirebaseUser curUser = auth.getCurrentUser();
-        boolean isOwner = curUser != null && !curUser.isAnonymous()
-                && !item.ownerUid.isEmpty() && curUser.getUid().equals(item.ownerUid);
-        boolean canEdit = isAdminUser(curUser)
-                || (isOwner && (("approved".equals(item.status) && item.verified)
-                || "rejected".equals(item.status)));
-        if (canEdit) {
-            sb.btnProfileEdit.setVisibility(View.VISIBLE);
-            sb.btnProfileEdit.setOnClickListener(v -> {
-                sheetDialog.dismiss();
-                showBusinessFormDialog(item);
-            });
-        } else {
-            sb.btnProfileEdit.setVisibility(View.GONE);
-        }
-
-        sb.btnProfileClose.setTextColor(primaryTextColor());
-        sb.btnProfileClose.setStrokeColor(ColorStateList.valueOf(
-                isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
-        sb.btnProfileClose.setOnClickListener(v -> sheetDialog.dismiss());
-
-        sheetDialog.show();
-    }
-
-    private void updateProfileFavButton(MaterialButton btn, boolean isFav) {
-        btn.setText(isFav ? "★" : "☆");
-        btn.setTextColor(isFav
-                ? (isNightMode() ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"))
-                : secondaryTextColor());
-        btn.setStrokeColor(ColorStateList.valueOf(
-                isNightMode() ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
-    }
-
-    private void addProfileInfoRow(LinearLayout parent, String label, String value,
-                                   int dividerColor, Runnable onTap) {
-        if (parent.getChildCount() > 0) {
-            View div = new View(this);
-            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-            dLp.setMargins(0, dp(8), 0, dp(8));
-            div.setLayoutParams(dLp);
-            div.setBackgroundColor(dividerColor);
-            parent.addView(div);
-        }
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-
-        TextView tvLabel = new TextView(this);
-        tvLabel.setText(label);
-        tvLabel.setTextSize(11.5f);
-        tvLabel.setTypeface(null, Typeface.BOLD);
-        tvLabel.setTextColor(accentGreenTextColor());
-        row.addView(tvLabel);
-
-        TextView tvVal = new TextView(this);
-        tvVal.setPadding(0, dp(2), 0, 0);
-        tvVal.setText(value);
-        tvVal.setTextSize(14f);
-        tvVal.setTextColor(primaryTextColor());
-        tvVal.setTextIsSelectable(onTap == null);
-        row.addView(tvVal);
-
-        if (onTap != null) {
-            row.setClickable(true);
-            row.setFocusable(true);
-            TypedValue outVal = new TypedValue();
-            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outVal, true)) {
-                row.setBackgroundResource(outVal.resourceId);
-            }
-            row.setOnClickListener(v -> onTap.run());
-        }
-        parent.addView(row);
-    }
-
-    // ==================== بطاقة البلاغات المعتمدة ونافذة تفاصيل البلاغ ====================
+    // ==================== بطاقة البلاغات المعتمدة ====================
 
     private void initReportCardControls() {
         binding.cardCityReports.setOnClickListener(v -> {
             if (!approvedReports.isEmpty()) {
-                showReportDetailBottomSheet(approvedReports.get(currentReportCardIndex));
+                sheetsHelper.showReportDetailBottomSheet(approvedReports.get(currentReportCardIndex));
             }
         });
         binding.tvReportCounter.setOnClickListener(v -> {
@@ -2179,10 +1576,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             currentReportCardIndex = 0;
         }
         ShabramantDynamicHelper.SectionItem report = approvedReports.get(currentReportCardIndex);
-        applyCardTheme(binding.cardCityReports);
+        ShabramantModelsAndUtils.applyCardTheme(this, binding.cardCityReports);
 
         String st = report.status.toLowerCase(Locale.ROOT);
-        boolean night = isNightMode();
+        boolean night = ShabramantModelsAndUtils.isNightMode(this);
         String accentHex = "in_progress".equals(st) ? (night ? "#8AB4F8" : "#1A73E8")
                 : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#0F6E56")
                 : (night ? "#FBBF24" : "#D97706"));
@@ -2203,7 +1600,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.tvReportStatusPill.setText(ShabramantDynamicHelper.reportStatusLabelAr(report.status));
         binding.tvReportStatusPill.setTextColor(Color.parseColor(pillTextHex));
-        binding.tvReportStatusPill.setBackground(createPillBackground(pillBgHex));
+        binding.tvReportStatusPill.setBackground(ShabramantModelsAndUtils.createPillBackground(this, pillBgHex));
 
         String dateStr = ShabramantDynamicHelper.formatReportFriendlyDate(
                 !report.updatedAt.isEmpty() ? report.updatedAt : report.createdAt);
@@ -2226,8 +1623,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (approvedReports.size() > 1) {
             binding.tvReportCounter.setVisibility(View.VISIBLE);
             binding.tvReportCounter.setText((currentReportCardIndex + 1) + " / " + approvedReports.size());
-            binding.tvReportCounter.setTextColor(primaryTextColor());
-            binding.tvReportCounter.setBackground(createPillBackground(night ? "#242B35" : "#E5E7EB"));
+            binding.tvReportCounter.setTextColor(ShabramantModelsAndUtils.primaryTextColor(this));
+            binding.tvReportCounter.setBackground(
+                    ShabramantModelsAndUtils.createPillBackground(this, night ? "#242B35" : "#E5E7EB"));
         } else {
             binding.tvReportCounter.setVisibility(View.GONE);
         }
@@ -2235,1185 +1633,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding.cardCityReports.setVisibility(View.VISIBLE);
     }
 
-    private void showReportDetailBottomSheet(@NonNull ShabramantDynamicHelper.SectionItem report) {
-        if (isFinishing() || isDestroyed()) return;
-
-        BottomSheetDialog sheetDialog = new BottomSheetDialog(this);
-        BottomSheetReportDetailsBinding rb = BottomSheetReportDetailsBinding.inflate(getLayoutInflater());
-        sheetDialog.setContentView(rb.getRoot());
-
-        boolean night = isNightMode();
-        int sheetBgFallback = night ? Color.parseColor("#151A22") : Color.parseColor("#FFFFFF");
-        int sheetBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
-        GradientDrawable topRounded = new GradientDrawable();
-        topRounded.setColor(sheetBg);
-        float topR = dp(24);
-        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
-        rb.bsReportRoot.setBackground(topRounded);
-
-        int handleColor = night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
-        rb.bsReportHandle.setBackground(createPillBackground(String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
-
-        ViewCompat.setOnApplyWindowInsetsListener(rb.bsReportRoot, (v, insets) -> {
-            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            rb.bsReportScrollContent.setPadding(dp(18), dp(4), dp(18), sysBars.bottom + dp(20));
-            return insets;
-        });
-
-        sheetDialog.setOnShowListener(d -> {
-            View bottomSheet = sheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-            if (bottomSheet != null) {
-                bottomSheet.setBackgroundColor(Color.TRANSPARENT);
-                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
-                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-                behavior.setSkipCollapsed(true);
-            }
-        });
-
-        if (!report.imageUrl.isEmpty()) {
-            rb.cardReportCover.setVisibility(View.VISIBLE);
-            Glide.with(this).load(report.imageUrl).centerCrop().into(rb.ivReportCover);
-        }
-
-        String st = report.status.toLowerCase(Locale.ROOT);
-        String pillBgHex = "in_progress".equals(st) ? (night ? "#1E3A5F" : "#DBEAFE")
-                : ("resolved".equals(st) ? (night ? "#0F4C3C" : "#DCFCE7")
-                : (night ? "#3B2A10" : "#FEF3C7"));
-        String pillTextHex = "in_progress".equals(st) ? (night ? "#93C5FD" : "#1E40AF")
-                : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#166534")
-                : (night ? "#FCD34D" : "#92400E"));
-        int iconRes = "resolved".equals(st) ? android.R.drawable.checkbox_on_background
-                : ("in_progress".equals(st) ? android.R.drawable.ic_menu_recent_history
-                : android.R.drawable.ic_dialog_alert);
-
-        rb.cardReportDetailIconBg.setCardBackgroundColor(Color.parseColor(pillBgHex));
-        rb.ivReportDetailIcon.setImageResource(iconRes);
-        ImageViewCompat.setImageTintList(rb.ivReportDetailIcon, ColorStateList.valueOf(Color.parseColor(pillTextHex)));
-
-        rb.tvReportDetailTitle.setText(report.bestHeading());
-        rb.tvReportDetailTitle.setTextColor(primaryTextColor());
-
-        String dateStr = ShabramantDynamicHelper.formatReportFriendlyDate(
-                !report.updatedAt.isEmpty() ? report.updatedAt : report.createdAt);
-        StringBuilder meta = new StringBuilder();
-        if (!report.type.isEmpty()) meta.append(report.type);
-        if (!report.bestLocation().isEmpty()) {
-            if (meta.length() > 0) meta.append(" • ");
-            meta.append(report.bestLocation());
-        }
-        if (!dateStr.isEmpty()) {
-            if (meta.length() > 0) meta.append(" • ");
-            meta.append(dateStr);
-        }
-        rb.tvReportDetailMeta.setText(meta.length() > 0 ? meta.toString() : "شبرامنت");
-        rb.tvReportDetailMeta.setTextColor(secondaryTextColor());
-
-        rb.llReportDetailBadges.addView(createBadgeView(
-                ShabramantDynamicHelper.reportStatusLabelAr(report.status), pillBgHex, pillTextHex));
-        if (report.pinned) {
-            rb.llReportDetailBadges.addView(createBadgeView(
-                    "عاجل ومثبّت", night ? "#3B1D1E" : "#FEE2E2", night ? "#FCA5A5" : "#991B1B"));
-        }
-        if (!report.type.isEmpty()) {
-            rb.llReportDetailBadges.addView(createBadgeView(
-                    report.type, night ? "#242B35" : "#F1F5F9", night ? "#E6EAF0" : "#334155"));
-        }
-        if (report.hasLocation()) {
-            rb.llReportDetailBadges.addView(createBadgeView(
-                    "على الخريطة", night ? "#1E3A5F" : "#DBEAFE", night ? "#93C5FD" : "#1E40AF"));
-        }
-
-        if (report.hasLocation()) {
-            rb.btnReportDirections.setVisibility(View.VISIBLE);
-            rb.btnReportDirections.setOnClickListener(v -> openReportDirections(report));
-        }
-        if (!report.phone.isEmpty()) {
-            rb.btnReportCall.setVisibility(View.VISIBLE);
-            rb.btnReportCall.setOnClickListener(v -> dialNumber(report.phone));
-        }
-        String wa = !report.whatsapp.isEmpty() ? report.whatsapp : report.phone;
-        if (!wa.isEmpty()) {
-            rb.btnReportWhatsapp.setVisibility(View.VISIBLE);
-            rb.btnReportWhatsapp.setOnClickListener(v -> openWhatsApp(wa, "بلاغ: " + report.bestHeading()));
-        }
-        rb.btnReportShare.setOnClickListener(v -> shareReport(report));
-
-        if (!report.adminNote.isEmpty()) {
-            rb.cardReportAdminNote.setVisibility(View.VISIBLE);
-            rb.cardReportAdminNote.setCardBackgroundColor(
-                    Color.parseColor(night ? "#0F4C3C" : "#E1F5EE"));
-            rb.tvReportAdminNoteTitle.setTextColor(accentGreenTextColor());
-            rb.tvReportAdminNote.setText(report.adminNote);
-            rb.tvReportAdminNote.setTextColor(primaryTextColor());
-        }
-
-        applyCardTheme(rb.cardReportInfo);
-        rb.tvReportInfoTitle.setTextColor(primaryTextColor());
-        int dividerColor = night ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
-
-        String content = report.bestContent();
-        if (!content.isEmpty()) {
-            addProfileInfoRow(rb.llReportInfoRows, "تفاصيل البلاغ", content, dividerColor, null);
-        }
-        if (!report.type.isEmpty()) {
-            addProfileInfoRow(rb.llReportInfoRows, "تصنيف البلاغ", report.type, dividerColor, null);
-        }
-        String loc = report.bestLocation();
-        if (!loc.isEmpty()) {
-            String locText = loc;
-            Location refLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
-            if (refLoc != null && report.hasLocation()) {
-                float[] res = new float[1];
-                Location.distanceBetween(refLoc.getLatitude(), refLoc.getLongitude(),
-                        report.lat, report.lng, res);
-                locText += " (" + formatDistance(res[0]) + ")";
-            }
-            addProfileInfoRow(rb.llReportInfoRows, "الموقع (اضغط للنسخ)", locText, dividerColor,
-                    () -> copyToClipboard("موقع البلاغ", loc));
-        }
-        if (!report.phone.isEmpty()) {
-            addProfileInfoRow(rb.llReportInfoRows, "هاتف المتابعة (اضغط للنسخ)", report.phone, dividerColor,
-                    () -> copyToClipboard("رقم الهاتف", report.phone));
-        }
-        if (!dateStr.isEmpty()) {
-            addProfileInfoRow(rb.llReportInfoRows, "آخر تحديث", dateStr, dividerColor, null);
-        }
-        rb.cardReportInfo.setVisibility(rb.llReportInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-
-        if (report.hasLocation()) {
-            rb.btnReportShowMap.setVisibility(View.VISIBLE);
-            rb.btnReportShowMap.setOnClickListener(v -> {
-                sheetDialog.dismiss();
-                binding.motionRoot.transitionToStart();
-                flyCameraTo(new LatLng(report.lat, report.lng), 17f, 52f, 20f);
-            });
-        }
-        if (isAdminUser(auth.getCurrentUser())) {
-            rb.btnReportAdminEdit.setVisibility(View.VISIBLE);
-            rb.btnReportAdminEdit.setOnClickListener(v -> {
-                sheetDialog.dismiss();
-                dynamicHelper.openAdminEditReport(report);
-            });
-        }
-
-        rb.btnReportClose.setTextColor(primaryTextColor());
-        rb.btnReportClose.setStrokeColor(ColorStateList.valueOf(
-                night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
-        rb.btnReportClose.setOnClickListener(v -> sheetDialog.dismiss());
-
-        sheetDialog.show();
-    }
-
-    private void openReportDirections(@NonNull ShabramantDynamicHelper.SectionItem report) {
-        if (!report.hasLocation()) return;
-        try {
-            Uri navUri = Uri.parse("google.navigation:q=" + report.lat + "," + report.lng);
-            Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
-            mapIntent.setPackage("com.google.android.apps.maps");
-            if (mapIntent.resolveActivity(getPackageManager()) != null) {
-                startActivity(mapIntent);
-            } else {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
-                                + report.lat + "," + report.lng)));
-            }
-        } catch (ActivityNotFoundException e) {
-            toast("لا يوجد تطبيق خرائط أو متصفح لفتح الاتجاهات");
-        }
-    }
-
-    private void shareReport(@NonNull ShabramantDynamicHelper.SectionItem report) {
-        String appName = (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
-                ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
-        StringBuilder sb = new StringBuilder();
-        sb.append(report.bestHeading())
-                .append(" (").append(ShabramantDynamicHelper.reportStatusLabelAr(report.status)).append(")\n");
-        if (!report.type.isEmpty()) sb.append("النوع: ").append(report.type).append("\n");
-        if (!report.bestContent().isEmpty()) sb.append(report.bestContent()).append("\n");
-        if (!report.bestLocation().isEmpty()) sb.append("الموقع: ").append(report.bestLocation()).append("\n");
-        if (report.hasLocation()) {
-            sb.append("الخريطة: https://maps.google.com/?q=").append(report.lat).append(",").append(report.lng).append("\n");
-        }
-        sb.append("\nعبر تطبيق ").append(appName);
-
-        Intent sendIntent = new Intent(Intent.ACTION_SEND);
-        sendIntent.setType("text/plain");
-        sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
-        try {
-            startActivity(Intent.createChooser(sendIntent, "مشاركة البلاغ"));
-        } catch (ActivityNotFoundException e) {
-            toast("تعذر فتح قائمة المشاركة");
-        }
-    }
-
-    // ==================== نشاطي التجاري وبروفايلي (عبر السيرفر get_my_businesses) ====================
-
-    private void loadMyBusinesses(boolean openDialogAfter) {
-        if (!isSignedInWithGoogle()) return;
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "get_my_businesses");
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, true, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-                myBusinesses.clear();
-                myBusinesses.addAll(parsePlacesArray(json.optJSONArray("businesses")));
-                updateAccountUi();
-                if (openDialogAfter) {
-                    renderMyBusinessDialog();
-                }
-            }
-
-            @Override
-            public void onError(String message) {
-                if (openDialogAfter) {
-                    toast(message.isEmpty() ? "تعذر جلب بيانات نشاطك حالياً" : message);
-                }
-            }
-        });
-    }
-
-    private void showMyBusinessDialog() {
-        toast("جاري تحميل بيانات نشاطك...");
-        loadMyBusinesses(true);
-    }
-
-    private String getOwnerEditLockMessage(ServiceItem biz) {
-        if ("pending".equals(biz.status)) {
-            return "نشاطك قيد المراجعة حالياً من الإدارة. بعد التوثيق هيتفتحلك التحكم الكامل في المنتجات والأسعار وحالة الفتح.";
-        }
-        if ("rejected".equals(biz.status)) {
-            String why = biz.rejectionReason.isEmpty() ? "" : " السبب: " + biz.rejectionReason;
-            return "تم رفض طلب النشاط." + why + " عدّل البيانات وأعد الإرسال للمراجعة.";
-        }
-        if ("suspended".equals(biz.status)) {
-            return "تم إيقاف هذا النشاط مؤقتاً من الإدارة.";
-        }
-        if ("approved".equals(biz.status) && !biz.verified) {
-            return "النشاط ظاهر في الدليل لكنه غير موثّق حالياً، ولا يمكن تعديله إلا بعد حصوله على التوثيق من الإدارة.";
-        }
-        return "";
-    }
-
-    private void renderMyBusinessDialog() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(12), dp(18), dp(8));
-        scroll.addView(box);
-
-        AlertDialog[] holder = new AlertDialog[1];
-        final boolean isAdmin = isAdminUser(auth.getCurrentUser());
-
-        if (myBusinesses.isEmpty()) {
-            TextView tvEmpty = new TextView(this);
-            tvEmpty.setText("لم تقم بتسجيل أي نشاط تجاري بعد بحسابك.\nسجّل محلك أو عيادتك الآن مع المنتجات والأسعار والمواعيد وموقعك.");
-            tvEmpty.setTextSize(14f);
-            tvEmpty.setTextColor(secondaryTextColor());
-            tvEmpty.setPadding(0, dp(6), 0, dp(14));
-            box.addView(tvEmpty);
-        } else {
-            for (ServiceItem biz : myBusinesses) {
-                MaterialCardView card = new MaterialCardView(this);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(12));
-                card.setLayoutParams(lp);
-                card.setRadius(dp(14));
-                card.setCardElevation(dp(1));
-                applyCardTheme(card);
-
-                LinearLayout inner = new LinearLayout(this);
-                inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setPadding(dp(12), dp(12), dp(12), dp(12));
-
-                TextView tvName = new TextView(this);
-                tvName.setText(biz.name + " • " + getCategoryLabel(biz.category));
-                tvName.setTextSize(15f);
-                tvName.setTypeface(null, Typeface.BOLD);
-                tvName.setTextColor(primaryTextColor());
-                inner.addView(tvName);
-
-                LinearLayout badges = new LinearLayout(this);
-                badges.setOrientation(LinearLayout.HORIZONTAL);
-                badges.setPadding(0, dp(6), 0, dp(4));
-                if (biz.verified) {
-                    badges.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
-                }
-                if ("approved".equals(biz.status)) {
-                    badges.addView(createBadgeView("معتمد ومنشور", "#E1F5EE", "#0F6E56"));
-                } else if ("pending".equals(biz.status)) {
-                    badges.addView(createBadgeView("قيد المراجعة", "#FEF3C7", "#92400E"));
-                } else if ("rejected".equals(biz.status)) {
-                    badges.addView(createBadgeView("مرفوض", "#FEE2E2", "#991B1B"));
-                } else {
-                    badges.addView(createBadgeView("موقوف مؤقتاً", "#FEE2E2", "#991B1B"));
-                }
-                if (biz.isOpen != null) {
-                    badges.addView(biz.isOpen
-                            ? createBadgeView("مفتوح", "#E1F5EE", "#0F6E56")
-                            : createBadgeView("مغلق", "#FEE2E2", "#991B1B"));
-                }
-                inner.addView(badges);
-
-                boolean canToggle = isAdmin || ("approved".equals(biz.status) && biz.verified);
-                boolean canEdit = isAdmin
-                        || ("approved".equals(biz.status) && biz.verified)
-                        || "rejected".equals(biz.status);
-                String lockMsg = isAdmin ? "" : getOwnerEditLockMessage(biz);
-
-                if (!biz.rejectionReason.isEmpty()
-                        && !"approved".equals(biz.status)
-                        && !"rejected".equals(biz.status)) {
-                    TextView tvReason = new TextView(this);
-                    tvReason.setText("ملاحظة الإدارة: " + biz.rejectionReason);
-                    tvReason.setTextColor(dangerTextColor());
-                    tvReason.setTextSize(12.5f);
-                    inner.addView(tvReason);
-                }
-
-                if (!lockMsg.isEmpty()) {
-                    TextView tvLock = new TextView(this);
-                    tvLock.setText(lockMsg);
-                    tvLock.setTextColor("rejected".equals(biz.status) || "suspended".equals(biz.status)
-                            ? dangerTextColor() : warningTextColor());
-                    tvLock.setTextSize(12f);
-                    tvLock.setPadding(0, dp(2), 0, dp(2));
-                    inner.addView(tvLock);
-                }
-
-                HorizontalScrollView hs = new HorizontalScrollView(this);
-                hs.setHorizontalScrollBarEnabled(false);
-                LinearLayout actions = new LinearLayout(this);
-                actions.setOrientation(LinearLayout.HORIZONTAL);
-                actions.setPadding(0, dp(8), 0, 0);
-
-                boolean nextOpen = !Boolean.TRUE.equals(biz.isOpen);
-                MaterialButton btnToggle;
-                if (canToggle) {
-                    btnToggle = createActionButton(
-                            nextOpen ? "جعله مفتوح الآن" : "جعله مغلق مؤقتاً",
-                            nextOpen ? "#DCFCE7" : "#FEE2E2",
-                            nextOpen ? "#166534" : "#991B1B");
-                    btnToggle.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, holder[0]));
-                } else {
-                    btnToggle = createActionButton("مفتوح/مغلق (مقفول)", "#E5E7EB", "#6B7280");
-                    btnToggle.setEnabled(false);
-                    btnToggle.setAlpha(0.8f);
-                }
-                actions.addView(btnToggle);
-
-                MaterialButton btnEdit;
-                if (canEdit) {
-                    String editLabel = "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات";
-                    btnEdit = createActionButton(editLabel, "#D3E3FD", "#041E49");
-                    btnEdit.setOnClickListener(v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        showBusinessFormDialog(biz);
-                    });
-                } else {
-                    btnEdit = createActionButton("تعديل (مقفول)", "#E5E7EB", "#6B7280");
-                    btnEdit.setEnabled(false);
-                    btnEdit.setAlpha(0.8f);
-                }
-                actions.addView(btnEdit);
-
-                MaterialButton btnPreview = createActionButton("معاينة", "#E1F5EE", "#0F6E56");
-                btnPreview.setOnClickListener(v -> showBusinessProfileDialog(biz));
-                actions.addView(btnPreview);
-
-                hs.addView(actions);
-                inner.addView(hs);
-                card.addView(inner);
-                box.addView(card);
-            }
-        }
-
-        holder[0] = new AlertDialog.Builder(this)
-                .setTitle("نشاطي التجاري وبروفايلي")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("تسجيل نشاط جديد", (d, w) -> showBusinessFormDialog(null))
-                .create();
-        holder[0].show();
-    }
-
-    private void toggleBusinessOpen(ServiceItem biz, boolean newOpenState, AlertDialog parentDialog) {
-        if (!isAdminUser(auth.getCurrentUser())
-                && !("approved".equals(biz.status) && biz.verified)) {
-            toast(getOwnerEditLockMessage(biz));
-            return;
-        }
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "toggle_open");
-            payload.put("service_id", biz.id);
-            payload.put("isOpen", newOpenState);
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, true, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-                toast(newOpenState ? "تم تحديث الحالة إلى: مفتوح الآن" : "تم تحديث الحالة إلى: مغلق");
-                if (parentDialog != null) parentDialog.dismiss();
-                loadMyBusinesses(true);
-                loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-            }
-
-            @Override
-            public void onError(String message) {
-                toast(message);
-            }
-        });
-    }
-
-    // ==================== نموذج إضافة / تعديل نشاط تجاري ====================
-
-    private void showBusinessFormDialog(ServiceItem existing) {
-        if (!isSignedInWithGoogle()) {
-            requireGoogleSignIn(() -> showBusinessFormDialog(existing));
-            return;
-        }
-
-        if (existing != null && !isAdminUser(auth.getCurrentUser())) {
-            boolean isRejected = "rejected".equals(existing.status);
-            boolean isApprovedVerified = "approved".equals(existing.status) && existing.verified;
-            if (!isRejected && !isApprovedVerified) {
-                toast(getOwnerEditLockMessage(existing));
-                return;
-            }
-        }
-
-        final boolean isResubmit = existing != null
-                && "rejected".equals(existing.status)
-                && !isAdminUser(auth.getCurrentUser());
-
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(12), dp(20), dp(8));
-        scroll.addView(form);
-
-        EditText etName = createInput("اسم المحل / العيادة / الحرفة *");
-        EditText etPhone = createInput("رقم الهاتف للتواصل *");
-        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
-        EditText etWhatsapp = createInput("رقم واتساب (اختياري — يُستخدم الهاتف لو فارغ)");
-        etWhatsapp.setInputType(InputType.TYPE_CLASS_PHONE);
-        EditText etAddress = createInput("العنوان بالتفصيل في شبرامنت *");
-        EditText etDescription = createInput("وصف النشاط والخدمات المميزة");
-        etDescription.setMinLines(2);
-        EditText etHours = createInput("مواعيد العمل (مثال: يومياً 9 ص – 11 م أو 24 ساعة)");
-        EditText etProducts = createInput("المنتجات والأسعار (مثال بكل سطر: علف تسمين - 1500 جنيه)");
-        etProducts.setMinLines(3);
-        etProducts.setGravity(Gravity.TOP | Gravity.START);
-        etProducts.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        EditText etLogoUrl = createInput("رابط صورة الشعار (اختياري https://...)");
-        EditText etCoverUrl = createInput("رابط صورة الغلاف (اختياري https://...)");
-
-        CheckBox cbDelivery = new CheckBox(this);
-        cbDelivery.setText("يوجد خدمة توصيل (دليفري)");
-        CheckBox cbOpen = new CheckBox(this);
-        cbOpen.setText("مفتوح الآن");
-        cbOpen.setChecked(existing == null || !Boolean.FALSE.equals(existing.isOpen));
-
-        String preserveCategory = existing != null ? existing.category : null;
-        String[] bizKeys = dynamicHelper.getBusinessCategoryKeys(preserveCategory);
-        String[] bizLabels = dynamicHelper.getBusinessCategoryLabels(preserveCategory);
-
-        Spinner spCategory = new Spinner(this);
-        spCategory.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, bizLabels));
-
-        final boolean[] hasCoords = {false};
-        final double[] chosenLat = {SHABRAMANT_CENTER.latitude};
-        final double[] chosenLng = {SHABRAMANT_CENTER.longitude};
-
-        Location lastLoc = getLastKnownUserLocation();
-        if (existing != null && existing.position != null) {
-            hasCoords[0] = true;
-            chosenLat[0] = existing.position.latitude;
-            chosenLng[0] = existing.position.longitude;
-        } else if (existing == null && lastLoc != null) {
-            hasCoords[0] = true;
-            chosenLat[0] = lastLoc.getLatitude();
-            chosenLng[0] = lastLoc.getLongitude();
-        }
-
-        TextView tvGps = new TextView(this);
-        tvGps.setTextSize(12f);
-        tvGps.setTextColor(secondaryTextColor());
-        tvGps.setPadding(0, dp(4), 0, dp(4));
-        tvGps.setText(hasCoords[0]
-                ? String.format(Locale.US, "الإحداثيات الملتقطة: %.5f, %.5f", chosenLat[0], chosenLng[0])
-                : "لم يتم تحديد موقع GPS بعد (اختياري، يظهر المحل على الخريطة)");
-
-        MaterialButton btnGrabGps = createActionButton("تحديث موقعي الحالي (GPS)", "#D3E3FD", "#041E49");
-        btnGrabGps.setOnClickListener(v -> {
-            if (!hasLocationPermission()) {
-                pendingLocationAction = () -> {
-                    Location loc = getLastKnownUserLocation();
-                    if (loc != null) {
-                        hasCoords[0] = true;
-                        chosenLat[0] = loc.getLatitude();
-                        chosenLng[0] = loc.getLongitude();
-                        tvGps.setText(String.format(Locale.US,
-                                "الإحداثيات الملتقطة: %.5f, %.5f", chosenLat[0], chosenLng[0]));
-                    } else {
-                        toast("شغّل GPS وحاول مجدداً");
-                    }
-                };
-                locationPermissionLauncher.launch(new String[]{
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                });
-                return;
-            }
-            Location loc = getLastKnownUserLocation();
-            if (loc != null) {
-                hasCoords[0] = true;
-                chosenLat[0] = loc.getLatitude();
-                chosenLng[0] = loc.getLongitude();
-                tvGps.setText(String.format(Locale.US,
-                        "الإحداثيات الملتقطة: %.5f, %.5f", chosenLat[0], chosenLng[0]));
-                toast("تم التقاط موقعك الحالي");
-            } else {
-                toast("تعذر قراءة الموقع — تأكد من تشغيل GPS");
-            }
-        });
-
-        // تعبئة البيانات في حالة التعديل
-        if (existing != null) {
-            etName.setText(existing.name);
-            etPhone.setText(existing.phone);
-            etWhatsapp.setText(existing.whatsapp);
-            etAddress.setText(existing.address);
-            etDescription.setText(existing.description);
-            etHours.setText(existing.workingHours);
-            etLogoUrl.setText(existing.logoUrl);
-            etCoverUrl.setText(existing.coverUrl);
-            cbDelivery.setChecked(existing.delivery);
-            StringBuilder pLines = new StringBuilder();
-            for (ProductEntry p : existing.products) {
-                if (pLines.length() > 0) pLines.append("\n");
-                pLines.append(p.toDisplayLine());
-            }
-            etProducts.setText(pLines.toString());
-            spCategory.setSelection(dynamicHelper.findCategoryIndex(bizKeys, existing.category));
-        }
-
-        form.addView(etName);
-        form.addView(spCategory);
-        form.addView(etPhone);
-        form.addView(etWhatsapp);
-        form.addView(etAddress);
-        form.addView(etDescription);
-        form.addView(etHours);
-        form.addView(etProducts);
-        // إخفاء حقول الرابط افتراضياً (الرفع من المعرض يملأها تلقائياً)
-        etLogoUrl.setVisibility(View.GONE);
-        etCoverUrl.setVisibility(View.GONE);
-        pendingLogoSavedUrl = existing != null ? existing.logoUrl : "";
-        pendingCoverSavedUrl = existing != null ? existing.coverUrl : "";
-
-        // قسم رفع ومعاينة الشعار (Logo)
-        TextView tvLogoLabel = new TextView(this);
-        tvLogoLabel.setText("شعار النشاط");
-        tvLogoLabel.setTextSize(12.5f);
-        tvLogoLabel.setTypeface(null, Typeface.BOLD);
-        tvLogoLabel.setTextColor(accentGreenTextColor());
-        tvLogoLabel.setPadding(0, dp(6), 0, dp(4));
-
-        LinearLayout logoRow = new LinearLayout(this);
-        logoRow.setOrientation(LinearLayout.HORIZONTAL);
-        logoRow.setGravity(Gravity.CENTER_VERTICAL);
-        logoRow.setPadding(0, 0, 0, dp(4));
-
-        ImageView ivLogoPreview = new ImageView(this);
-        LinearLayout.LayoutParams lpLogoImg = new LinearLayout.LayoutParams(dp(56), dp(56));
-        lpLogoImg.setMarginEnd(dp(10));
-        ivLogoPreview.setLayoutParams(lpLogoImg);
-        ivLogoPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ivLogoPreview.setBackgroundColor(isNightMode() ? Color.parseColor("#2A313D") : Color.parseColor("#E5E7EB"));
-        if (!pendingLogoSavedUrl.isEmpty()) {
-            Glide.with(this).load(pendingLogoSavedUrl).centerCrop().into(ivLogoPreview);
-        }
-
-        TextView tvLogoStatus = new TextView(this);
-        tvLogoStatus.setTextSize(11.5f);
-        tvLogoStatus.setTextColor(pendingLogoSavedUrl.isEmpty() ? secondaryTextColor() : accentGreenTextColor());
-        tvLogoStatus.setText(pendingLogoSavedUrl.isEmpty() ? "لم يتم رفع شعار بعد" : "الشعار الحالي محفوظ ✓");
-        tvLogoStatus.setPadding(0, 0, 0, dp(6));
-
-        MaterialButton btnPickLogo = createActionButton("اختر شعار من المعرض", "#0F6E56", "#FFFFFF");
-        btnPickLogo.setOnClickListener(v -> {
-            pendingImageUploadType = "logo";
-            pendingLogoUrlInput = etLogoUrl;
-            pendingLogoPreview = ivLogoPreview;
-            pendingLogoStatus = tvLogoStatus;
-            pendingPickLogoBtn = btnPickLogo;
-            imagePickerLauncher.launch("image/*");
-        });
-        logoRow.addView(ivLogoPreview);
-        logoRow.addView(btnPickLogo);
-
-        // قسم رفع ومعاينة الغلاف (Cover)
-        TextView tvCoverLabel = new TextView(this);
-        tvCoverLabel.setText("صورة الغلاف");
-        tvCoverLabel.setTextSize(12.5f);
-        tvCoverLabel.setTypeface(null, Typeface.BOLD);
-        tvCoverLabel.setTextColor(accentGreenTextColor());
-        tvCoverLabel.setPadding(0, dp(6), 0, dp(4));
-
-        LinearLayout coverRow = new LinearLayout(this);
-        coverRow.setOrientation(LinearLayout.HORIZONTAL);
-        coverRow.setGravity(Gravity.CENTER_VERTICAL);
-        coverRow.setPadding(0, 0, 0, dp(4));
-
-        ImageView ivCoverPreview = new ImageView(this);
-        LinearLayout.LayoutParams lpCoverImg = new LinearLayout.LayoutParams(dp(84), dp(52));
-        lpCoverImg.setMarginEnd(dp(10));
-        ivCoverPreview.setLayoutParams(lpCoverImg);
-        ivCoverPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ivCoverPreview.setBackgroundColor(isNightMode() ? Color.parseColor("#2A313D") : Color.parseColor("#E5E7EB"));
-        if (!pendingCoverSavedUrl.isEmpty()) {
-            Glide.with(this).load(pendingCoverSavedUrl).centerCrop().into(ivCoverPreview);
-        }
-
-        TextView tvCoverStatus = new TextView(this);
-        tvCoverStatus.setTextSize(11.5f);
-        tvCoverStatus.setTextColor(pendingCoverSavedUrl.isEmpty() ? secondaryTextColor() : accentGreenTextColor());
-        tvCoverStatus.setText(pendingCoverSavedUrl.isEmpty() ? "لم يتم رفع غلاف بعد" : "صورة الغلاف الحالية محفوظة ✓");
-        tvCoverStatus.setPadding(0, 0, 0, dp(6));
-
-        MaterialButton btnPickCover = createActionButton("اختر غلاف من المعرض", "#0F6E56", "#FFFFFF");
-        btnPickCover.setOnClickListener(v -> {
-            pendingImageUploadType = "cover";
-            pendingCoverUrlInput = etCoverUrl;
-            pendingCoverPreview = ivCoverPreview;
-            pendingCoverStatus = tvCoverStatus;
-            pendingPickCoverBtn = btnPickCover;
-            imagePickerLauncher.launch("image/*");
-        });
-        coverRow.addView(ivCoverPreview);
-        coverRow.addView(btnPickCover);
-
-        // زر اختياري فقط لو احتجت لصق رابط جاهز بدل الرفع
-        TextView tvToggleUrls = new TextView(this);
-        tvToggleUrls.setText("لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
-        tvToggleUrls.setTextSize(11.5f);
-        tvToggleUrls.setTextColor(secondaryTextColor());
-        tvToggleUrls.setPadding(0, dp(4), 0, dp(8));
-        tvToggleUrls.setOnClickListener(v -> {
-            boolean show = etLogoUrl.getVisibility() != View.VISIBLE;
-            etLogoUrl.setVisibility(show ? View.VISIBLE : View.GONE);
-            etCoverUrl.setVisibility(show ? View.VISIBLE : View.GONE);
-            tvToggleUrls.setText(show ? "إخفاء حقول الروابط" : "لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
-        });
-
-        form.addView(tvLogoLabel);
-        form.addView(logoRow);
-        form.addView(tvLogoStatus);
-        form.addView(tvCoverLabel);
-        form.addView(coverRow);
-        form.addView(tvCoverStatus);
-        form.addView(tvToggleUrls);
-        form.addView(etLogoUrl);
-        form.addView(etCoverUrl);
-        form.addView(cbDelivery);
-        form.addView(cbOpen);
-        form.addView(tvGps);
-        form.addView(btnGrabGps);
-
-        String positiveText = existing == null
-                ? "إرسال للمراجعة"
-                : (isResubmit ? "إعادة إرسال للمراجعة" : "حفظ التعديلات");
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? "تسجيل نشاط تجاري جديد" : "تعديل بيانات نشاطي")
-                .setView(scroll)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton(positiveText, null)
-                .create();
-
-        activeImageUploads = 0;
-        activeBusinessFormDialog = dialog;
-        dialog.setOnDismissListener(d -> {
-            activeBusinessFormDialog = null;
-            activeImageUploads = 0;
-        });
-
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (activeImageUploads > 0) {
-                toast("انتظر اكتمال رفع الصورة أولاً");
-                return;
-            }
-            String name = etName.getText().toString().trim();
-            String phone = etPhone.getText().toString().trim();
-            String address = etAddress.getText().toString().trim();
-            if (name.isEmpty()) {
-                etName.setError("اكتب اسم النشاط");
-                etName.requestFocus();
-                return;
-            }
-            if (phone.isEmpty()) {
-                etPhone.setError("اكتب رقم الهاتف");
-                etPhone.requestFocus();
-                return;
-            }
-            if (address.isEmpty()) {
-                etAddress.setError("اكتب العنوان في شبرامنت");
-                etAddress.requestFocus();
-                return;
-            }
-
-            String logoUrl = etLogoUrl.getText().toString().trim();
-            String coverUrl = etCoverUrl.getText().toString().trim();
-            if (logoUrl.toLowerCase(Locale.ROOT).startsWith("http://")
-                    || coverUrl.toLowerCase(Locale.ROOT).startsWith("http://")) {
-                toast("تنبيه: السيرفر يقبل روابط صور https:// فقط وسيحذف رابط http://");
-            }
-
-            JSONArray productsArr = dynamicHelper.parseProductsInputSafe(etProducts.getText().toString());
-            int catIndex = Math.max(0, Math.min(spCategory.getSelectedItemPosition(), bizKeys.length - 1));
-            JSONObject payload = new JSONObject();
-            try {
-                String actionName = existing == null
-                        ? "submit_business"
-                        : (isResubmit ? "resubmit_business" : "update_my_business");
-                payload.put("action", actionName);
-                if (existing != null) {
-                    payload.put("service_id", existing.id);
-                }
-                payload.put("name", name);
-                payload.put("category", bizKeys[catIndex]);
-                payload.put("phone", phone);
-                payload.put("whatsapp", etWhatsapp.getText().toString().trim());
-                payload.put("address", address);
-                payload.put("description", etDescription.getText().toString().trim());
-                payload.put("hours", etHours.getText().toString().trim());
-                payload.put("products", productsArr);
-                payload.put("hasDelivery", cbDelivery.isChecked());
-                payload.put("isOpen", cbOpen.isChecked());
-                payload.put("logoUrl", logoUrl);
-                payload.put("coverUrl", coverUrl);
-                if (hasCoords[0]) {
-                    payload.put("lat", chosenLat[0]);
-                    payload.put("lng", chosenLng[0]);
-                }
-            } catch (JSONException e) {
-                toast("تعذر تجهيز البيانات");
-                return;
-            }
-
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            sendBackendRequest(payload, true, new BackendCallback() {
-                @Override
-                public void onSuccess(JSONObject json) {
-                    captureAdminFlag(json);
-                    dialog.dismiss();
-                    toast(json.optString("reply_ar",
-                            existing == null
-                                    ? "تم إرسال نشاطك بنجاح وسيُراجع قريباً"
-                                    : "تم حفظ تعديلات نشاطك بنجاح"));
-                    loadMyBusinesses(false);
-                    loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-                }
-
-                @Override
-                public void onError(String message) {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-                    toast(message);
-                }
-            });
-        });
-    }
-
-    // ==================== لوحة الإدارة والتوثيق + مركز الإدارة الديناميكية ====================
-
-    private void showAdminPanelDialog(String statusFilter) {
-        if (!isAdminUser(auth.getCurrentUser())) {
-            toast("غير مصرح بالدخول للوحة الإدارة");
-            return;
-        }
-        toast("جاري جلب قائمة (" + statusLabelAr(statusFilter) + ")...");
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "admin_list_businesses");
-            payload.put("filter_status", statusFilter);
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, true, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-                List<ServiceItem> items = parsePlacesArray(json.optJSONArray("businesses"));
-                renderAdminListDialog(statusFilter, items);
-            }
-
-            @Override
-            public void onError(String message) {
-                toast(message.isEmpty() ? "تعذر قراءة طلبات الإدارة" : message);
-            }
-        });
-    }
-
-    private void renderAdminListDialog(String currentFilter, List<ServiceItem> items) {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(10), dp(16), dp(8));
-        scroll.addView(box);
-
-        AlertDialog[] holder = new AlertDialog[1];
-
-        // زر فتح مركز الإدارة الديناميكية الكامل
-        MaterialButton btnDynamicHub = createActionButton(
-                "مركز الإدارة الديناميكية (الأقسام • البورصة • التنبيهات • الإعدادات)",
-                "#0F6E56", "#FFFFFF");
-        LinearLayout.LayoutParams hubLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
-        hubLp.setMargins(0, 0, 0, dp(10));
-        btnDynamicHub.setLayoutParams(hubLp);
-        btnDynamicHub.setOnClickListener(v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            dynamicHelper.showDynamicAdminHubDialog();
-        });
-        box.addView(btnDynamicHub);
-
-        // أزرار تبديل الفلتر الإداري
-        HorizontalScrollView fScroll = new HorizontalScrollView(this);
-        fScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout fRow = new LinearLayout(this);
-        fRow.setOrientation(LinearLayout.HORIZONTAL);
-        fRow.setPadding(0, 0, 0, dp(10));
-        String[] filters = {"pending", "approved", "rejected", "suspended", "all"};
-        for (String f : filters) {
-            boolean active = f.equals(currentFilter);
-            MaterialButton b = createActionButton(
-                    statusLabelAr(f),
-                    active ? "#0F766E" : "#E5E7EB",
-                    active ? "#FFFFFF" : "#1F2937");
-            b.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                showAdminPanelDialog(f);
-            });
-            fRow.addView(b);
-        }
-        fScroll.addView(fRow);
-        box.addView(fScroll);
-
-        if (items.isEmpty()) {
-            TextView tvEmpty = new TextView(this);
-            tvEmpty.setText("لا توجد أنشطة في قائمة «" + statusLabelAr(currentFilter) + "» حالياً.");
-            tvEmpty.setTextColor(secondaryTextColor());
-            tvEmpty.setPadding(0, dp(12), 0, dp(12));
-            box.addView(tvEmpty);
-        } else {
-            for (ServiceItem item : items) {
-                MaterialCardView card = new MaterialCardView(this);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(10));
-                card.setLayoutParams(lp);
-                card.setRadius(dp(14));
-                card.setCardElevation(dp(1));
-                applyCardTheme(card);
-
-                LinearLayout inner = new LinearLayout(this);
-                inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setPadding(dp(12), dp(10), dp(12), dp(10));
-
-                TextView tvTitle = new TextView(this);
-                tvTitle.setText(item.name + (item.verified ? "  ✓" : ""));
-                tvTitle.setTypeface(null, Typeface.BOLD);
-                tvTitle.setTextSize(15f);
-                tvTitle.setTextColor(primaryTextColor());
-                inner.addView(tvTitle);
-
-                TextView tvInfo = new TextView(this);
-                String statusSuffix = "all".equals(currentFilter)
-                        ? " • " + statusLabelAr(item.status) : "";
-                tvInfo.setText(getCategoryLabel(item.category)
-                        + statusSuffix
-                        + (item.phone.isEmpty() ? "" : " • " + item.phone)
-                        + (item.address.isEmpty() ? "" : "\n" + item.address));
-                tvInfo.setTextSize(12.5f);
-                tvInfo.setTextColor(secondaryTextColor());
-                inner.addView(tvInfo);
-
-                if (!item.rejectionReason.isEmpty() && !"approved".equals(item.status)) {
-                    TextView tvReason = new TextView(this);
-                    tvReason.setText("السبب: " + item.rejectionReason);
-                    tvReason.setTextColor(dangerTextColor());
-                    tvReason.setTextSize(12f);
-                    inner.addView(tvReason);
-                }
-
-                HorizontalScrollView hs = new HorizontalScrollView(this);
-                hs.setHorizontalScrollBarEnabled(false);
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(8), 0, 0);
-
-                if (!"approved".equals(item.status)) {
-                    MaterialButton bApprove = createActionButton("اعتماد ونشر", "#E1F5EE", "#0F6E56");
-                    bApprove.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve", "", true,
-                            "تم اعتماد النشاط ونشره في الدليل بنجاح.",
-                            currentFilter, holder[0]));
-                    row.addView(bApprove);
-
-                    MaterialButton bApproveVerify = createActionButton("اعتماد + توثيق ✓", "#DCFCE7", "#166534");
-                    bApproveVerify.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve_verify", "", true,
-                            "تم اعتماد النشاط ومنحه شارة التوثيق بنجاح ✓",
-                            currentFilter, holder[0]));
-                    row.addView(bApproveVerify);
-                } else {
-                    boolean grantVerify = !item.verified;
-                    MaterialButton bToggleVerify = createActionButton(
-                            grantVerify ? "منح شارة التوثيق ✓" : "إلغاء التوثيق",
-                            grantVerify ? "#DCFCE7" : "#FEF3C7",
-                            grantVerify ? "#166534" : "#92400E");
-                    bToggleVerify.setOnClickListener(v -> sendAdminReview(
-                            item.id,
-                            grantVerify ? "approve_verify" : "unverify",
-                            "",
-                            true,
-                            grantVerify ? "تم منح شارة التوثيق ✓" : "تم إزالة شارة التوثيق",
-                            currentFilter,
-                            holder[0]));
-                    row.addView(bToggleVerify);
-
-                    MaterialButton bSuspend = createActionButton("إيقاف مؤقت", "#FEE2E2", "#991B1B");
-                    bSuspend.setOnClickListener(v -> sendAdminReview(
-                            item.id, "suspend", "تم الإيقاف بواسطة المشرف",
-                            false, null, currentFilter, holder[0]));
-                    row.addView(bSuspend);
-                }
-
-                if (!"rejected".equals(item.status)) {
-                    MaterialButton bReject = createActionButton("رفض", "#FEE2E2", "#991B1B");
-                    bReject.setOnClickListener(v -> promptRejectionReason(item, currentFilter, holder[0]));
-                    row.addView(bReject);
-                }
-
-                MaterialButton bEdit = createActionButton("تعديل", "#E5E7EB", "#1F2937");
-                bEdit.setOnClickListener(v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    showBusinessFormDialog(item);
-                });
-                row.addView(bEdit);
-
-                MaterialButton bView = createActionButton("معاينة", "#D3E3FD", "#041E49");
-                bView.setOnClickListener(v -> showBusinessProfileDialog(item));
-                row.addView(bView);
-
-                MaterialButton bDelete = createActionButton("حذف", "#FEE2E2", "#7F1D1D");
-                bDelete.setOnClickListener(v -> dynamicHelper.confirmDeleteBusiness(
-                        item.id,
-                        item.name,
-                        () -> {
-                            if (holder[0] != null) holder[0].dismiss();
-                            loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-                            showAdminPanelDialog(currentFilter);
-                        }));
-                row.addView(bDelete);
-
-                hs.addView(row);
-                inner.addView(hs);
-                card.addView(inner);
-                box.addView(card);
-            }
-        }
-
-        holder[0] = new AlertDialog.Builder(this)
-                .setTitle("لوحة الإدارة والتوثيق (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("تحديث", (d, w) -> showAdminPanelDialog(currentFilter))
-                .create();
-        holder[0].show();
-    }
-
-    private void promptRejectionReason(ServiceItem item, String currentFilter, AlertDialog parentDialog) {
-        EditText etReason = createInput("سبب الرفض (سيظهر لصاحب النشاط)");
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setPadding(dp(20), dp(10), dp(20), dp(4));
-        wrap.addView(etReason);
-
-        new AlertDialog.Builder(this)
-                .setTitle("رفض: " + item.name)
-                .setView(wrap)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("تأكيد الرفض", (d, w) -> {
-                    String reason = etReason.getText().toString().trim();
-                    sendAdminReview(
-                            item.id,
-                            "reject",
-                            reason.isEmpty() ? "يرجى استكمال البيانات وإعادة الإرسال" : reason,
-                            false,
-                            null,
-                            currentFilter,
-                            parentDialog);
-                })
-                .show();
-    }
-
-    private void sendAdminReview(String serviceId, String decision, String reason,
-                                 boolean keepVisible, String successMsg,
-                                 String currentFilter, AlertDialog parentDialog) {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "admin_review_business");
-            payload.put("service_id", serviceId);
-            payload.put("decision", decision);
-            if ("unverify".equals(decision)) {
-                payload.put("keep_visible", keepVisible);
-            }
-            if (reason != null && !reason.isEmpty()) {
-                payload.put("reason", reason);
-            }
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, true, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-                String msg = (successMsg != null && !successMsg.isEmpty())
-                        ? successMsg
-                        : json.optString("reply_ar", "تم تنفيذ قرار الإدارة");
-                toast(msg);
-                if (parentDialog != null) parentDialog.dismiss();
-                loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
-                showAdminPanelDialog(currentFilter);
-            }
-
-            @Override
-            public void onError(String message) {
-                toast(message);
-            }
-        });
-    }
-
-    private String statusLabelAr(String status) {
-        if ("pending".equals(status)) return "قيد المراجعة";
-        if ("approved".equals(status)) return "المعتمدة";
-        if ("rejected".equals(status)) return "المرفوضة";
-        if ("suspended".equals(status)) return "الموقوفة";
-        if ("all".equals(status)) return "الكل";
-        return status;
-    }
-
-    private void syncServerSession() {
-        if (!isSignedInWithGoogle()) return;
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "get_session");
-        } catch (JSONException e) {
-            return;
-        }
-        sendBackendRequest(payload, true, new BackendCallback() {
-            @Override
-            public void onSuccess(JSONObject json) {
-                captureAdminFlag(json);
-            }
-
-            @Override
-            public void onError(String message) {
-                // تجاهل الخطأ الصامت عند ضعف الاتصال والاعتماد مؤقتاً على التحقق المحلي
-            }
-        });
-    }
-
-    private void captureAdminFlag(JSONObject json) {
-        if (json == null) return;
-        Boolean serverAdmin = null;
-        if (json.has("isAdmin") || json.has("is_admin")) {
-            serverAdmin = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
-        } else {
-            JSONObject profile = json.optJSONObject("profile");
-            if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
-                serverAdmin = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
-            }
-        }
-        if (serverAdmin != null && serverAdmin != isAdminFromServer) {
-            isAdminFromServer = serverAdmin;
-            updateAccountUi();
-        }
-    }
-
-    // ==================== المفضلة المحفوظة أوفلاين ====================
-
-    private void loadSavedFavorites() {
-        favoriteIds = new HashSet<>(prefs.getStringSet(KEY_FAVORITES, Collections.emptySet()));
-        savedFavoriteItems.clear();
-        String rawJson = prefs.getString(KEY_FAVORITE_PLACES_JSON, "[]");
-        try {
-            JSONArray arr = new JSONArray(rawJson);
-            for (ServiceItem item : parsePlacesArray(arr)) {
-                savedFavoriteItems.put(item.id, item);
-                favoriteIds.add(item.id);
-            }
-        } catch (JSONException ignored) {
-        }
-    }
-
-    private void persistFavorites() {
-        JSONArray arr = new JSONArray();
-        for (ServiceItem item : savedFavoriteItems.values()) {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("id", item.id);
-                obj.put("ownerUid", item.ownerUid);
-                obj.put("name", item.name);
-                obj.put("category", item.category);
-                obj.put("phone", item.phone);
-                obj.put("whatsapp", item.whatsapp);
-                obj.put("address", item.address);
-                obj.put("description", item.description);
-                obj.put("hours", item.workingHours);
-                obj.put("hasDelivery", item.delivery);
-                obj.put("verified", item.verified);
-                obj.put("status", item.status);
-                obj.put("rejectReason", item.rejectionReason);
-                obj.put("logoUrl", item.logoUrl);
-                obj.put("coverUrl", item.coverUrl);
-                obj.put("source", item.source);
-                obj.put("rating", item.rating);
-                obj.put("mapsUrl", item.mapsUrl);
-                JSONArray pArr = new JSONArray();
-                for (ProductEntry p : item.products) {
-                    JSONObject pObj = new JSONObject();
-                    pObj.put("name", p.name);
-                    pObj.put("price", p.price);
-                    pObj.put("unit", p.unit);
-                    pArr.put(pObj);
-                }
-                obj.put("products", pArr);
-                if (item.isOpen != null) obj.put("isOpen", item.isOpen);
-                if (item.position != null) {
-                    obj.put("lat", item.position.latitude);
-                    obj.put("lng", item.position.longitude);
-                }
-                arr.put(obj);
-            } catch (JSONException ignored) {
-            }
-        }
-        prefs.edit()
-                .putStringSet(KEY_FAVORITES, new HashSet<>(favoriteIds))
-                .putString(KEY_FAVORITE_PLACES_JSON, arr.toString())
-                .apply();
-    }
+    // ==================== المفضلة ====================
 
     private void toggleFavorite(ServiceItem item) {
         if (favoriteIds.contains(item.id)) {
@@ -3425,116 +1645,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             savedFavoriteItems.put(item.id, item);
             toast("تم الحفظ في المفضلة");
         }
-        persistFavorites();
+        ShabramantModelsAndUtils.persistFavorites(prefs, favoriteIds, savedFavoriteItems);
         applyLocalFiltersAndRender();
-    }
-
-    private void openDirections(ServiceItem item) {
-        try {
-            if (item.position != null) {
-                Uri navUri = Uri.parse("google.navigation:q=" + item.position.latitude + "," + item.position.longitude);
-                Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
-                mapIntent.setPackage("com.google.android.apps.maps");
-                if (mapIntent.resolveActivity(getPackageManager()) != null) {
-                    startActivity(mapIntent);
-                } else {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
-                                    + item.position.latitude + "," + item.position.longitude)));
-                }
-            } else if (!item.mapsUrl.isEmpty()) {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(item.mapsUrl)));
-            }
-        } catch (ActivityNotFoundException e) {
-            toast("لا يوجد تطبيق خرائط أو متصفح لفتح الاتجاهات");
-        }
-    }
-
-    // ==================== مواقيت الصلاة (حساب محلي بدون إنترنت) ====================
-
-    private void showPrayerTimesDialog() {
-        Calendar cal = Calendar.getInstance();
-        int year = cal.get(Calendar.YEAR);
-        int month = cal.get(Calendar.MONTH) + 1;
-        int day = cal.get(Calendar.DAY_OF_MONTH);
-        double lat = SHABRAMANT_CENTER.latitude;
-        double lng = SHABRAMANT_CENTER.longitude;
-        double tz = TimeZone.getDefault().getOffset(cal.getTimeInMillis()) / 3600000.0;
-
-        int y = year, m = month;
-        if (m <= 2) {
-            y -= 1;
-            m += 12;
-        }
-        int a = y / 100;
-        int b = 2 - a + (a / 4);
-        double jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524.5;
-        double d = jd - 2451545.0;
-
-        double g = fixAngle(357.529 + 0.98560028 * d);
-        double q = fixAngle(280.459 + 0.98564736 * d);
-        double l = fixAngle(q + 1.915 * sinDeg(g) + 0.020 * sinDeg(2 * g));
-        double e = 23.439 - 0.00000036 * d;
-
-        double ra = Math.toDegrees(Math.atan2(cosDeg(e) * sinDeg(l), cosDeg(l))) / 15.0;
-        ra = fixHour(ra);
-        double eqT = q / 15.0 - ra;
-        while (eqT > 12) eqT -= 24;
-        while (eqT < -12) eqT += 24;
-
-        double decl = Math.toDegrees(Math.asin(sinDeg(e) * sinDeg(l)));
-        double dhuhr = 12.0 + tz - (lng / 15.0) - eqT;
-
-        double fajr = dhuhr - hourAngle(lat, decl, -19.5);
-        double sunrise = dhuhr - hourAngle(lat, decl, -0.833);
-        double asrAlt = Math.toDegrees(Math.atan(1.0 / (1.0 + Math.tan(Math.toRadians(Math.abs(lat - decl))))));
-        double asr = dhuhr + hourAngle(lat, decl, asrAlt);
-        double maghrib = dhuhr + hourAngle(lat, decl, -0.833);
-        double isha = dhuhr + hourAngle(lat, decl, -17.5);
-
-        String message = "الفجر: " + formatHour(fajr)
-                + "\nالشروق: " + formatHour(sunrise)
-                + "\nالظهر: " + formatHour(dhuhr)
-                + "\nالعصر: " + formatHour(asr)
-                + "\nالمغرب: " + formatHour(maghrib)
-                + "\nالعشاء: " + formatHour(isha)
-                + "\n\n(مواقيت تقديرية حسب إحداثيات شبرامنت)";
-        showSimpleDialog("مواقيت الصلاة اليوم", message);
-    }
-
-    private double hourAngle(double lat, double decl, double sunAlt) {
-        double cosHa = (sinDeg(sunAlt) - sinDeg(lat) * sinDeg(decl)) / (cosDeg(lat) * cosDeg(decl));
-        cosHa = Math.max(-1.0, Math.min(1.0, cosHa));
-        return Math.toDegrees(Math.acos(cosHa)) / 15.0;
-    }
-
-    private double sinDeg(double deg) { return Math.sin(Math.toRadians(deg)); }
-    private double cosDeg(double deg) { return Math.cos(Math.toRadians(deg)); }
-    private double fixAngle(double a) { return a - 360.0 * Math.floor(a / 360.0); }
-    private double fixHour(double h) { return h - 24.0 * Math.floor(h / 24.0); }
-
-    private String formatHour(double hours) {
-        double normalized = fixHour(hours + 0.5 / 60.0);
-        int h24 = (int) normalized;
-        int min = (int) ((normalized - h24) * 60.0);
-        if (min >= 60) {
-            min = 0;
-            h24 = (h24 + 1) % 24;
-        }
-        String period = h24 >= 12 ? "م" : "ص";
-        int h12 = h24 % 12;
-        if (h12 == 0) h12 = 12;
-        return String.format(Locale.US, "%d:%02d %s", h12, min, period);
-    }
-
-    private EditText createInput(String hint) {
-        EditText et = new EditText(this);
-        et.setHint(hint);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(8));
-        et.setLayoutParams(lp);
-        return et;
     }
 
     // ==================== المساعد الصوتي (Gemini + دليل شبرامنت + البورصة والأقسام) ====================
@@ -3655,7 +1767,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 if (!json.isNull("lat") && !json.isNull("lng")) {
                     double lat = json.optDouble("lat");
                     double lng = json.optDouble("lng");
-                    if (isFiniteCompat(lat) && isFiniteCompat(lng)) {
+                    if (ShabramantModelsAndUtils.isFiniteCompat(lat)
+                            && ShabramantModelsAndUtils.isFiniteCompat(lng)) {
                         target = new LatLng(lat, lng);
                     }
                 }
@@ -3663,7 +1776,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 appendHistory("user", cleanQuery);
                 appendHistory("assistant", reply);
 
-                List<ServiceItem> places = parsePlacesArray(json.optJSONArray("places"));
+                List<ServiceItem> places = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
                 JSONArray mpArr = json.optJSONArray("market_prices");
                 JSONArray secArr = json.optJSONArray("section_items");
                 boolean hasExtras = (mpArr != null && mpArr.length() > 0)
@@ -3715,133 +1828,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private List<ServiceItem> parsePlacesArray(JSONArray arr) {
-        List<ServiceItem> out = new ArrayList<>();
-        if (arr == null) return out;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject obj = arr.optJSONObject(i);
-            if (obj == null) continue;
-            String name = optCleanString(obj, "name");
-            if (name.isEmpty()) continue;
-
-            String id = firstNonEmpty(optCleanString(obj, "id"), "dir_" + name.hashCode());
-            String ownerUid = firstNonEmpty(optCleanString(obj, "ownerUid"), optCleanString(obj, "uid"));
-            String category = optCleanString(obj, "category");
-            String phone = optCleanString(obj, "phone");
-            String whatsapp = firstNonEmpty(optCleanString(obj, "whatsapp"), optCleanString(obj, "whatsApp"));
-            String address = optCleanString(obj, "address");
-            String description = optCleanString(obj, "description");
-            String workingHours = firstNonEmpty(
-                    optCleanString(obj, "hours"),
-                    optCleanString(obj, "workingHours"),
-                    optCleanString(obj, "working_hours"));
-            List<ProductEntry> products = parseProductsObject(obj.opt("products"));
-            boolean delivery = obj.optBoolean("hasDelivery", obj.optBoolean("delivery", false));
-            boolean verified = obj.optBoolean("verified", false);
-            String status = firstNonEmpty(optCleanString(obj, "status"), "approved");
-            String rejectionReason = firstNonEmpty(
-                    optCleanString(obj, "rejectReason"),
-                    optCleanString(obj, "rejectionReason"),
-                    optCleanString(obj, "rejection_reason"),
-                    optCleanString(obj, "reason"));
-            String logoUrl = firstNonEmpty(optCleanString(obj, "logoUrl"), optCleanString(obj, "logo_url"));
-            String coverUrl = firstNonEmpty(optCleanString(obj, "coverUrl"), optCleanString(obj, "cover_url"));
-            String source = firstNonEmpty(optCleanString(obj, "source"), "firestore");
-            String mapsUrl = firstNonEmpty(optCleanString(obj, "mapsUrl"), optCleanString(obj, "maps_url"));
-            Boolean isOpen = obj.isNull("isOpen") ? null : obj.optBoolean("isOpen");
-            double rating = obj.optDouble("rating", 0.0);
-            if (!isFiniteCompat(rating)) rating = 0.0;
-
-            LatLng pos = null;
-            if (!obj.isNull("lat") && !obj.isNull("lng")) {
-                double lat = obj.optDouble("lat");
-                double lng = obj.optDouble("lng");
-                if (isFiniteCompat(lat) && isFiniteCompat(lng)) {
-                    pos = new LatLng(lat, lng);
-                }
-            }
-
-            out.add(new ServiceItem(id, ownerUid, name, category, phone, whatsapp, address,
-                    description, workingHours, products, delivery, isOpen, verified, status,
-                    rejectionReason, logoUrl, coverUrl, pos, source, rating, mapsUrl));
-        }
-        return out;
-    }
-
-    private List<ProductEntry> parseProductsObject(Object raw) {
-        List<ProductEntry> list = new ArrayList<>();
-        if (raw == null || raw == JSONObject.NULL) return list;
-
-        if (raw instanceof JSONArray) {
-            JSONArray arr = (JSONArray) raw;
-            for (int i = 0; i < arr.length(); i++) {
-                Object entry = arr.opt(i);
-                if (entry instanceof JSONObject) {
-                    JSONObject o = (JSONObject) entry;
-                    String pName = firstNonEmpty(optCleanString(o, "name"), optCleanString(o, "title"));
-                    String pPrice = o.isNull("price") ? "" : formatPriceValue(o.opt("price"));
-                    String pUnit = optCleanString(o, "unit");
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
-                } else if (entry instanceof String) {
-                    addProductLine(list, (String) entry);
-                }
-            }
-        } else if (raw instanceof List) {
-            List<?> rawList = (List<?>) raw;
-            for (Object entry : rawList) {
-                if (entry instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) entry;
-                    Object n = map.containsKey("name") ? map.get("name") : map.get("title");
-                    Object p = map.get("price");
-                    Object u = map.get("unit");
-                    String pName = n == null ? "" : String.valueOf(n).trim();
-                    String pPrice = formatPriceValue(p);
-                    String pUnit = u == null ? "" : String.valueOf(u).trim();
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
-                } else if (entry != null) {
-                    addProductLine(list, String.valueOf(entry));
-                }
-            }
-        } else if (raw instanceof String) {
-            String[] lines = ((String) raw).split("\\r?\\n");
-            for (String line : lines) {
-                addProductLine(list, line);
-            }
-        }
-        return list;
-    }
-
-    private String formatPriceValue(Object p) {
-        if (p == null || p == JSONObject.NULL) return "";
-        if (p instanceof Number) {
-            double d = ((Number) p).doubleValue();
-            if (!isFiniteCompat(d)) return "";
-            if (Math.floor(d) == d && Math.abs(d) < 1e15) {
-                return String.valueOf((long) d);
-            }
-            return String.format(Locale.US, "%.2f", d)
-                    .replaceAll("0+$", "")
-                    .replaceAll("\\.$", "");
-        }
-        String s = String.valueOf(p).trim();
-        return "null".equalsIgnoreCase(s) ? "" : s;
-    }
-
-    private void addProductLine(List<ProductEntry> list, String line) {
-        if (line == null) return;
-        String trimmed = line.trim();
-        if (trimmed.isEmpty()) return;
-        int idx = trimmed.lastIndexOf(" - ");
-        if (idx == -1) idx = trimmed.lastIndexOf(':');
-        if (idx == -1) idx = trimmed.lastIndexOf('-');
-        if (idx > 0 && idx < trimmed.length() - 1) {
-            int sepLen = trimmed.startsWith(" - ", idx) ? 3 : 1;
-            list.add(new ProductEntry(trimmed.substring(0, idx), trimmed.substring(idx + sepLen), ""));
-        } else {
-            list.add(new ProductEntry(trimmed, "", ""));
-        }
-    }
-
     private void appendHistory(String role, String text) {
         try {
             JSONObject msg = new JSONObject();
@@ -3873,13 +1859,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    // ==================== أدوات مساعدة للموقع والألوان والواجهة ====================
+    // ==================== أدوات الموقع والاختصارات ====================
 
     private boolean hasLocationPermission() {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED
                 || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestLocationPermission(Runnable onGranted) {
+        pendingLocationAction = onGranted;
+        locationPermissionLauncher.launch(new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+        });
     }
 
     private Location getLastKnownUserLocation() {
@@ -3909,305 +1903,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return res[0];
     }
 
-    private String formatDistance(float meters) {
-        return meters < 1000
-                ? Math.round(meters) + " م"
-                : String.format(Locale.US, "%.1f كم", meters / 1000f);
-    }
-
-    private Double getDoubleSafe(QueryDocumentSnapshot doc, String field) {
-        Object raw = doc.get(field);
-        if (raw instanceof Number) {
-            double v = ((Number) raw).doubleValue();
-            return isFiniteCompat(v) ? v : null;
-        }
-        if (raw instanceof String) {
-            try {
-                double v = Double.parseDouble(((String) raw).trim());
-                return isFiniteCompat(v) ? v : null;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return null;
-    }
-
-    private String optCleanString(JSONObject obj, String key) {
-        if (obj == null || obj.isNull(key)) return "";
-        String s = obj.optString(key, "").trim();
-        return "null".equalsIgnoreCase(s) ? "" : s;
-    }
-
-    private String firstNonEmpty(String... values) {
-        for (String v : values) {
-            if (v != null && !v.trim().isEmpty()) return v.trim();
-        }
-        return "";
-    }
-
-    private String safeMsg(Exception e) {
-        return e == null || e.getMessage() == null ? "خطأ غير معروف" : e.getMessage();
-    }
-
-    private boolean isFiniteCompat(double v) {
-        return !Double.isNaN(v) && !Double.isInfinite(v);
-    }
-
-    private String formatSyncTime(long ms) {
-        if (ms <= 0L) return "";
-        Calendar syncCal = Calendar.getInstance();
-        syncCal.setTimeInMillis(ms);
-        Calendar nowCal = Calendar.getInstance();
-        boolean sameDay = syncCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)
-                && syncCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR);
-        SimpleDateFormat fmt = new SimpleDateFormat(sameDay ? "h:mm a" : "d/M h:mm a", Locale.US);
-        return fmt.format(new Date(ms));
-    }
-
-    private boolean isNightMode() {
-        return (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    private int primaryTextColor() {
-        int fallback = isNightMode() ? Color.parseColor("#E6EAF0") : Color.parseColor("#111827");
-        return resolveThemeColor(com.google.android.material.R.attr.colorOnSurface, fallback);
-    }
-
-    private int secondaryTextColor() {
-        int fallback = isNightMode() ? Color.parseColor("#B0BAC5") : Color.parseColor("#4B5563");
-        return resolveThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback);
-    }
-
-    private int accentGreenTextColor() {
-        return isNightMode() ? Color.parseColor("#6EE7B7") : Color.parseColor("#0F6E56");
-    }
-
-    private int dangerTextColor() {
-        return isNightMode() ? Color.parseColor("#FCA5A5") : Color.parseColor("#991B1B");
-    }
-
-    private int warningTextColor() {
-        return isNightMode() ? Color.parseColor("#FCD34D") : Color.parseColor("#92400E");
-    }
-
-    private void applyCardTheme(MaterialCardView card) {
-        int bgFallback = isNightMode() ? Color.parseColor("#1C222B") : Color.parseColor("#FFFFFF");
-        int strokeFallback = isNightMode() ? Color.parseColor("#323B47") : Color.parseColor("#E5E7EB");
-        card.setCardBackgroundColor(resolveThemeColor(
-                com.google.android.material.R.attr.colorSurfaceContainer, bgFallback));
-        card.setStrokeWidth(dp(1));
-        card.setStrokeColor(resolveThemeColor(
-                com.google.android.material.R.attr.colorOutlineVariant, strokeFallback));
-    }
-
-    private int resolveThemeColor(int attrResId, int fallbackColor) {
-        TypedValue tv = new TypedValue();
-        if (!getTheme().resolveAttribute(attrResId, tv, true)) {
-            return fallbackColor;
-        }
-        if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
-            return tv.data;
-        }
-        if (tv.resourceId != 0) {
-            try {
-                return ContextCompat.getColor(this, tv.resourceId);
-            } catch (Exception ignored) {
-                return fallbackColor;
-            }
-        }
-        return fallbackColor;
-    }
-
-    private void hideKeyboard(View v) {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
-    }
-
-    private void showSimpleDialog(String title, String message) {
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("حسناً", null)
-                .show();
-    }
-
     private void toast(String msg) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        ShabramantModelsAndUtils.toast(this, msg);
     }
 
     private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    // ==================== رفع وضغط الصور من المعرض (الشعار والغلاف) ====================
-
-    private void uploadSelectedImage(Uri uri, String imageType, EditText targetInput,
-                                     ImageView targetPreview, TextView targetStatus,
-                                     MaterialButton pickBtn, String fallbackUrl) {
-        activeImageUploads++;
-        setDialogSaveEnabled(false);
-        if (pickBtn != null) pickBtn.setEnabled(false);
-        if (targetStatus != null) {
-            targetStatus.setTextColor(secondaryTextColor());
-            targetStatus.setText("جاري ضغط ورفع الصورة للسيرفر...");
-        }
-        if (targetPreview != null && !isFinishing() && !isDestroyed()) {
-            Glide.with(this).load(uri).centerCrop().into(targetPreview);
-        }
-
-        new Thread(() -> {
-            int maxDim = "logo".equals(imageType) ? 512 : 1280;
-            String base64 = compressImageToBase64(uri, maxDim, 80);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    activeImageUploads = 0;
-                    return;
-                }
-                if (base64 == null || base64.isEmpty()) {
-                    finishUploadUi(pickBtn);
-                    restorePreview(targetPreview, fallbackUrl);
-                    if (targetStatus != null) {
-                        targetStatus.setTextColor(dangerTextColor());
-                        targetStatus.setText("فشل: تعذر قراءة أو ضغط الصورة المختارة");
-                    }
-                    return;
-                }
-
-                JSONObject payload = new JSONObject();
-                try {
-                    payload.put("action", "upload_image");
-                    payload.put("image_type", imageType);
-                    payload.put("mime_type", "image/jpeg");
-                    payload.put("image_base64", base64);
-                } catch (JSONException e) {
-                    finishUploadUi(pickBtn);
-                    restorePreview(targetPreview, fallbackUrl);
-                    if (targetStatus != null) {
-                        targetStatus.setTextColor(dangerTextColor());
-                        targetStatus.setText("فشل: تعذر تجهيز بيانات الصورة");
-                    }
-                    return;
-                }
-
-                sendBackendRequest(payload, true, new BackendCallback() {
-                    @Override
-                    public void onSuccess(JSONObject json) {
-                        finishUploadUi(pickBtn);
-                        String uploadedUrl = firstNonEmpty(
-                                optCleanString(json, "url"),
-                                optCleanString(json, "image_url"),
-                                optCleanString(json, "imageUrl"));
-                        if (uploadedUrl.isEmpty()) {
-                            restorePreview(targetPreview, fallbackUrl);
-                            String serverReply = optCleanString(json, "reply_ar");
-                            if (targetStatus != null) {
-                                targetStatus.setTextColor(dangerTextColor());
-                                targetStatus.setText(serverReply.isEmpty()
-                                        ? "السيرفر رد لكن لم يعد رابط الصورة (راجع تفعيل upload_image و ?test=diag)"
-                                        : "فشل الرفع: " + serverReply);
-                            }
-                            return;
-                        }
-                        if (targetInput != null) {
-                            targetInput.setText(uploadedUrl);
-                        }
-                        if ("logo".equals(imageType)) {
-                            pendingLogoSavedUrl = uploadedUrl;
-                        } else {
-                            pendingCoverSavedUrl = uploadedUrl;
-                        }
-                        if (targetPreview != null && !isFinishing() && !isDestroyed()) {
-                            Glide.with(MainActivity.this).load(uploadedUrl).centerCrop().into(targetPreview);
-                        }
-                        if (targetStatus != null) {
-                            targetStatus.setTextColor(accentGreenTextColor());
-                            targetStatus.setText("تم رفع الصورة بنجاح ✓ — اضغط حفظ التعديلات");
-                        }
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        finishUploadUi(pickBtn);
-                        restorePreview(targetPreview, fallbackUrl);
-                        if (targetStatus != null) {
-                            targetStatus.setTextColor(dangerTextColor());
-                            targetStatus.setText("فشل الرفع: " + (message.isEmpty()
-                                    ? "تأكد من تفعيل upload_image وإضافة Cloudinary/ImgBB"
-                                    : message));
-                        }
-                    }
-                });
-            });
-        }).start();
-    }
-
-    private void finishUploadUi(MaterialButton pickBtn) {
-        activeImageUploads = Math.max(0, activeImageUploads - 1);
-        if (pickBtn != null) pickBtn.setEnabled(true);
-        setDialogSaveEnabled(activeImageUploads == 0);
-    }
-
-    private void setDialogSaveEnabled(boolean enabled) {
-        if (activeBusinessFormDialog != null && activeBusinessFormDialog.isShowing()) {
-            View posBtn = activeBusinessFormDialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (posBtn != null) posBtn.setEnabled(enabled);
-        }
-    }
-
-    private void restorePreview(ImageView preview, String fallbackUrl) {
-        if (preview == null || isFinishing() || isDestroyed()) return;
-        if (fallbackUrl != null && !fallbackUrl.trim().isEmpty()) {
-            Glide.with(this).load(fallbackUrl.trim()).centerCrop().into(preview);
-        } else {
-            Glide.with(this).clear(preview);
-            preview.setImageDrawable(null);
-        }
-    }
-
-    private String compressImageToBase64(Uri uri, int maxDim, int quality) {
-        try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) return null;
-                BitmapFactory.decodeStream(in, null, bounds);
-            }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-
-            int inSample = 1;
-            while ((bounds.outWidth / inSample) > maxDim * 2
-                    || (bounds.outHeight / inSample) > maxDim * 2) {
-                inSample *= 2;
-            }
-
-            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
-            decodeOpts.inSampleSize = inSample;
-            Bitmap orig;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) return null;
-                orig = BitmapFactory.decodeStream(in, null, decodeOpts);
-            }
-            if (orig == null) return null;
-
-            int w = orig.getWidth();
-            int h = orig.getHeight();
-            Bitmap scaled = orig;
-            if (w > maxDim || h > maxDim) {
-                float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
-                int nw = Math.max(1, Math.round(w * ratio));
-                int nh = Math.max(1, Math.round(h * ratio));
-                scaled = Bitmap.createScaledBitmap(orig, nw, nh, true);
-            }
-
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out);
-            byte[] bytes = out.toByteArray();
-            if (scaled != orig) scaled.recycle();
-            orig.recycle();
-            return Base64.encodeToString(bytes, Base64.NO_WRAP);
-        } catch (Throwable e) {
-            return null;
-        }
+        return ShabramantModelsAndUtils.dp(this, value);
     }
 
     @Override
