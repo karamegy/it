@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -29,6 +30,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
 import com.google.android.material.button.MaterialButton;
@@ -85,12 +87,19 @@ import okhttp3.ResponseBody;
  */
 public class ShabramantDynamicHelper {
 
+    public interface LocationCaptureCallback {
+        void onLocationCaptured(@NonNull Location location);
+    }
+
     public interface HostCallbacks {
         default void onConfigUpdated(@NonNull AppConfig config) {}
         default void onAdminFlagChanged(boolean isAdmin) {}
         default void onCategoryPicked(@NonNull String categoryKey) {}
         default void onRequestGoogleSignIn(@NonNull Runnable afterLogin) {}
         default void onAlertBannerChanged(boolean visible, @NonNull String text) {}
+        default void onApprovedReportsUpdated(@NonNull List<SectionItem> reports) {}
+        default void onOpenReportDetails(@NonNull SectionItem report) {}
+        default void onRequestLocationCapture(@NonNull LocationCaptureCallback callback) {}
         default void onHighlightsChanged(@NonNull String summary, @NonNull String updatedLabel) {}
         default void onGasEmergencyChanged(@NonNull String gasNumber) {}
         default Location getCurrentLocation() { return null; }
@@ -225,6 +234,8 @@ public class ShabramantDynamicHelper {
         public final String adminNote;
         public final String createdAt;
         public final String updatedAt;
+        public final Double lat;
+        public final Double lng;
 
         SectionItem(String id, String section, String title, String message, String body,
                     String details, String category, String type, String bloodType,
@@ -232,6 +243,19 @@ public class ShabramantDynamicHelper {
                     String price, String unit, String imageUrl, String linkUrl,
                     String status, boolean active, boolean pinned, int sortOrder,
                     String expiresAt, String adminNote, String createdAt, String updatedAt) {
+            this(id, section, title, message, body, details, category, type, bloodType,
+                    location, address, phone, whatsapp, price, unit, imageUrl, linkUrl,
+                    status, active, pinned, sortOrder, expiresAt, adminNote, createdAt, updatedAt,
+                    null, null);
+        }
+
+        SectionItem(String id, String section, String title, String message, String body,
+                    String details, String category, String type, String bloodType,
+                    String location, String address, String phone, String whatsapp,
+                    String price, String unit, String imageUrl, String linkUrl,
+                    String status, boolean active, boolean pinned, int sortOrder,
+                    String expiresAt, String adminNote, String createdAt, String updatedAt,
+                    Double lat, Double lng) {
             this.id = safeStr(id);
             this.section = safeStr(section);
             this.title = safeStr(title);
@@ -257,6 +281,15 @@ public class ShabramantDynamicHelper {
             this.adminNote = safeStr(adminNote);
             this.createdAt = safeStr(createdAt);
             this.updatedAt = safeStr(updatedAt);
+            this.lat = lat;
+            this.lng = lng;
+        }
+
+        public boolean hasLocation() {
+            return lat != null && lng != null
+                    && isFiniteCompat(lat) && isFiniteCompat(lng)
+                    && Math.abs(lat) <= 90.0 && Math.abs(lng) <= 180.0
+                    && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001);
         }
 
         public String bestHeading() {
@@ -290,6 +323,7 @@ public class ShabramantDynamicHelper {
     private static final String PREFS_NAME = "shabramant_dynamic_prefs";
     private static final String KEY_CONFIG_JSON = "cached_app_config_json";
     private static final String KEY_CONFIG_SAVED_MS = "cached_app_config_ms";
+    private static final String KEY_REPORTS_JSON = "cached_city_reports_json";
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{1,47}$");
@@ -324,6 +358,7 @@ public class ShabramantDynamicHelper {
     private String latestUrgentAlertText = "";
     private boolean latestAlertLoaded = false;
     private boolean isAdminFromServer = false;
+    private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
 
     public ShabramantDynamicHelper(@NonNull AppCompatActivity activity,
                                    @NonNull String backendUrl,
@@ -343,6 +378,10 @@ public class ShabramantDynamicHelper {
 
     public AppConfig getConfig() {
         return currentConfig;
+    }
+
+    public void resetAdminState() {
+        isAdminFromServer = false;
     }
 
     public void loadCachedConfigAndApply() {
@@ -608,6 +647,251 @@ public class ShabramantDynamicHelper {
                 .show();
     }
 
+    // ==================== 3.5) البلاغات المعتمدة فوق الخريطة وعلى الدبابيس (city_reports) ====================
+
+    public void loadCachedReportsAndApply() {
+        String raw = prefs.getString(KEY_REPORTS_JSON, "");
+        if (raw.isEmpty()) return;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            applyApprovedReportsFromRaw(parseSectionItemsArray(arr, "city_reports"));
+        } catch (JSONException ignored) {
+        }
+    }
+
+    public List<SectionItem> getApprovedReports() {
+        return new ArrayList<>(cachedApprovedReports);
+    }
+
+    public void loadCityReports(boolean showDialogAfter) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "list_items");
+        putSafe(payload, "section", "city_reports");
+
+        postAction(payload, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                JSONArray arr = json.optJSONArray("items");
+                prefs.edit().putString(KEY_REPORTS_JSON, arr != null ? arr.toString() : "[]").apply();
+                List<SectionItem> raw = parseSectionItemsArray(arr, "city_reports");
+                applyApprovedReportsFromRaw(raw);
+                if (showDialogAfter) {
+                    showApprovedReportsListDialog("all");
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (showDialogAfter) {
+                    if (!cachedApprovedReports.isEmpty()) {
+                        showApprovedReportsListDialog("all");
+                    } else {
+                        showSimpleDialog("بلاغات المواطنين المعتمدة",
+                                "تعذر جلب البلاغات المعتمدة حالياً.\nتأكد من الإنترنت ومن تفعيل قراءة قسم city_reports العامة (publicRead) في لوحة الإدارة أو الخادم.\n\n" + message);
+                    }
+                }
+            }
+        });
+    }
+
+    private void applyApprovedReportsFromRaw(@NonNull List<SectionItem> raw) {
+        List<SectionItem> valid = new ArrayList<>();
+        for (SectionItem item : raw) {
+            if (isPubliclyVisibleReport(item)) {
+                valid.add(item);
+            }
+        }
+        Collections.sort(valid, (a, b) -> {
+            if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+            int rankA = reportStatusPriority(a.status);
+            int rankB = reportStatusPriority(b.status);
+            if (rankA != rankB) return Integer.compare(rankA, rankB);
+            if (a.sortOrder != b.sortOrder) return Integer.compare(a.sortOrder, b.sortOrder);
+            String ta = !a.updatedAt.isEmpty() ? a.updatedAt : a.createdAt;
+            String tb = !b.updatedAt.isEmpty() ? b.updatedAt : b.createdAt;
+            return tb.compareTo(ta);
+        });
+        cachedApprovedReports.clear();
+        cachedApprovedReports.addAll(valid);
+        callbacks.onApprovedReportsUpdated(new ArrayList<>(cachedApprovedReports));
+    }
+
+    private boolean isPubliclyVisibleReport(SectionItem item) {
+        if (!item.active) return false;
+        if (isExpiredIso(item.expiresAt)) return false;
+        String st = safeStr(item.status).toLowerCase(Locale.ROOT);
+        return "approved".equals(st) || "in_progress".equals(st) || "resolved".equals(st);
+    }
+
+    private int reportStatusPriority(String status) {
+        String st = safeStr(status).toLowerCase(Locale.ROOT);
+        if ("in_progress".equals(st)) return 0;
+        if ("approved".equals(st)) return 1;
+        if ("resolved".equals(st)) return 2;
+        return 3;
+    }
+
+    public static String reportStatusLabelAr(String status) {
+        String st = safeStr(status).toLowerCase(Locale.ROOT);
+        switch (st) {
+            case "approved": return "بلاغ معتمد";
+            case "in_progress": return "قيد المتابعة";
+            case "resolved": return "تم الحل ✓";
+            case "pending": return "قيد المراجعة";
+            case "open": return "مفتوح (بانتظار الموافقة)";
+            case "rejected": return "مرفوض";
+            case "suspended": return "موقوف";
+            case "closed": return "مغلق / مخفي";
+            default: return st.isEmpty() ? "غير محدد" : st;
+        }
+    }
+
+    public static String formatReportFriendlyDate(String iso) {
+        return formatFriendlyDate(iso);
+    }
+
+    public void showApprovedReportsListDialog(@NonNull String filterStatus) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout root = paddedVerticalLayout(16, 10);
+        scroll.addView(root);
+
+        AlertDialog[] holder = new AlertDialog[1];
+
+        HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filterRow = new LinearLayout(activity);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        filterRow.setPadding(0, 0, 0, dp(10));
+
+        String[][] filters = {
+                {"all", "الكل"},
+                {"approved", "معتمد"},
+                {"in_progress", "قيد المتابعة"},
+                {"resolved", "تم الحل"}
+        };
+        for (String[] f : filters) {
+            MaterialButton b = makeChipBtn(f[1], f[0].equals(filterStatus));
+            b.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                showApprovedReportsListDialog(f[0]);
+            });
+            filterRow.addView(b);
+        }
+        filterScroll.addView(filterRow);
+        root.addView(filterScroll);
+
+        List<SectionItem> filtered = new ArrayList<>();
+        for (SectionItem r : cachedApprovedReports) {
+            if ("all".equals(filterStatus) || r.status.equalsIgnoreCase(filterStatus)) {
+                filtered.add(r);
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            root.addView(makeText("لا توجد بلاغات معتمدة في هذا التصنيف حالياً.", 14f, false, secondaryTextColor()));
+        } else {
+            for (SectionItem r : filtered) {
+                MaterialCardView card = createCard(10);
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    callbacks.onOpenReportDetails(r);
+                });
+
+                LinearLayout rowOuter = new LinearLayout(activity);
+                rowOuter.setOrientation(LinearLayout.HORIZONTAL);
+
+                String accentHex = reportAccentHex(r.status);
+                View stripe = new View(activity);
+                stripe.setLayoutParams(new LinearLayout.LayoutParams(dp(4), LinearLayout.LayoutParams.MATCH_PARENT));
+                stripe.setBackgroundColor(Color.parseColor(accentHex));
+                rowOuter.addView(stripe);
+
+                LinearLayout inner = paddedVerticalLayout(12, 10);
+                inner.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                LinearLayout badges = new LinearLayout(activity);
+                badges.setOrientation(LinearLayout.HORIZONTAL);
+                badges.addView(createBadge(reportStatusLabelAr(r.status), reportPillBgHex(r.status), reportPillTextHex(r.status)));
+                if (r.pinned) {
+                    badges.addView(createBadge("عاجل ومثبّت", isNightMode() ? "#3B1D1E" : "#FEE2E2", isNightMode() ? "#FCA5A5" : "#991B1B"));
+                }
+                if (r.hasLocation()) {
+                    badges.addView(createBadge("على الخريطة", isNightMode() ? "#1E3A5F" : "#DBEAFE", isNightMode() ? "#93C5FD" : "#1E40AF"));
+                }
+                inner.addView(badges);
+
+                TextView tvT = makeText(r.bestHeading(), 14.5f, true, primaryTextColor());
+                tvT.setPadding(0, dp(5), 0, 0);
+                inner.addView(tvT);
+
+                String body = r.bestContent();
+                if (!body.isEmpty()) {
+                    TextView tvB = makeText(body, 12.5f, false, secondaryTextColor());
+                    tvB.setMaxLines(2);
+                    tvB.setEllipsize(TextUtils.TruncateAt.END);
+                    inner.addView(tvB);
+                }
+
+                String loc = r.bestLocation();
+                String dateStr = formatFriendlyDate(!r.updatedAt.isEmpty() ? r.updatedAt : r.createdAt);
+                String metaLine = (loc.isEmpty() ? "شبرامنت" : loc) + (dateStr.isEmpty() ? "" : " • " + dateStr);
+                TextView tvMeta = makeText(metaLine, 11.5f, false, secondaryTextColor());
+                tvMeta.setPadding(0, dp(3), 0, 0);
+                inner.addView(tvMeta);
+
+                if (!r.adminNote.isEmpty()) {
+                    TextView tvNote = makeText("رد الإدارة: " + r.adminNote, 12f, true, accentGreenTextColor());
+                    tvNote.setPadding(0, dp(3), 0, 0);
+                    inner.addView(tvNote);
+                }
+
+                rowOuter.addView(inner);
+                card.addView(rowOuter);
+                root.addView(card);
+            }
+        }
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("بلاغات المواطنين المعتمدة (" + filtered.size() + ")")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setNeutralButton("تحديث", (d, w) -> loadCityReports(true))
+                .setPositiveButton("بلّغ عن مشكلة", (d, w) -> showCitizenReportDialog("بلاغ مواطن"))
+                .create();
+        holder[0].show();
+    }
+
+    public void openAdminEditReport(@NonNull SectionItem report) {
+        if (!hasAdminAccess()) {
+            toast("هذه الصلاحية خاصة بالإدارة فقط");
+            return;
+        }
+        showAdminSectionItemForm("city_reports", "بلاغات المواطنين", report);
+    }
+
+    private String reportAccentHex(String status) {
+        String st = safeStr(status).toLowerCase(Locale.ROOT);
+        if ("in_progress".equals(st)) return isNightMode() ? "#8AB4F8" : "#1A73E8";
+        if ("resolved".equals(st)) return isNightMode() ? "#6EE7B7" : "#0F6E56";
+        return isNightMode() ? "#FBBF24" : "#D97706";
+    }
+
+    private String reportPillBgHex(String status) {
+        String st = safeStr(status).toLowerCase(Locale.ROOT);
+        if ("in_progress".equals(st)) return isNightMode() ? "#1E3A5F" : "#DBEAFE";
+        if ("resolved".equals(st)) return isNightMode() ? "#0F4C3C" : "#DCFCE7";
+        return isNightMode() ? "#3B2A10" : "#FEF3C7";
+    }
+
+    private String reportPillTextHex(String status) {
+        String st = safeStr(status).toLowerCase(Locale.ROOT);
+        if ("in_progress".equals(st)) return isNightMode() ? "#93C5FD" : "#1E40AF";
+        if ("resolved".equals(st)) return isNightMode() ? "#6EE7B7" : "#166534";
+        return isNightMode() ? "#FCD34D" : "#92400E";
+    }
+
     // ==================== 4) بورصة وأسعار اليوم (list_market_prices) ====================
 
     public void showMarketPricesDialog() {
@@ -703,7 +987,7 @@ public class ShabramantDynamicHelper {
                         + (mp.updatedAt.isEmpty() ? "" : " • " + formatFriendlyDate(mp.updatedAt));
                 textCol.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
                 if (!mp.notes.isEmpty()) {
-                    textCol.addView(makeText(mp.notes, 12f, false, accentGreenColor()));
+                    textCol.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
                 }
                 row.addView(textCol);
 
@@ -827,21 +1111,53 @@ public class ShabramantDynamicHelper {
         LinearLayout form = paddedVerticalLayout(20, 12);
         scroll.addView(form);
 
-        String[] reportTypes = {"انقطاع مياه", "انقطاع كهرباء", "مشكلة طريق", "قمامة ونظافة", "إنارة شوارع", "أخرى"};
+        String[] reportTypes = {"انقطاع مياه", "انقطاع كهرباء", "صرف صحي", "مشكلة طريق", "قمامة ونظافة", "إنارة شوارع", "أخرى"};
         Spinner spType = new Spinner(activity);
         spType.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, reportTypes));
 
-        EditText etDetails = makeInput("اكتب تفاصيل البلاغ ومكانه بالتفصيل *");
+        EditText etTitle = makeInput("عنوان مختصر للبلاغ (اختياري)");
+        EditText etDetails = makeInput("اكتب تفاصيل المشكلة ومكانها بالتفصيل *");
         etDetails.setMinLines(3);
         etDetails.setGravity(Gravity.TOP | Gravity.START);
         EditText etLocation = makeInput("الشارع أو أقرب علامة مميزة (اختياري)");
         EditText etPhone = makeInput("رقم هاتف للمتابعة (اختياري)");
         etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
 
+        final Location[] capturedLoc = {callbacks.getCurrentLocation()};
+        TextView tvGpsStatus = makeText(
+                capturedLoc[0] != null
+                        ? String.format(Locale.US, "تم إرفاق موقع الخريطة: %.5f, %.5f", capturedLoc[0].getLatitude(), capturedLoc[0].getLongitude())
+                        : "لم يتم التقاط موقع GPS بعد (اختياري لإظهار دبوس على الخريطة)",
+                11.5f,
+                false,
+                capturedLoc[0] != null ? accentGreenTextColor() : secondaryTextColor()
+        );
+        tvGpsStatus.setPadding(0, dp(4), 0, dp(4));
+
+        MaterialButton btnCaptureGps = actionBtn("تحديد موقع المشكلة (GPS)",
+                isNightMode() ? "#1E3A5F" : "#DBEAFE",
+                isNightMode() ? "#93C5FD" : "#1E40AF");
+        LinearLayout.LayoutParams gpsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+        gpsLp.setMargins(0, dp(2), 0, dp(8));
+        btnCaptureGps.setLayoutParams(gpsLp);
+        btnCaptureGps.setOnClickListener(v -> callbacks.onRequestLocationCapture(loc -> {
+            capturedLoc[0] = loc;
+            tvGpsStatus.setText(String.format(Locale.US, "تم التقاط موقع المشكلة: %.5f, %.5f", loc.getLatitude(), loc.getLongitude()));
+            tvGpsStatus.setTextColor(accentGreenTextColor());
+        }));
+
+        TextView note = makeText("يظهر البلاغ للمستخدمين فوق الخريطة وعلى الدبابيس فور اعتماده من الإدارة.", 11.5f, false, secondaryTextColor());
+        note.setPadding(0, dp(2), 0, dp(4));
+
         form.addView(spType);
+        form.addView(etTitle);
         form.addView(etDetails);
         form.addView(etLocation);
+        form.addView(tvGpsStatus);
+        form.addView(btnCaptureGps);
         form.addView(etPhone);
+        form.addView(note);
 
         AlertDialog dlg = new AlertDialog.Builder(activity)
                 .setTitle(title)
@@ -858,21 +1174,23 @@ public class ShabramantDynamicHelper {
                 return;
             }
             String type = reportTypes[Math.max(0, spType.getSelectedItemPosition())];
+            String customTitle = etTitle.getText().toString().trim();
+            String finalTitle = customTitle.isEmpty() ? type : customTitle;
+
             JSONObject payload = new JSONObject();
             putSafe(payload, "action", "submit_item");
             putSafe(payload, "section", "city_reports");
             putSafe(payload, "type", type);
-            putSafe(payload, "title", type);
+            putSafe(payload, "title", finalTitle);
             putSafe(payload, "details", details);
             putSafe(payload, "body", details);
             String locText = etLocation.getText().toString().trim();
             String phoneText = etPhone.getText().toString().trim();
             if (!locText.isEmpty()) putSafe(payload, "location", locText);
             if (!phoneText.isEmpty()) putSafe(payload, "phone", phoneText);
-            Location gps = callbacks.getCurrentLocation();
-            if (gps != null) {
-                putSafe(payload, "lat", gps.getLatitude());
-                putSafe(payload, "lng", gps.getLongitude());
+            if (capturedLoc[0] != null) {
+                putSafe(payload, "lat", capturedLoc[0].getLatitude());
+                putSafe(payload, "lng", capturedLoc[0].getLongitude());
             }
 
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
@@ -880,7 +1198,12 @@ public class ShabramantDynamicHelper {
                 @Override
                 public void onSuccess(@NonNull JSONObject json) {
                     dlg.dismiss();
-                    toast(optCleanString(json, "reply_ar").isEmpty() ? "تم استلام بلاغك بنجاح" : optCleanString(json, "reply_ar"));
+                    String reply = optCleanString(json, "reply_ar");
+                    toast(reply.isEmpty() ? "تم استلام بلاغك وسيظهر على الخريطة بعد مراجعة الإدارة ✓" : reply);
+                    CategoryEntry secCfg = findCustomSection("city_reports");
+                    if (secCfg != null && secCfg.autoApprove) {
+                        loadCityReports(false);
+                    }
                 }
 
                 @Override
@@ -999,7 +1322,7 @@ public class ShabramantDynamicHelper {
                 String content = item.bestContent();
                 if (!content.isEmpty()) inner.addView(makeText(content, 13f, false, primaryTextColor()));
                 if (!item.formattedPrice().isEmpty()) {
-                    inner.addView(makeText("السعر: " + item.formattedPrice(), 13f, true, accentGreenColor()));
+                    inner.addView(makeText("السعر: " + item.formattedPrice(), 13f, true, Color.parseColor("#0F6E56")));
                 }
                 if (!item.bestLocation().isEmpty()) {
                     inner.addView(makeText("المكان: " + item.bestLocation(), 12.5f, false, secondaryTextColor()));
@@ -1190,13 +1513,11 @@ public class ShabramantDynamicHelper {
                 TextView tvH = makeText("• " + heading, 13.5f, true, primaryTextColor());
                 tvH.setPadding(0, dp(4), 0, 0);
                 inner.addView(tvH);
-                String extraBody = s.bestContent();
-                if (!extraBody.isEmpty()) {
-                    inner.addView(makeText(extraBody, 12.5f, false, secondaryTextColor()));
+                if (!s.body.isEmpty()) {
+                    inner.addView(makeText(s.body, 12.5f, false, secondaryTextColor()));
                 }
-                String extraLoc = s.bestLocation();
-                if (!extraLoc.isEmpty()) {
-                    inner.addView(makeText(extraLoc, 12f, false, secondaryTextColor()));
+                if (!s.address.isEmpty()) {
+                    inner.addView(makeText(s.address, 12f, false, secondaryTextColor()));
                 }
                 if (!s.phone.isEmpty()) {
                     MaterialButton bCall = actionBtn("اتصال: " + s.phone, "#E1F5EE", "#0F6E56");
@@ -1788,7 +2109,7 @@ public class ShabramantDynamicHelper {
                 inner.addView(makeText(getMarketCategoryLabel(mp.category)
                         + " • ترتيب: " + mp.sortOrder
                         + " • " + (mp.active ? "ظاهر" : "مخفي"), 12f, false, secondaryTextColor()));
-                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, accentGreenColor()));
+                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
 
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1987,23 +2308,72 @@ public class ShabramantDynamicHelper {
         scroll.addView(box);
         AlertDialog[] holder = new AlertDialog[1];
 
+        boolean isReportsSection = "city_reports".equals(section);
         if (items.isEmpty()) {
             box.addView(makeText("لا توجد عناصر مسجلة في «" + sectionLabel + "».", 14f, false, secondaryTextColor()));
         } else {
             for (SectionItem item : items) {
                 MaterialCardView card = createCard(8);
                 LinearLayout inner = paddedVerticalLayout(12, 8);
-                inner.addView(makeText(item.bestHeading() + (item.pinned ? " • مثبّت" : ""), 14f, true, primaryTextColor()));
-                String meta = "الحالة: " + item.status + " • " + (item.active ? "مفعّل" : "مخفي")
+                if (isReportsSection) {
+                    LinearLayout badges = new LinearLayout(activity);
+                    badges.setOrientation(LinearLayout.HORIZONTAL);
+                    boolean pubVis = isPubliclyVisibleReport(item);
+                    badges.addView(createBadge(reportStatusLabelAr(item.status),
+                            pubVis ? reportPillBgHex(item.status) : (isNightMode() ? "#3B1D1E" : "#FEE2E2"),
+                            pubVis ? reportPillTextHex(item.status) : (isNightMode() ? "#FCA5A5" : "#991B1B")));
+                    if (!item.type.isEmpty()) {
+                        badges.addView(createBadge(item.type, isNightMode() ? "#242B35" : "#F1F5F9", isNightMode() ? "#E6EAF0" : "#334155"));
+                    }
+                    if (item.hasLocation()) {
+                        badges.addView(createBadge("GPS ✓", isNightMode() ? "#1E3A5F" : "#DBEAFE", isNightMode() ? "#93C5FD" : "#1E40AF"));
+                    }
+                    inner.addView(badges);
+                }
+                TextView tvHead = makeText(item.bestHeading() + (item.pinned ? " • مثبّت" : ""), 14f, true, primaryTextColor());
+                if (isReportsSection) tvHead.setPadding(0, dp(4), 0, 0);
+                inner.addView(tvHead);
+                String meta = "الحالة: " + (isReportsSection ? reportStatusLabelAr(item.status) : item.status)
+                        + " • " + (item.active ? "مفعّل" : "مخفي")
                         + (item.expiresAt.isEmpty() ? "" : " • ينتهي: " + item.expiresAt);
                 inner.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
+                if (!item.bestLocation().isEmpty()) {
+                    inner.addView(makeText("المكان: " + item.bestLocation(), 12f, false, secondaryTextColor()));
+                }
                 String content = item.bestContent();
                 if (!content.isEmpty()) inner.addView(makeText(content, 12.5f, false, primaryTextColor()));
-                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, accentGreenColor()));
+                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, accentGreenTextColor()));
 
+                HorizontalScrollView hs = new HorizontalScrollView(activity);
+                hs.setHorizontalScrollBarEnabled(false);
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setPadding(0, dp(6), 0, 0);
+
+                if (isReportsSection) {
+                    String st = safeStr(item.status).toLowerCase(Locale.ROOT);
+                    if (!"approved".equals(st) || !item.active) {
+                        MaterialButton bApprove = actionBtn("موافقة ونشر ✓", "#DCFCE7", "#166534");
+                        bApprove.setOnClickListener(v -> quickUpdateReportStatus(item, "approved", true, holder[0]));
+                        row.addView(bApprove);
+                    }
+                    if (!"in_progress".equals(st) && !"resolved".equals(st)) {
+                        MaterialButton bProg = actionBtn("قيد المتابعة", "#DBEAFE", "#1E40AF");
+                        bProg.setOnClickListener(v -> quickUpdateReportStatus(item, "in_progress", true, holder[0]));
+                        row.addView(bProg);
+                    }
+                    if (!"resolved".equals(st)) {
+                        MaterialButton bRes = actionBtn("تم الحل ✓", "#E1F5EE", "#0F6E56");
+                        bRes.setOnClickListener(v -> quickUpdateReportStatus(item, "resolved", true, holder[0]));
+                        row.addView(bRes);
+                    }
+                    if (item.active) {
+                        MaterialButton bHide = actionBtn("إخفاء", "#FEF3C7", "#92400E");
+                        bHide.setOnClickListener(v -> quickUpdateReportStatus(item, "closed", false, holder[0]));
+                        row.addView(bHide);
+                    }
+                }
+
                 MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
                 bEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
@@ -2014,7 +2384,8 @@ public class ShabramantDynamicHelper {
                 MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
                 bDel.setOnClickListener(v -> deleteSectionItem(section, sectionLabel, item.id, holder[0]));
                 row.addView(bDel);
-                inner.addView(row);
+                hs.addView(row);
+                inner.addView(hs);
                 card.addView(inner);
                 box.addView(card);
             }
@@ -2027,6 +2398,48 @@ public class ShabramantDynamicHelper {
                 .setPositiveButton("إضافة عنصر", (d, w) -> showAdminSectionItemForm(section, sectionLabel, null))
                 .create();
         holder[0].show();
+    }
+
+    private void quickUpdateReportStatus(SectionItem item, String newStatus, boolean newActive, AlertDialog parent) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_save_item");
+        putSafe(payload, "section", "city_reports");
+        if (!item.id.isEmpty()) putSafe(payload, "item_id", item.id);
+        putSafe(payload, "title", item.title);
+        if (!item.type.isEmpty()) putSafe(payload, "type", item.type);
+        String content = item.bestContent();
+        putSafe(payload, "details", content);
+        putSafe(payload, "body", content);
+        putSafe(payload, "location", item.bestLocation());
+        putSafe(payload, "phone", item.phone);
+        if (!item.whatsapp.isEmpty()) putSafe(payload, "whatsapp", item.whatsapp);
+        if (!item.imageUrl.isEmpty()) putSafe(payload, "imageUrl", item.imageUrl);
+        if (item.hasLocation()) {
+            putSafe(payload, "lat", item.lat);
+            putSafe(payload, "lng", item.lng);
+        }
+        String exp = normalizeExpiresAt(item.expiresAt);
+        putSafe(payload, "expiresAt", exp.isEmpty() ? JSONObject.NULL : exp);
+        putSafe(payload, "sortOrder", item.sortOrder);
+        putSafe(payload, "status", newStatus);
+        putSafe(payload, "adminNote", item.adminNote);
+        putSafe(payload, "active", newActive);
+        putSafe(payload, "pinned", item.pinned);
+
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                if (parent != null) parent.dismiss();
+                toast("تم تحديث حالة البلاغ إلى: " + reportStatusLabelAr(newStatus));
+                loadCityReports(false);
+                showAdminSectionItemsDialog("city_reports", "بلاغات المواطنين");
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                toast(message);
+            }
+        });
     }
 
     private void showAdminSectionItemForm(String section, String sectionLabel, SectionItem existing) {
@@ -2052,10 +2465,21 @@ public class ShabramantDynamicHelper {
         EditText etNote = makeInput("ملاحظة إدارية");
 
         String[] statuses = isReport
-                ? new String[]{"open", "in_progress", "resolved", "closed"}
+                ? new String[]{"approved", "in_progress", "resolved", "pending", "open", "rejected", "closed"}
                 : new String[]{"approved", "pending", "rejected", "suspended"};
+        String[] statusDisplay = new String[statuses.length];
+        for (int i = 0; i < statuses.length; i++) {
+            statusDisplay[i] = isReport ? reportStatusLabelAr(statuses[i]) : statuses[i];
+        }
         Spinner spStatus = new Spinner(activity);
-        spStatus.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, statuses));
+        spStatus.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, statusDisplay));
+
+        EditText etLat = isReport ? makeInput("خط العرض lat (اختياري للدبوس على الخريطة)") : null;
+        EditText etLng = isReport ? makeInput("خط الطول lng (اختياري للدبوس على الخريطة)") : null;
+        if (etLat != null) {
+            etLat.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+            etLng.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        }
 
         CheckBox cbActive = new CheckBox(activity);
         cbActive.setText("مفعّل");
@@ -2075,6 +2499,10 @@ public class ShabramantDynamicHelper {
             if (etImage != null) etImage.setText(existing.imageUrl);
             etNote.setText(existing.adminNote);
             spStatus.setSelection(findCategoryIndex(statuses, existing.status));
+            if (etLat != null && existing.hasLocation()) {
+                etLat.setText(String.format(Locale.US, "%.6f", existing.lat));
+                etLng.setText(String.format(Locale.US, "%.6f", existing.lng));
+            }
         } else {
             etOrder.setText("100");
         }
@@ -2083,6 +2511,22 @@ public class ShabramantDynamicHelper {
         form.addView(etTitle);
         form.addView(etBody);
         form.addView(etLoc);
+        if (etLat != null) {
+            form.addView(etLat);
+            form.addView(etLng);
+            MaterialButton btnUseMyLoc = actionBtn("استخدام موقعي الحالي للإحداثيات",
+                    isNightMode() ? "#1E3A5F" : "#DBEAFE",
+                    isNightMode() ? "#93C5FD" : "#1E40AF");
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+            lLp.setMargins(0, 0, 0, dp(8));
+            btnUseMyLoc.setLayoutParams(lLp);
+            btnUseMyLoc.setOnClickListener(v -> callbacks.onRequestLocationCapture(loc -> {
+                etLat.setText(String.format(Locale.US, "%.6f", loc.getLatitude()));
+                etLng.setText(String.format(Locale.US, "%.6f", loc.getLongitude()));
+            }));
+            form.addView(btnUseMyLoc);
+        }
         form.addView(etPhone);
         if (etImage != null) form.addView(etImage);
         form.addView(etExpires);
@@ -2126,6 +2570,28 @@ public class ShabramantDynamicHelper {
             if (isReport) putSafe(payload, "body", body);
             putSafe(payload, "location", etLoc.getText().toString().trim());
             putSafe(payload, "phone", etPhone.getText().toString().trim());
+            if (existing != null) {
+                if (!existing.type.isEmpty()) putSafe(payload, "type", existing.type);
+                if (!existing.whatsapp.isEmpty()) putSafe(payload, "whatsapp", existing.whatsapp);
+            }
+            if (etLat != null && etLng != null) {
+                String rawLat = etLat.getText().toString().trim();
+                String rawLng = etLng.getText().toString().trim();
+                if (rawLat.isEmpty() && rawLng.isEmpty()) {
+                    if (existing != null && existing.hasLocation()) {
+                        putSafe(payload, "lat", JSONObject.NULL);
+                        putSafe(payload, "lng", JSONObject.NULL);
+                    }
+                } else {
+                    Double pLat = parseDoubleSafe(rawLat);
+                    Double pLng = parseDoubleSafe(rawLng);
+                    if (pLat != null && pLng != null && Math.abs(pLat) <= 90.0 && Math.abs(pLng) <= 180.0
+                            && !(Math.abs(pLat) < 0.0001 && Math.abs(pLng) < 0.0001)) {
+                        putSafe(payload, "lat", pLat);
+                        putSafe(payload, "lng", pLng);
+                    }
+                }
+            }
             if (etImage != null) putSafe(payload, "imageUrl", img);
             putSafe(payload, "expiresAt", exp.isEmpty() ? JSONObject.NULL : exp);
             putSafe(payload, "sortOrder", parseIntSafe(etOrder.getText().toString(), 100));
@@ -2141,6 +2607,7 @@ public class ShabramantDynamicHelper {
                     dlg.dismiss();
                     toast("تم الحفظ بنجاح");
                     if (isAlert) loadCityAlerts(false);
+                    if (isReport) loadCityReports(false);
                     showAdminSectionItemsDialog(section, sectionLabel);
                 }
 
@@ -2169,6 +2636,7 @@ public class ShabramantDynamicHelper {
                             if (parent != null) parent.dismiss();
                             toast("تم الحذف");
                             if ("city_alerts".equals(section)) loadCityAlerts(false);
+                            if ("city_reports".equals(section)) loadCityReports(false);
                             showAdminSectionItemsDialog(section, sectionLabel);
                         }
 
@@ -2189,12 +2657,14 @@ public class ShabramantDynamicHelper {
             user.getIdToken(false)
                     .addOnSuccessListener(res -> executePost(payload, res.getToken(), requireToken, true, callback))
                     .addOnFailureListener(e -> {
-                        if (requireToken) {
-                            if (isAlive()) {
-                                callback.onError("تعذر تجهيز جلسة المصادقة — تحقق من الإنترنت وأعد المحاولة");
-                            }
-                        } else {
+                        if (!requireToken) {
                             executePost(payload, null, false, false, callback);
+                        } else {
+                            user.getIdToken(true)
+                                    .addOnSuccessListener(fresh -> executePost(payload, fresh.getToken(), true, false, callback))
+                                    .addOnFailureListener(err -> {
+                                        if (isAlive()) callback.onError("تعذر التحقق من الجلسة — أعد المحاولة.");
+                                    });
                         }
                     });
             return;
@@ -2280,10 +2750,6 @@ public class ShabramantDynamicHelper {
         }
     }
 
-    public void clearAdminFlag() {
-        isAdminFromServer = false;
-    }
-
     // ==================== تحليل JSON والافتراضيات ====================
 
     private AppConfig buildDefaultConfig() {
@@ -2310,7 +2776,7 @@ public class ShabramantDynamicHelper {
         }
         c.customSections.add(new CategoryEntry("city_alerts", "تنبيهات المدينة", "", true, 10, new ArrayList<>(), "التنبيهات العاجلة لشبرامنت", true, false, false, false));
         c.customSections.add(new CategoryEntry("blood_requests", "نداءات التبرع بالدم", "", true, 20, new ArrayList<>(), "طلبات الدم العاجلة", true, false, false, false));
-        c.customSections.add(new CategoryEntry("city_reports", "بلاغات المواطنين", "", true, 30, new ArrayList<>(), "شكاوى وبلاغات الأهالي", false, true, true, false));
+        c.customSections.add(new CategoryEntry("city_reports", "بلاغات المواطنين", "", true, 30, new ArrayList<>(), "شكاوى وبلاغات الأهالي", true, true, true, false));
         return c;
     }
 
@@ -2426,7 +2892,9 @@ public class ShabramantDynamicHelper {
                     o.optBoolean("active", true), o.optBoolean("pinned", false),
                     o.optInt("sortOrder", 100), optCleanString(o, "expiresAt"),
                     optCleanString(o, "adminNote"), optCleanString(o, "createdAt"),
-                    optCleanString(o, "updatedAt")
+                    optCleanString(o, "updatedAt"),
+                    parseCoordSafe(o, "lat"),
+                    parseCoordSafe(o, "lng")
             ));
         }
         return out;
@@ -2440,7 +2908,7 @@ public class ShabramantDynamicHelper {
     }
 
     private boolean isExpiredIso(String iso) {
-        String s = normalizeExpiresAt(safeStr(iso));
+        String s = safeStr(iso);
         if (s.isEmpty()) return false;
         String[] patterns = {"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd"};
         for (String p : patterns) {
@@ -2448,7 +2916,10 @@ public class ShabramantDynamicHelper {
                 SimpleDateFormat sdf = new SimpleDateFormat(p, Locale.US);
                 sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
                 Date d = sdf.parse(s);
-                if (d != null) return d.getTime() < System.currentTimeMillis();
+                if (d != null) {
+                    long expiryMs = "yyyy-MM-dd".equals(p) ? d.getTime() + 86399999L : d.getTime();
+                    return expiryMs < System.currentTimeMillis();
+                }
             } catch (ParseException ignored) {
             }
         }
@@ -2551,6 +3022,11 @@ public class ShabramantDynamicHelper {
         card.setLayoutParams(lp);
         card.setRadius(dp(14));
         card.setCardElevation(dp(1));
+        int bgFallback = isNightMode() ? Color.parseColor("#1C222B") : Color.parseColor("#FFFFFF");
+        int strokeFallback = isNightMode() ? Color.parseColor("#323B47") : Color.parseColor("#E5E7EB");
+        card.setCardBackgroundColor(resolveAttrColor(com.google.android.material.R.attr.colorSurfaceContainer, bgFallback));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(resolveAttrColor(com.google.android.material.R.attr.colorOutlineVariant, strokeFallback));
         return card;
     }
 
@@ -2604,7 +3080,12 @@ public class ShabramantDynamicHelper {
     }
 
     private MaterialButton makeChipBtn(String text, boolean active) {
-        return actionBtn(text, active ? "#0F6E56" : "#E5E7EB", active ? "#FFFFFF" : "#1F2937");
+        if (active) {
+            return actionBtn(text, "#0F6E56", "#FFFFFF");
+        }
+        return actionBtn(text,
+                isNightMode() ? "#242B35" : "#E5E7EB",
+                isNightMode() ? "#E6EAF0" : "#1F2937");
     }
 
     private EditText makeInput(String hint) {
@@ -2617,24 +3098,41 @@ public class ShabramantDynamicHelper {
         return et;
     }
 
+    private boolean isNightMode() {
+        int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
     private int primaryTextColor() {
-        return resolveAttrColor(android.R.attr.textColorPrimary, Color.BLACK);
+        int fallback = isNightMode() ? Color.parseColor("#E6EAF0") : Color.parseColor("#111827");
+        return resolveAttrColor(com.google.android.material.R.attr.colorOnSurface, fallback);
     }
 
     private int secondaryTextColor() {
-        return resolveAttrColor(android.R.attr.textColorSecondary, Color.GRAY);
+        int fallback = isNightMode() ? Color.parseColor("#B0BAC5") : Color.parseColor("#4B5563");
+        return resolveAttrColor(com.google.android.material.R.attr.colorOnSurfaceVariant, fallback);
     }
 
-    private int accentGreenColor() {
-        boolean night = (activity.getResources().getConfiguration().uiMode
-                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        return Color.parseColor(night ? "#6EE7B7" : "#0F6E56");
+    private int accentGreenTextColor() {
+        return isNightMode() ? Color.parseColor("#6EE7B7") : Color.parseColor("#0F6E56");
     }
 
     private int resolveAttrColor(int attrRes, int fallback) {
         TypedValue tv = new TypedValue();
-        return activity.getTheme().resolveAttribute(attrRes, tv, true) ? tv.data : fallback;
+        if (!activity.getTheme().resolveAttribute(attrRes, tv, true)) {
+            return fallback;
+        }
+        if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+            return tv.data;
+        }
+        if (tv.resourceId != 0) {
+            try {
+                return ContextCompat.getColor(activity, tv.resourceId);
+            } catch (Exception ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
     }
 
     private void showSimpleDialog(String title, String message) {
@@ -2687,6 +3185,30 @@ public class ShabramantDynamicHelper {
             if (!clean.isEmpty()) arr.put(clean);
         }
         return arr;
+    }
+
+    private static Double parseDoubleSafe(String s) {
+        String clean = normalizeDigits(s).replace(",", "");
+        if (clean.isEmpty()) return null;
+        try {
+            double d = Double.parseDouble(clean);
+            return isFiniteCompat(d) ? d : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static Double parseCoordSafe(JSONObject obj, String key) {
+        if (obj == null || obj.isNull(key)) return null;
+        Object raw = obj.opt(key);
+        if (raw instanceof Number) {
+            double d = ((Number) raw).doubleValue();
+            return isFiniteCompat(d) ? d : null;
+        }
+        if (raw instanceof String) {
+            return parseDoubleSafe((String) raw);
+        }
+        return null;
     }
 
     private static int parseIntSafe(String s, int fallback) {
