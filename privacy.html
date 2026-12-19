@@ -21,6 +21,26 @@
       border-radius: 14px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
     }
+    .top-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav-link {
+      font-size: 13px;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      padding: 5px 12px;
+      border-radius: 8px;
+    }
     h1 {
       color: #0f766e;
       font-size: 24px;
@@ -41,6 +61,15 @@
     ul {
       padding-right: 20px;
     }
+    code {
+      background: #f1f5f9;
+      color: #0f766e;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 13px;
+      direction: ltr;
+      display: inline-block;
+    }
     .badge {
       display: inline-block;
       background: #ccfbf1;
@@ -49,7 +78,6 @@
       border-radius: 8px;
       font-size: 13px;
       font-weight: bold;
-      margin-bottom: 14px;
     }
     .box {
       background: #f0fdfa;
@@ -78,6 +106,9 @@
       font-weight: bold;
       text-decoration: none;
     }
+    a:hover {
+      text-decoration: underline;
+    }
     footer {
       text-align: center;
       font-size: 13px;
@@ -88,7 +119,14 @@
 </head>
 <body>
   <div class="container">
-    <span class="badge">آخر تحديث: ديسمبر 2026</span>
+    <div class="top-nav">
+      <span class="badge">آخر تحديث: ديسمبر 2026</span>
+      <div class="nav-links">
+        <a class="nav-link" href="./permissions.html">أذونات التطبيق</a>
+        <a class="nav-link" href="./terms.html">شروط الاستخدام</a>
+      </div>
+    </div>
+
     <h1>سياسة الخصوصية — تطبيق شبرامنت لايف (Shabramant Live)</h1>
     <p>
       يلتزم تطبيق <strong>شبرامنت لايف</strong> (حزمة: <code>io.github.karamegy.it</code>) المطور بواسطة <strong>Karam.apk (كرم حمدي عبدالعظيم)</strong> بحماية خصوصية مستخدميه. توضح هذه السياسة كيفية جمع واستخدام وحماية البيانات عند استخدامك للتطبيق.
@@ -107,6 +145,9 @@
       <li><strong>الميكروفون (البحث الصوتي):</strong> يُستخدم فقط عند الضغط على زر البحث الصوتي للسؤال عن المحلات أو الأسعار، ولا يتم تسجيل أو تخزين المقاطع الصوتية بشكل دائم.</li>
       <li><strong>الصور والوسائط:</strong> يُستخدم فقط عند اختيار صاحب النشاط لرفع شعار أو صورة غلاف لنشاطه التجاري.</li>
     </ul>
+    <p>
+      للاطلاع على التفاصيل التقنية الكاملة لكل إذن وكيفية إلغائه في أي وقت، تفضل بزيارة <a href="./permissions.html">صفحة أذونات التطبيق التفصيلية</a>.
+    </p>
 
     <h2>3. خدمات الطرف الثالث والذكاء الاصطناعي</h2>
     <p>
@@ -132,7 +173,14 @@
     </p>
 
     <div class="en-section">
-      <span class="badge">Last Updated: December 2026</span>
+      <div class="top-nav">
+        <span class="badge">Last Updated: December 2026</span>
+        <div class="nav-links">
+          <a class="nav-link" href="./permissions.html">App Permissions</a>
+          <a class="nav-link" href="./terms.html">Terms of Service</a>
+        </div>
+      </div>
+
       <h1>Privacy Policy — Shabramant Live</h1>
       <p>
         <strong>Shabramant Live</strong> (Package: <code>io.github.karamegy.it</code>), developed by <strong>Karam.apk (Karam Hamdy Abdelazim)</strong>, respects your privacy. This policy explains how information is handled when you use the app.
@@ -151,6 +199,9 @@
         <li><strong>Microphone:</strong> Used only when tapping voice search to query local shops or prices. Audio is not permanently stored.</li>
         <li><strong>Photos / Media:</strong> Accessed only when a user selects an image to upload as a business logo or cover photo.</li>
       </ul>
+      <p>
+        For the complete breakdown of technical permissions and how to manage or revoke them, please see our <a href="./permissions.html">App Permissions Guide</a>.
+      </p>
 
       <h2>3. Third-Party Services &amp; AI</h2>
       <p>
