@@ -124,22 +124,202 @@
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
-        <!-- 2) بطاقة الخريطة التفاعلية (عرض دبابيس الأنشطة فقط عبر Maps SDK) -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/map_card"
+        <!-- 2) حاوية كرت بلاغات المواطنين المعتمد + بطاقة الخريطة التفاعلية -->
+        <LinearLayout
+            android:id="@+id/map_section_container"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="12dp"
-            android:layout_marginBottom="168dp"
-            app:cardCornerRadius="26dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp"
+            android:layout_marginBottom="246dp"
+            android:orientation="vertical"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/header_container">
+
+            <!-- كرت البلاغات المعتمدة فوق الخريطة (يظهر تلقائياً عند وجود بلاغ معتمد من الإدارة) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_city_reports"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:layoutDirection="rtl"
+                android:visibility="gone"
+                app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="2dp"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <!-- شريط لوني جانبي يعبّر عن حالة البلاغ -->
+                    <View
+                        android:id="@+id/v_report_accent_bar"
+                        android:layout_width="4dp"
+                        android:layout_height="match_parent"
+                        android:background="#D97706" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="8dp">
+
+                        <!-- أيقونة حالة البلاغ -->
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/card_report_icon_bg"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            app:cardBackgroundColor="#FEF3C7"
+                            app:cardCornerRadius="12dp"
+                            app:cardElevation="0dp"
+                            app:strokeWidth="0dp">
+
+                            <ImageView
+                                android:id="@+id/iv_report_icon"
+                                android:layout_width="19dp"
+                                android:layout_height="19dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="أيقونة حالة البلاغ"
+                                android:src="@android:drawable/ic_dialog_alert"
+                                app:tint="#92400E" />
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <!-- نصوص البلاغ -->
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tv_report_status_pill"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:paddingStart="7dp"
+                                    android:paddingTop="1dp"
+                                    android:paddingEnd="7dp"
+                                    android:paddingBottom="1dp"
+                                    android:text="بلاغ معتمد"
+                                    android:textColor="#92400E"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tv_report_type_meta"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10.5sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_report_card_title"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_report_card_sub"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <!-- عدّاد التنقل السريع + زر عرض الكل -->
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_report_counter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:contentDescription="الانتقال للبلاغ التالي"
+                                android:focusable="true"
+                                android:minWidth="46dp"
+                                android:gravity="center"
+                                android:paddingStart="8dp"
+                                android:paddingTop="2dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="2dp"
+                                android:text="1 / 2"
+                                android:textDirection="ltr"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/btn_report_view_all"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:clickable="true"
+                                android:contentDescription="عرض جميع البلاغات المعتمدة"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:minWidth="46dp"
+                                android:paddingStart="8dp"
+                                android:paddingTop="2dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="2dp"
+                                android:text="الكل"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- بطاقة الخريطة التفاعلية (عرض دبابيس الأنشطة والبلاغات المعتمدة عبر Maps SDK) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/map_card"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                app:cardCornerRadius="26dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
 
             <FrameLayout
                 android:layout_width="match_parent"
@@ -242,13 +422,16 @@
                     </FrameLayout>
                 </LinearLayout>
             </FrameLayout>
-        </com.google.android.material.card.MaterialCardView>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
 
         <!-- 3) لوحة Gemini السفلية (رد Gemini + قائمة النتائج + شريط السؤال العائم) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/sheet_card"
             android:layout_width="0dp"
-            android:layout_height="158dp"
+            android:layout_height="236dp"
+            android:clickable="true"
+            android:focusable="true"
             app:cardBackgroundColor="?attr/colorSurface"
             app:cardElevation="8dp"
             app:shapeAppearanceOverlay="@style/TopRoundedSheet"
@@ -352,7 +535,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:background="@android:color/transparent"
-                                android:hint="اسأل Gemini عن محل أو سعر أو خدمة..."
+                                android:hint="اسأل Gemini عن محل أو سعر..."
                                 android:imeOptions="actionSearch"
                                 android:inputType="text"
                                 android:maxLines="1"
