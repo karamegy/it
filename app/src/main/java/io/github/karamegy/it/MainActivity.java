@@ -57,6 +57,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.transition.AutoTransition;
 import androidx.transition.TransitionManager;
 
@@ -70,8 +71,10 @@ import com.google.android.gms.maps.CameraUpdateFactory;
 import com.google.android.gms.maps.GoogleMap;
 import com.google.android.gms.maps.OnMapReadyCallback;
 import com.google.android.gms.maps.SupportMapFragment;
+import com.google.android.gms.maps.model.BitmapDescriptorFactory;
 import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
+import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.tasks.Task;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -88,6 +91,7 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import io.github.karamegy.it.databinding.ActivityMainBinding;
 import io.github.karamegy.it.databinding.BottomSheetBusinessProfileBinding;
+import io.github.karamegy.it.databinding.BottomSheetReportDetailsBinding;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -249,6 +253,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private List<ServiceItem> displayedServices = new ArrayList<>();
     private Set<String> favoriteIds = new HashSet<>();
+    private final List<ShabramantDynamicHelper.SectionItem> approvedReports = new ArrayList<>();
+    private int currentReportCardIndex = 0;
 
     private boolean ttsReady = false;
     private boolean isListening = false;
@@ -363,7 +369,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             binding.headerContainer.setPadding(
                     dp(10), sysBars.top + dp(12), dp(10), dp(8));
-            binding.sheetCard.setPadding(0, 0, 0, sysBars.bottom);
+            binding.sheetCard.setContentPadding(0, 0, 0, sysBars.bottom);
             View drawerScroll = binding.navigationDrawer.getChildAt(0);
             if (drawerScroll != null) {
                 drawerScroll.setPadding(
@@ -407,7 +413,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initVoiceButton();
         initBackNavigation();
 
+        initReportCardControls();
         dynamicHelper.loadCachedConfigAndApply();
+        dynamicHelper.loadCachedReportsAndApply();
         updateAccountUi();
         ensureUidAuth();
     }
@@ -469,6 +477,48 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     }
 
                     @Override
+                    public void onApprovedReportsUpdated(@NonNull List<ShabramantDynamicHelper.SectionItem> reports) {
+                        if (binding == null || isFinishing() || isDestroyed()) return;
+                        approvedReports.clear();
+                        approvedReports.addAll(reports);
+                        if (currentReportCardIndex >= approvedReports.size()) {
+                            currentReportCardIndex = 0;
+                        }
+                        updateReportCardUi();
+                        renderMarkersOnly(displayedServices);
+                    }
+
+                    @Override
+                    public void onOpenReportDetails(@NonNull ShabramantDynamicHelper.SectionItem report) {
+                        if (isFinishing() || isDestroyed()) return;
+                        showReportDetailBottomSheet(report);
+                    }
+
+                    @Override
+                    public void onRequestLocationCapture(@NonNull ShabramantDynamicHelper.LocationCaptureCallback callback) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Runnable capture = () -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            Location loc = getLastKnownUserLocation();
+                            if (loc != null) {
+                                userLocation = loc;
+                                callback.onLocationCaptured(loc);
+                            } else {
+                                toast("تعذر قراءة الموقع الآن — تأكد من تشغيل GPS");
+                            }
+                        };
+                        if (!hasLocationPermission()) {
+                            pendingLocationAction = capture;
+                            locationPermissionLauncher.launch(new String[]{
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                            });
+                            return;
+                        }
+                        capture.run();
+                    }
+
+                    @Override
                     public void onGasEmergencyChanged(@NonNull String gasNumber) {
                         gasEmergencyNumber = gasNumber == null ? "" : gasNumber.trim();
                         if (binding == null || isFinishing() || isDestroyed()) return;
@@ -494,12 +544,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         ConstraintSet startSet = binding.motionRoot.getConstraintSet(R.id.start);
         if (startSet != null) {
             startSet.constrainHeight(R.id.sheet_card, collapsedHeight);
-            startSet.setMargin(R.id.map_card, ConstraintSet.BOTTOM, mapBottomMargin);
+            startSet.setMargin(R.id.map_section_container, ConstraintSet.BOTTOM, mapBottomMargin);
             binding.motionRoot.updateState(R.id.start, startSet);
         }
         ConstraintSet endSet = binding.motionRoot.getConstraintSet(R.id.end);
         if (endSet != null) {
-            endSet.setMargin(R.id.map_card, ConstraintSet.BOTTOM, mapBottomMargin);
+            endSet.setMargin(R.id.map_section_container, ConstraintSet.BOTTOM, mapBottomMargin);
             binding.motionRoot.updateState(R.id.end, endSet);
         }
         binding.motionRoot.requestLayout();
@@ -613,6 +663,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         }
 
+        // قسم ديناميكي جديد مضاف من السيرفر (أو شريحة غير ظاهرة في الشريط الثابت)
         suppressChipListener = true;
         binding.chipGroupFilters.clearCheck();
         suppressChipListener = false;
@@ -697,7 +748,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             onAuthorized.run();
             return;
         }
-        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
                 .setTitle("تسجيل الدخول بحساب جوجل")
                 .setMessage("لإضافة نشاطك التجاري أو تعديل منتجاتك وأسعارك وطلب التوثيق، سجّل الدخول بحساب جوجل (بدون كلمات مرور).")
@@ -724,10 +774,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .addOnSuccessListener(authResult -> {
                     if (isFinishing() || isDestroyed()) return;
                     isAdminFromServer = false;
+                    if (dynamicHelper != null) dynamicHelper.resetAdminState();
                     updateAccountUi();
                     syncServerSession();
                     loadMyBusinesses(false);
                     loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
+                    if (dynamicHelper != null) dynamicHelper.loadCityReports(false);
                     toast("تم تسجيل الدخول بنجاح");
                     if (pendingPostLoginAction != null) {
                         Runnable next = pendingPostLoginAction;
@@ -744,6 +796,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void signOutGoogle() {
         isAdminFromServer = false;
+        if (dynamicHelper != null) dynamicHelper.resetAdminState();
         myBusinesses.clear();
         if (googleSignInClient != null) {
             googleSignInClient.signOut();
@@ -759,7 +812,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void updateAccountUi() {
-        if (binding == null || isFinishing() || isDestroyed()) return;
         FirebaseUser user = auth.getCurrentUser();
         boolean googleUser = user != null && !user.isAnonymous();
 
@@ -871,6 +923,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         dynamicHelper.refreshAppConfig(false);
         loadServicesByCategory(currentCategory);
         dynamicHelper.loadCityAlerts(false);
+        dynamicHelper.loadCityReports(false);
     }
 
     // ==================== الخريطة ====================
@@ -885,7 +938,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     @Override
     public void onMapReady(@NonNull GoogleMap map) {
-        if (isFinishing() || isDestroyed()) return;
         this.googleMap = map;
         map.getUiSettings().setCompassEnabled(true);
         map.getUiSettings().setRotateGesturesEnabled(true);
@@ -900,16 +952,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         }
 
+        map.setOnInfoWindowClickListener(marker -> {
+            Object tag = marker.getTag();
+            if (tag instanceof ShabramantDynamicHelper.SectionItem) {
+                showReportDetailBottomSheet((ShabramantDynamicHelper.SectionItem) tag);
+            } else if (tag instanceof ServiceItem) {
+                showBusinessProfileDialog((ServiceItem) tag);
+            }
+        });
+
         flyCameraTo(SHABRAMANT_CENTER, 14.8f, 45f, 15f);
-        if (!displayedServices.isEmpty()) {
+        if (!displayedServices.isEmpty() || !approvedReports.isEmpty()) {
             renderMarkersOnly(displayedServices);
-        } else if (!hasLoadedOnce) {
-            initialLoadData();
         }
     }
 
     private void flyCameraTo(LatLng target, float zoom, float tilt, float bearing) {
-        if (googleMap == null || isFinishing() || isDestroyed()) return;
+        if (googleMap == null) return;
         CameraPosition position = new CameraPosition.Builder()
                 .target(target)
                 .zoom(zoom)
@@ -948,6 +1007,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             dynamicHelper.refreshAppConfig(false);
             loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
             dynamicHelper.loadCityAlerts(false);
+            dynamicHelper.loadCityReports(false);
             if (isSignedInWithGoogle()) {
                 syncServerSession();
                 loadMyBusinesses(false);
@@ -1384,6 +1444,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void applyLoadedServices(List<ServiceItem> items, boolean updateSyncTime) {
         loadedServices.clear();
         loadedServices.addAll(items);
+        // ترتيب الموثق أولاً ثم المفتوح حالياً
         Collections.sort(loadedServices, (a, b) -> {
             if (a.verified != b.verified) return a.verified ? -1 : 1;
             boolean aOpen = Boolean.TRUE.equals(a.isOpen);
@@ -1459,7 +1520,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void applyLocalFiltersAndRender() {
-        if (binding == null || isFinishing() || isDestroyed()) return;
         List<ServiceItem> sourceList = new ArrayList<>();
 
         if (favoritesOnlyMode) {
@@ -1514,6 +1574,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             addAnimatedServiceCard(item, count * 35L);
         }
 
+        // عرض بطاقات بورصة الأسعار ونتائج الأقسام الراجعة من Gemini بعد removeAllViews حتى لا تُحذف
         boolean hasExtrasRendered = false;
         if (showingAssistantResults && !favoritesOnlyMode && lastAssistantExtrasJson != null) {
             dynamicHelper.handleAssistantResponseExtras(
@@ -1545,7 +1606,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void renderMarkersOnly(List<ServiceItem> items) {
-        if (googleMap == null || isFinishing() || isDestroyed()) return;
+        if (googleMap == null) return;
         googleMap.clear();
         for (ServiceItem item : items) {
             if (item.position != null) {
@@ -1555,10 +1616,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 if (item.verified && item.isOpen != null) {
                     statusText = "موثق ✓ • " + statusText;
                 }
-                googleMap.addMarker(new MarkerOptions()
+                Marker m = googleMap.addMarker(new MarkerOptions()
                         .position(item.position)
                         .title(item.name)
-                        .snippet(statusText));
+                        .snippet(statusText + " • اضغط للتفاصيل"));
+                if (m != null) m.setTag(item);
+            }
+        }
+        for (ShabramantDynamicHelper.SectionItem report : approvedReports) {
+            if (report.hasLocation()) {
+                String st = report.status.toLowerCase(Locale.ROOT);
+                float hue = "in_progress".equals(st) ? BitmapDescriptorFactory.HUE_AZURE
+                        : ("resolved".equals(st) ? BitmapDescriptorFactory.HUE_GREEN
+                        : BitmapDescriptorFactory.HUE_ORANGE);
+                String snippet = ShabramantDynamicHelper.reportStatusLabelAr(report.status)
+                        + (report.type.isEmpty() ? "" : " • " + report.type)
+                        + " • اضغط للتفاصيل";
+                Marker rm = googleMap.addMarker(new MarkerOptions()
+                        .position(new LatLng(report.lat, report.lng))
+                        .title("بلاغ: " + report.bestHeading())
+                        .snippet(snippet)
+                        .icon(BitmapDescriptorFactory.defaultMarker(hue)));
+                if (rm != null) rm.setTag(report);
             }
         }
     }
@@ -1577,6 +1656,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(14), dp(12), dp(14), dp(12));
 
+        // صف العنوان + الشعار + زر المفضلة
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1610,6 +1690,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         tvName.setTextColor(primaryTextColor());
         titleCol.addView(tvName);
 
+        // صف الشارات (موثق / مفتوح / مغلق / توصيل)
         HorizontalScrollView badgesScroll = new HorizontalScrollView(this);
         badgesScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout badgesRow = new LinearLayout(this);
@@ -1647,6 +1728,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         container.addView(topRow);
 
+        // البيانات الوصفية المختصرة
         StringBuilder meta = new StringBuilder();
         meta.append(getCategoryLabel(item.category));
         if (item.rating > 0) {
@@ -1672,6 +1754,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         tvMeta.setTextColor(secondaryTextColor());
         container.addView(tvMeta);
 
+        // معاينة أول منتجين/أسعار
         if (!item.products.isEmpty()) {
             StringBuilder pPreview = new StringBuilder("أبرز المنتجات: ");
             int limit = Math.min(2, item.products.size());
@@ -1692,6 +1775,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             container.addView(tvProducts);
         }
 
+        // صف الأزرار القابل للتمرير أفقياً لمنع القص على الشاشات الصغيرة
         HorizontalScrollView actionsScroll = new HorizontalScrollView(this);
         actionsScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout actionsRow = new LinearLayout(this);
@@ -1779,7 +1863,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return gd;
     }
 
-    // ==================== نافذة بروفايل النشاط التجاري المتكامل ====================
+    // ==================== نافذة بروفايل النشاط التجاري المتكامل (BottomSheet بدون تعديل Manifest) ====================
 
     private void showBusinessProfileDialog(ServiceItem item) {
         if (isFinishing() || isDestroyed()) return;
@@ -1815,11 +1899,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
 
+        // صورة الغلاف
         if (!item.coverUrl.isEmpty()) {
             sb.cardProfileCover.setVisibility(View.VISIBLE);
             Glide.with(this).load(item.coverUrl).centerCrop().into(sb.ivProfileCover);
         }
 
+        // الشعار أو الحرف الافتراضي
         if (!item.logoUrl.isEmpty()) {
             sb.tvProfileLogoFallback.setVisibility(View.GONE);
             sb.ivProfileLogo.setVisibility(View.VISIBLE);
@@ -1831,6 +1917,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sb.ivProfileLogo.setVisibility(View.GONE);
         }
 
+        // العنوان والقسم والتقييم
         sb.tvProfileName.setText(item.name);
         sb.tvProfileName.setTextColor(primaryTextColor());
         sb.tvProfileCategory.setText(getCategoryLabel(item.category));
@@ -1841,12 +1928,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sb.tvProfileRating.setVisibility(View.VISIBLE);
         }
 
+        // زر المفضلة داخل البروفايل
         updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
         sb.btnProfileFav.setOnClickListener(v -> {
             toggleFavorite(item);
             updateProfileFavButton(sb.btnProfileFav, favoriteIds.contains(item.id));
         });
 
+        // الشارات
         if (item.verified) sb.llProfileBadges.addView(createBadgeView("موثق ✓", "#DCFCE7", "#166534"));
         if ("pending".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("قيد المراجعة", "#FEF3C7", "#92400E"));
         if ("rejected".equals(item.status)) sb.llProfileBadges.addView(createBadgeView("مرفوض", "#FEE2E2", "#991B1B"));
@@ -1859,6 +1948,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (item.delivery) sb.llProfileBadges.addView(createBadgeView("توصيل متاح", "#DBEAFE", "#1E40AF"));
         sb.scrollProfileBadges.setVisibility(sb.llProfileBadges.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
+        // أزرار الإجراءات السريعة
         if (!item.phone.trim().isEmpty()) {
             sb.btnProfileCall.setVisibility(View.VISIBLE);
             sb.btnProfileCall.setOnClickListener(v -> dialNumber(item.phone));
@@ -1882,6 +1972,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
         sb.btnProfileShare.setOnClickListener(v -> shareBusiness(item));
 
+        // سبب الرفض أو الإيقاف
         if (!item.rejectionReason.isEmpty() && ("rejected".equals(item.status) || "suspended".equals(item.status))) {
             sb.cardProfileStatusNote.setVisibility(View.VISIBLE);
             sb.cardProfileStatusNote.setCardBackgroundColor(
@@ -1891,6 +1982,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sb.tvProfileStatusNote.setTextColor(primaryTextColor());
         }
 
+        // بطاقة المعلومات والتواصل
         applyCardTheme(sb.cardProfileInfo);
         sb.tvProfileInfoTitle.setTextColor(primaryTextColor());
         int dividerColor = isNightMode() ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
@@ -1924,6 +2016,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
         sb.cardProfileInfo.setVisibility(sb.llProfileInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
+        // بطاقة المنتجات والأسعار
         if (!item.products.isEmpty()) {
             applyCardTheme(sb.cardProfileProducts);
             sb.tvProfileProductsTitle.setTextColor(primaryTextColor());
@@ -1971,6 +2064,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sb.cardProfileProducts.setVisibility(View.VISIBLE);
         }
 
+        // أزرار أسفل البروفايل
         if (item.position != null) {
             sb.btnProfileMap.setVisibility(View.VISIBLE);
             sb.btnProfileMap.setOnClickListener(v -> {
@@ -2057,6 +2151,301 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         parent.addView(row);
     }
 
+    // ==================== بطاقة البلاغات المعتمدة ونافذة تفاصيل البلاغ ====================
+
+    private void initReportCardControls() {
+        binding.cardCityReports.setOnClickListener(v -> {
+            if (!approvedReports.isEmpty()) {
+                showReportDetailBottomSheet(approvedReports.get(currentReportCardIndex));
+            }
+        });
+        binding.tvReportCounter.setOnClickListener(v -> {
+            if (approvedReports.size() > 1) {
+                currentReportCardIndex = (currentReportCardIndex + 1) % approvedReports.size();
+                updateReportCardUi();
+            }
+        });
+        binding.btnReportViewAll.setOnClickListener(v ->
+                dynamicHelper.showApprovedReportsListDialog("all"));
+    }
+
+    private void updateReportCardUi() {
+        if (binding == null) return;
+        if (approvedReports.isEmpty()) {
+            binding.cardCityReports.setVisibility(View.GONE);
+            return;
+        }
+        if (currentReportCardIndex < 0 || currentReportCardIndex >= approvedReports.size()) {
+            currentReportCardIndex = 0;
+        }
+        ShabramantDynamicHelper.SectionItem report = approvedReports.get(currentReportCardIndex);
+        applyCardTheme(binding.cardCityReports);
+
+        String st = report.status.toLowerCase(Locale.ROOT);
+        boolean night = isNightMode();
+        String accentHex = "in_progress".equals(st) ? (night ? "#8AB4F8" : "#1A73E8")
+                : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#0F6E56")
+                : (night ? "#FBBF24" : "#D97706"));
+        String pillBgHex = "in_progress".equals(st) ? (night ? "#1E3A5F" : "#DBEAFE")
+                : ("resolved".equals(st) ? (night ? "#0F4C3C" : "#DCFCE7")
+                : (night ? "#3B2A10" : "#FEF3C7"));
+        String pillTextHex = "in_progress".equals(st) ? (night ? "#93C5FD" : "#1E40AF")
+                : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#166534")
+                : (night ? "#FCD34D" : "#92400E"));
+        int iconRes = "resolved".equals(st) ? android.R.drawable.checkbox_on_background
+                : ("in_progress".equals(st) ? android.R.drawable.ic_menu_recent_history
+                : android.R.drawable.ic_dialog_alert);
+
+        binding.vReportAccentBar.setBackgroundColor(Color.parseColor(accentHex));
+        binding.cardReportIconBg.setCardBackgroundColor(Color.parseColor(pillBgHex));
+        binding.ivReportIcon.setImageResource(iconRes);
+        ImageViewCompat.setImageTintList(binding.ivReportIcon, ColorStateList.valueOf(Color.parseColor(pillTextHex)));
+
+        binding.tvReportStatusPill.setText(ShabramantDynamicHelper.reportStatusLabelAr(report.status));
+        binding.tvReportStatusPill.setTextColor(Color.parseColor(pillTextHex));
+        binding.tvReportStatusPill.setBackground(createPillBackground(pillBgHex));
+
+        String dateStr = ShabramantDynamicHelper.formatReportFriendlyDate(
+                !report.updatedAt.isEmpty() ? report.updatedAt : report.createdAt);
+        StringBuilder meta = new StringBuilder();
+        if (report.pinned) meta.append("عاجل • ");
+        if (!report.type.isEmpty()) meta.append(report.type);
+        if (!dateStr.isEmpty()) {
+            if (meta.length() > 0) meta.append(" • ");
+            meta.append(dateStr);
+        }
+        binding.tvReportTypeMeta.setText(meta.length() > 0 ? meta.toString() : "شبرامنت");
+
+        binding.tvReportCardTitle.setText(report.bestHeading());
+        String sub = !report.adminNote.isEmpty()
+                ? "رد الإدارة: " + report.adminNote
+                : (!report.bestLocation().isEmpty() ? report.bestLocation()
+                : (!report.bestContent().isEmpty() ? report.bestContent() : "اضغط لعرض التفاصيل"));
+        binding.tvReportCardSub.setText(sub);
+
+        if (approvedReports.size() > 1) {
+            binding.tvReportCounter.setVisibility(View.VISIBLE);
+            binding.tvReportCounter.setText((currentReportCardIndex + 1) + " / " + approvedReports.size());
+            binding.tvReportCounter.setTextColor(primaryTextColor());
+            binding.tvReportCounter.setBackground(createPillBackground(night ? "#242B35" : "#E5E7EB"));
+        } else {
+            binding.tvReportCounter.setVisibility(View.GONE);
+        }
+
+        binding.cardCityReports.setVisibility(View.VISIBLE);
+    }
+
+    private void showReportDetailBottomSheet(@NonNull ShabramantDynamicHelper.SectionItem report) {
+        if (isFinishing() || isDestroyed()) return;
+
+        BottomSheetDialog sheetDialog = new BottomSheetDialog(this);
+        BottomSheetReportDetailsBinding rb = BottomSheetReportDetailsBinding.inflate(getLayoutInflater());
+        sheetDialog.setContentView(rb.getRoot());
+
+        boolean night = isNightMode();
+        int sheetBgFallback = night ? Color.parseColor("#151A22") : Color.parseColor("#FFFFFF");
+        int sheetBg = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
+        GradientDrawable topRounded = new GradientDrawable();
+        topRounded.setColor(sheetBg);
+        float topR = dp(24);
+        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+        rb.bsReportRoot.setBackground(topRounded);
+
+        int handleColor = night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
+        rb.bsReportHandle.setBackground(createPillBackground(String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
+
+        ViewCompat.setOnApplyWindowInsetsListener(rb.bsReportRoot, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            rb.bsReportScrollContent.setPadding(dp(18), dp(4), dp(18), sysBars.bottom + dp(20));
+            return insets;
+        });
+
+        sheetDialog.setOnShowListener(d -> {
+            View bottomSheet = sheetDialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                bottomSheet.setBackgroundColor(Color.TRANSPARENT);
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                behavior.setSkipCollapsed(true);
+            }
+        });
+
+        if (!report.imageUrl.isEmpty()) {
+            rb.cardReportCover.setVisibility(View.VISIBLE);
+            Glide.with(this).load(report.imageUrl).centerCrop().into(rb.ivReportCover);
+        }
+
+        String st = report.status.toLowerCase(Locale.ROOT);
+        String pillBgHex = "in_progress".equals(st) ? (night ? "#1E3A5F" : "#DBEAFE")
+                : ("resolved".equals(st) ? (night ? "#0F4C3C" : "#DCFCE7")
+                : (night ? "#3B2A10" : "#FEF3C7"));
+        String pillTextHex = "in_progress".equals(st) ? (night ? "#93C5FD" : "#1E40AF")
+                : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#166534")
+                : (night ? "#FCD34D" : "#92400E"));
+        int iconRes = "resolved".equals(st) ? android.R.drawable.checkbox_on_background
+                : ("in_progress".equals(st) ? android.R.drawable.ic_menu_recent_history
+                : android.R.drawable.ic_dialog_alert);
+
+        rb.cardReportDetailIconBg.setCardBackgroundColor(Color.parseColor(pillBgHex));
+        rb.ivReportDetailIcon.setImageResource(iconRes);
+        ImageViewCompat.setImageTintList(rb.ivReportDetailIcon, ColorStateList.valueOf(Color.parseColor(pillTextHex)));
+
+        rb.tvReportDetailTitle.setText(report.bestHeading());
+        rb.tvReportDetailTitle.setTextColor(primaryTextColor());
+
+        String dateStr = ShabramantDynamicHelper.formatReportFriendlyDate(
+                !report.updatedAt.isEmpty() ? report.updatedAt : report.createdAt);
+        StringBuilder meta = new StringBuilder();
+        if (!report.type.isEmpty()) meta.append(report.type);
+        if (!report.bestLocation().isEmpty()) {
+            if (meta.length() > 0) meta.append(" • ");
+            meta.append(report.bestLocation());
+        }
+        if (!dateStr.isEmpty()) {
+            if (meta.length() > 0) meta.append(" • ");
+            meta.append(dateStr);
+        }
+        rb.tvReportDetailMeta.setText(meta.length() > 0 ? meta.toString() : "شبرامنت");
+        rb.tvReportDetailMeta.setTextColor(secondaryTextColor());
+
+        rb.llReportDetailBadges.addView(createBadgeView(
+                ShabramantDynamicHelper.reportStatusLabelAr(report.status), pillBgHex, pillTextHex));
+        if (report.pinned) {
+            rb.llReportDetailBadges.addView(createBadgeView(
+                    "عاجل ومثبّت", night ? "#3B1D1E" : "#FEE2E2", night ? "#FCA5A5" : "#991B1B"));
+        }
+        if (!report.type.isEmpty()) {
+            rb.llReportDetailBadges.addView(createBadgeView(
+                    report.type, night ? "#242B35" : "#F1F5F9", night ? "#E6EAF0" : "#334155"));
+        }
+        if (report.hasLocation()) {
+            rb.llReportDetailBadges.addView(createBadgeView(
+                    "على الخريطة", night ? "#1E3A5F" : "#DBEAFE", night ? "#93C5FD" : "#1E40AF"));
+        }
+
+        if (report.hasLocation()) {
+            rb.btnReportDirections.setVisibility(View.VISIBLE);
+            rb.btnReportDirections.setOnClickListener(v -> openReportDirections(report));
+        }
+        if (!report.phone.isEmpty()) {
+            rb.btnReportCall.setVisibility(View.VISIBLE);
+            rb.btnReportCall.setOnClickListener(v -> dialNumber(report.phone));
+        }
+        String wa = !report.whatsapp.isEmpty() ? report.whatsapp : report.phone;
+        if (!wa.isEmpty()) {
+            rb.btnReportWhatsapp.setVisibility(View.VISIBLE);
+            rb.btnReportWhatsapp.setOnClickListener(v -> openWhatsApp(wa, "بلاغ: " + report.bestHeading()));
+        }
+        rb.btnReportShare.setOnClickListener(v -> shareReport(report));
+
+        if (!report.adminNote.isEmpty()) {
+            rb.cardReportAdminNote.setVisibility(View.VISIBLE);
+            rb.cardReportAdminNote.setCardBackgroundColor(
+                    Color.parseColor(night ? "#0F4C3C" : "#E1F5EE"));
+            rb.tvReportAdminNoteTitle.setTextColor(accentGreenTextColor());
+            rb.tvReportAdminNote.setText(report.adminNote);
+            rb.tvReportAdminNote.setTextColor(primaryTextColor());
+        }
+
+        applyCardTheme(rb.cardReportInfo);
+        rb.tvReportInfoTitle.setTextColor(primaryTextColor());
+        int dividerColor = night ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
+
+        String content = report.bestContent();
+        if (!content.isEmpty()) {
+            addProfileInfoRow(rb.llReportInfoRows, "تفاصيل البلاغ", content, dividerColor, null);
+        }
+        if (!report.type.isEmpty()) {
+            addProfileInfoRow(rb.llReportInfoRows, "تصنيف البلاغ", report.type, dividerColor, null);
+        }
+        String loc = report.bestLocation();
+        if (!loc.isEmpty()) {
+            String locText = loc;
+            Location refLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
+            if (refLoc != null && report.hasLocation()) {
+                float[] res = new float[1];
+                Location.distanceBetween(refLoc.getLatitude(), refLoc.getLongitude(),
+                        report.lat, report.lng, res);
+                locText += " (" + formatDistance(res[0]) + ")";
+            }
+            addProfileInfoRow(rb.llReportInfoRows, "الموقع (اضغط للنسخ)", locText, dividerColor,
+                    () -> copyToClipboard("موقع البلاغ", loc));
+        }
+        if (!report.phone.isEmpty()) {
+            addProfileInfoRow(rb.llReportInfoRows, "هاتف المتابعة (اضغط للنسخ)", report.phone, dividerColor,
+                    () -> copyToClipboard("رقم الهاتف", report.phone));
+        }
+        if (!dateStr.isEmpty()) {
+            addProfileInfoRow(rb.llReportInfoRows, "آخر تحديث", dateStr, dividerColor, null);
+        }
+        rb.cardReportInfo.setVisibility(rb.llReportInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+
+        if (report.hasLocation()) {
+            rb.btnReportShowMap.setVisibility(View.VISIBLE);
+            rb.btnReportShowMap.setOnClickListener(v -> {
+                sheetDialog.dismiss();
+                binding.motionRoot.transitionToStart();
+                flyCameraTo(new LatLng(report.lat, report.lng), 17f, 52f, 20f);
+            });
+        }
+        if (isAdminUser(auth.getCurrentUser())) {
+            rb.btnReportAdminEdit.setVisibility(View.VISIBLE);
+            rb.btnReportAdminEdit.setOnClickListener(v -> {
+                sheetDialog.dismiss();
+                dynamicHelper.openAdminEditReport(report);
+            });
+        }
+
+        rb.btnReportClose.setTextColor(primaryTextColor());
+        rb.btnReportClose.setStrokeColor(ColorStateList.valueOf(
+                night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1")));
+        rb.btnReportClose.setOnClickListener(v -> sheetDialog.dismiss());
+
+        sheetDialog.show();
+    }
+
+    private void openReportDirections(@NonNull ShabramantDynamicHelper.SectionItem report) {
+        if (!report.hasLocation()) return;
+        try {
+            Uri navUri = Uri.parse("google.navigation:q=" + report.lat + "," + report.lng);
+            Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
+            mapIntent.setPackage("com.google.android.apps.maps");
+            if (mapIntent.resolveActivity(getPackageManager()) != null) {
+                startActivity(mapIntent);
+            } else {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/dir/?api=1&destination="
+                                + report.lat + "," + report.lng)));
+            }
+        } catch (ActivityNotFoundException e) {
+            toast("لا يوجد تطبيق خرائط أو متصفح لفتح الاتجاهات");
+        }
+    }
+
+    private void shareReport(@NonNull ShabramantDynamicHelper.SectionItem report) {
+        String appName = (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+        StringBuilder sb = new StringBuilder();
+        sb.append(report.bestHeading())
+                .append(" (").append(ShabramantDynamicHelper.reportStatusLabelAr(report.status)).append(")\n");
+        if (!report.type.isEmpty()) sb.append("النوع: ").append(report.type).append("\n");
+        if (!report.bestContent().isEmpty()) sb.append(report.bestContent()).append("\n");
+        if (!report.bestLocation().isEmpty()) sb.append("الموقع: ").append(report.bestLocation()).append("\n");
+        if (report.hasLocation()) {
+            sb.append("الخريطة: https://maps.google.com/?q=").append(report.lat).append(",").append(report.lng).append("\n");
+        }
+        sb.append("\nعبر تطبيق ").append(appName);
+
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString().trim());
+        try {
+            startActivity(Intent.createChooser(sendIntent, "مشاركة البلاغ"));
+        } catch (ActivityNotFoundException e) {
+            toast("تعذر فتح قائمة المشاركة");
+        }
+    }
+
     // ==================== نشاطي التجاري وبروفايلي (عبر السيرفر get_my_businesses) ====================
 
     private void loadMyBusinesses(boolean openDialogAfter) {
@@ -2070,7 +2459,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, true, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
                 myBusinesses.clear();
                 myBusinesses.addAll(parsePlacesArray(json.optJSONArray("businesses")));
@@ -2082,7 +2470,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
                 if (openDialogAfter) {
                     toast(message.isEmpty() ? "تعذر جلب بيانات نشاطك حالياً" : message);
                 }
@@ -2113,7 +2500,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void renderMyBusinessDialog() {
-        if (isFinishing() || isDestroyed()) return;
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2273,17 +2659,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, true, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
                 toast(newOpenState ? "تم تحديث الحالة إلى: مفتوح الآن" : "تم تحديث الحالة إلى: مغلق");
-                if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                if (parentDialog != null) parentDialog.dismiss();
                 loadMyBusinesses(true);
                 loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
             }
 
             @Override
             public void onError(String message) {
-                if (!isFinishing() && !isDestroyed()) toast(message);
+                toast(message);
             }
         });
     }
@@ -2291,7 +2676,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     // ==================== نموذج إضافة / تعديل نشاط تجاري ====================
 
     private void showBusinessFormDialog(ServiceItem existing) {
-        if (isFinishing() || isDestroyed()) return;
         if (!isSignedInWithGoogle()) {
             requireGoogleSignIn(() -> showBusinessFormDialog(existing));
             return;
@@ -2403,6 +2787,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
 
+        // تعبئة البيانات في حالة التعديل
         if (existing != null) {
             etName.setText(existing.name);
             etPhone.setText(existing.phone);
@@ -2430,11 +2815,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         form.addView(etDescription);
         form.addView(etHours);
         form.addView(etProducts);
+        // إخفاء حقول الرابط افتراضياً (الرفع من المعرض يملأها تلقائياً)
         etLogoUrl.setVisibility(View.GONE);
         etCoverUrl.setVisibility(View.GONE);
         pendingLogoSavedUrl = existing != null ? existing.logoUrl : "";
         pendingCoverSavedUrl = existing != null ? existing.coverUrl : "";
 
+        // قسم رفع ومعاينة الشعار (Logo)
         TextView tvLogoLabel = new TextView(this);
         tvLogoLabel.setText("شعار النشاط");
         tvLogoLabel.setTextSize(12.5f);
@@ -2475,6 +2862,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         logoRow.addView(ivLogoPreview);
         logoRow.addView(btnPickLogo);
 
+        // قسم رفع ومعاينة الغلاف (Cover)
         TextView tvCoverLabel = new TextView(this);
         tvCoverLabel.setText("صورة الغلاف");
         tvCoverLabel.setTextSize(12.5f);
@@ -2515,6 +2903,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         coverRow.addView(ivCoverPreview);
         coverRow.addView(btnPickCover);
 
+        // زر اختياري فقط لو احتجت لصق رابط جاهز بدل الرفع
         TextView tvToggleUrls = new TextView(this);
         tvToggleUrls.setText("لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
         tvToggleUrls.setTextSize(11.5f);
@@ -2557,7 +2946,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         dialog.setOnDismissListener(d -> {
             activeBusinessFormDialog = null;
             activeImageUploads = 0;
-            clearPendingImageRefs();
         });
 
         dialog.show();
@@ -2628,9 +3016,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sendBackendRequest(payload, true, new BackendCallback() {
                 @Override
                 public void onSuccess(JSONObject json) {
-                    if (isFinishing() || isDestroyed()) return;
                     captureAdminFlag(json);
-                    if (dialog.isShowing()) dialog.dismiss();
+                    dialog.dismiss();
                     toast(json.optString("reply_ar",
                             existing == null
                                     ? "تم إرسال نشاطك بنجاح وسيُراجع قريباً"
@@ -2641,24 +3028,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                 @Override
                 public void onError(String message) {
-                    if (isFinishing() || isDestroyed()) return;
-                    View pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (pos != null) pos.setEnabled(true);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                     toast(message);
                 }
             });
         });
-    }
-
-    private void clearPendingImageRefs() {
-        pendingLogoUrlInput = null;
-        pendingCoverUrlInput = null;
-        pendingLogoPreview = null;
-        pendingCoverPreview = null;
-        pendingLogoStatus = null;
-        pendingCoverStatus = null;
-        pendingPickLogoBtn = null;
-        pendingPickCoverBtn = null;
     }
 
     // ==================== لوحة الإدارة والتوثيق + مركز الإدارة الديناميكية ====================
@@ -2679,7 +3053,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, true, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
                 List<ServiceItem> items = parsePlacesArray(json.optJSONArray("businesses"));
                 renderAdminListDialog(statusFilter, items);
@@ -2687,15 +3060,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onError(String message) {
-                if (!isFinishing() && !isDestroyed()) {
-                    toast(message.isEmpty() ? "تعذر قراءة طلبات الإدارة" : message);
-                }
+                toast(message.isEmpty() ? "تعذر قراءة طلبات الإدارة" : message);
             }
         });
     }
 
     private void renderAdminListDialog(String currentFilter, List<ServiceItem> items) {
-        if (isFinishing() || isDestroyed()) return;
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2704,6 +3074,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         AlertDialog[] holder = new AlertDialog[1];
 
+        // زر فتح مركز الإدارة الديناميكية الكامل
         MaterialButton btnDynamicHub = createActionButton(
                 "مركز الإدارة الديناميكية (الأقسام • البورصة • التنبيهات • الإعدادات)",
                 "#0F6E56", "#FFFFFF");
@@ -2717,6 +3088,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
         box.addView(btnDynamicHub);
 
+        // أزرار تبديل الفلتر الإداري
         HorizontalScrollView fScroll = new HorizontalScrollView(this);
         fScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout fRow = new LinearLayout(this);
@@ -2916,20 +3288,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, true, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
                 String msg = (successMsg != null && !successMsg.isEmpty())
                         ? successMsg
                         : json.optString("reply_ar", "تم تنفيذ قرار الإدارة");
                 toast(msg);
-                if (parentDialog != null && parentDialog.isShowing()) parentDialog.dismiss();
+                if (parentDialog != null) parentDialog.dismiss();
                 loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
                 showAdminPanelDialog(currentFilter);
             }
 
             @Override
             public void onError(String message) {
-                if (!isFinishing() && !isDestroyed()) toast(message);
+                toast(message);
             }
         });
     }
@@ -2954,7 +3325,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, true, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
             }
 
@@ -3171,7 +3541,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void initTts() {
         tts = new TextToSpeech(this, status -> {
-            if (isFinishing() || isDestroyed()) return;
             if (status == TextToSpeech.SUCCESS) {
                 int res = tts.setLanguage(Locale.forLanguageTag("ar-EG"));
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -3217,7 +3586,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 @Override public void onEndOfSpeech() { stopPulse(); }
                 @Override public void onError(int error) {
                     stopPulse();
-                    if (binding != null) binding.tvStatus.setText("حاول التحدث مرة أخرى");
+                    binding.tvStatus.setText("حاول التحدث مرة أخرى");
                 }
                 @Override public void onResults(Bundle results) {
                     stopPulse();
@@ -3247,7 +3616,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void stopPulse() {
         isListening = false;
-        if (binding == null || isFinishing() || isDestroyed()) return;
         binding.fabVoice.setText("اسأل");
         binding.fabVoice.animate().scaleX(1f).scaleY(1f).setDuration(200).start();
     }
@@ -3281,7 +3649,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         sendBackendRequest(payload, false, new BackendCallback() {
             @Override
             public void onSuccess(JSONObject json) {
-                if (isFinishing() || isDestroyed()) return;
                 captureAdminFlag(json);
                 String reply = json.optString("reply_ar", "مفيش نتيجة مطابقة دلوقتي في الدليل.");
                 LatLng target = null;
@@ -3320,9 +3687,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onError(String message) {
-                if (!isFinishing() && !isDestroyed()) {
-                    showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
-                }
+                showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
             }
         });
     }
@@ -3491,7 +3856,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void showAssistantReply(String reply, LatLng target, String statusOverride) {
-        if (binding == null || isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed()) return;
         if (statusOverride != null && !statusOverride.trim().isEmpty()) {
             binding.tvStatus.setText(statusOverride);
         }
@@ -3659,7 +4024,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void showSimpleDialog(String title, String message) {
-        if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
@@ -3668,7 +4032,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void toast(String msg) {
-        if (isFinishing() || isDestroyed()) return;
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
@@ -3729,7 +4092,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 sendBackendRequest(payload, true, new BackendCallback() {
                     @Override
                     public void onSuccess(JSONObject json) {
-                        if (isFinishing() || isDestroyed()) return;
                         finishUploadUi(pickBtn);
                         String uploadedUrl = firstNonEmpty(
                                 optCleanString(json, "url"),
@@ -3765,7 +4127,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                     @Override
                     public void onError(String message) {
-                        if (isFinishing() || isDestroyed()) return;
                         finishUploadUi(pickBtn);
                         restorePreview(targetPreview, fallbackUrl);
                         if (targetStatus != null) {
@@ -3851,11 +4212,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     @Override
     protected void onDestroy() {
-        clearPendingImageRefs();
-        if (activeBusinessFormDialog != null && activeBusinessFormDialog.isShowing()) {
-            activeBusinessFormDialog.dismiss();
-        }
-        activeBusinessFormDialog = null;
+        super.onDestroy();
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
             speechRecognizer = null;
@@ -3865,6 +4222,5 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tts.shutdown();
             tts = null;
         }
-        super.onDestroy();
     }
 }
