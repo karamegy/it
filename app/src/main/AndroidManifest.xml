@@ -27,6 +27,8 @@
     <application
         android:name=".ShabramantApp"
         android:allowBackup="true"
+        android:icon="@drawable/logo"
+        android:roundIcon="@drawable/logo"
         android:label="شبرامنت لايف"
         android:supportsRtl="true"
         android:theme="@style/Theme.ShabramantLive">
