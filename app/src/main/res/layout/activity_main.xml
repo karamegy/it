@@ -155,21 +155,30 @@
                 app:strokeColor="?attr/colorOutlineVariant"
                 app:strokeWidth="1dp">
 
-                <FrameLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
-                    <!-- خلفية الموجات المتوهجة المتحركة حسب نوع البلاغ -->
+                    <!-- خلفية الموجات المتوهجة المتحركة بمقاس محتوى الكارت فقط -->
                     <io.github.karamegy.it.ReportEffectView
                         android:id="@+id/report_effect_bg"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent" />
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        app:layout_constraintBottom_toBottomOf="@id/ll_report_card_content"
+                        app:layout_constraintEnd_toEndOf="@id/ll_report_card_content"
+                        app:layout_constraintStart_toStartOf="@id/ll_report_card_content"
+                        app:layout_constraintTop_toTopOf="@id/ll_report_card_content" />
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:id="@+id/ll_report_card_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="horizontal"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent">
 
                         <!-- شريط لوني جانبي يعبّر عن حالة البلاغ -->
                         <View
@@ -318,7 +327,7 @@
                             </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
-                </FrameLayout>
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- بطاقة الخريطة التفاعلية (عرض دبابيس الأنشطة والبلاغات المعتمدة عبر Maps SDK) -->
