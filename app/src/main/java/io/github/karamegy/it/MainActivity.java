@@ -1580,9 +1580,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         String st = report.status.toLowerCase(Locale.ROOT);
         boolean night = ShabramantModelsAndUtils.isNightMode(this);
-        String accentHex = "in_progress".equals(st) ? (night ? "#8AB4F8" : "#1A73E8")
-                : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#0F6E56")
-                : (night ? "#FBBF24" : "#D97706"));
+        int effectTheme = ReportEffectView.resolveThemeFromReport(
+                report.type, report.bestHeading(), report.status);
+        int effectAccentColor = ReportEffectView.getCardStrokeColor(effectTheme, night);
+        binding.reportEffectBg.setReportTheme(effectTheme);
+        binding.cardCityReports.setStrokeColor(effectAccentColor);
+        binding.cardCityReports.setStrokeWidth(dp(1));
+
         String pillBgHex = "in_progress".equals(st) ? (night ? "#1E3A5F" : "#DBEAFE")
                 : ("resolved".equals(st) ? (night ? "#0F4C3C" : "#DCFCE7")
                 : (night ? "#3B2A10" : "#FEF3C7"));
@@ -1593,7 +1597,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 : ("in_progress".equals(st) ? android.R.drawable.ic_menu_recent_history
                 : android.R.drawable.ic_dialog_alert);
 
-        binding.vReportAccentBar.setBackgroundColor(Color.parseColor(accentHex));
+        binding.vReportAccentBar.setBackgroundColor(effectAccentColor);
         binding.cardReportIconBg.setCardBackgroundColor(Color.parseColor(pillBgHex));
         binding.ivReportIcon.setImageResource(iconRes);
         ImageViewCompat.setImageTintList(binding.ivReportIcon, ColorStateList.valueOf(Color.parseColor(pillTextHex)));
@@ -1909,6 +1913,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private int dp(int value) {
         return ShabramantModelsAndUtils.dp(this, value);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (binding != null) {
+            binding.reportEffectBg.resumeEffect();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (binding != null) {
+            binding.reportEffectBg.pauseEffect();
+        }
     }
 
     @Override
