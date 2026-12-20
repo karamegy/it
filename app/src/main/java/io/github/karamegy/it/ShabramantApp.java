@@ -2,6 +2,8 @@ package io.github.karamegy.it;
 
 import android.app.Application;
 
+import androidx.appcompat.app.AppCompatDelegate;
+
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -21,6 +23,9 @@ public class ShabramantApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+
+        // متابعة وضع النظام تلقائياً (ليلي/نهاري) للواجهة بدون تعليق على وضع ثابت
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
 
         // إنشاء قنوات الإشعارات مبكراً حتى تصل الإشعارات في الخلفية فوراً
         NotificationHelper.createChannels(this);
