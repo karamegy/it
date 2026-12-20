@@ -104,6 +104,8 @@ public class ShabramantDynamicHelper {
         default void onGasEmergencyChanged(@NonNull String gasNumber) {}
         default Location getCurrentLocation() { return null; }
         default boolean isLocalAdmin() { return false; }
+        default boolean hasAdminPermission(@NonNull String perm) { return isLocalAdmin(); }
+        default void onAdminSessionUpdated(boolean isAdmin, boolean isSuperAdmin, @NonNull String role, @NonNull JSONObject permissions) {}
     }
 
     public interface JsonCallback {
@@ -864,8 +866,8 @@ public class ShabramantDynamicHelper {
     }
 
     public void openAdminEditReport(@NonNull SectionItem report) {
-        if (!hasAdminAccess()) {
-            toast("هذه الصلاحية خاصة بالإدارة فقط");
+        if (!hasPermission("reports")) {
+            toast("صلاحية تعديل البلاغات غير مفعّلة لحسابك");
             return;
         }
         showAdminSectionItemForm("city_reports", "بلاغات المواطنين", report);
@@ -1602,8 +1604,8 @@ public class ShabramantDynamicHelper {
     }
 
     public void confirmDeleteBusiness(@NonNull String serviceId, @NonNull String bizName, @NonNull Runnable onDeleted) {
-        if (!hasAdminAccess()) {
-            toast("هذه الصلاحية خاصة بالإدارة فقط");
+        if (!hasPermission("delete")) {
+            toast("صلاحية الحذف النهائي غير مفعّلة لحسابك — تواصل مع المدير العام");
             return;
         }
         new AlertDialog.Builder(activity)
@@ -1632,39 +1634,108 @@ public class ShabramantDynamicHelper {
 
     // ==================== 10) مركز الإدارة الديناميكية (للأدمن فقط) ====================
 
+    public void openAdminSettings() {
+        if (!hasPermission("config")) {
+            toast("صلاحية تعديل إعدادات التطبيق غير مفعّلة لحسابك");
+            return;
+        }
+        fetchAdminConfigAndEdit(false);
+    }
+
+    public void openAdminEmergencyNumbers() {
+        if (!hasPermission("config")) {
+            toast("صلاحية تعديل أرقام الطوارئ غير مفعّلة لحسابك");
+            return;
+        }
+        fetchAdminConfigAndEdit(true);
+    }
+
+    public void openAdminCategories(@NonNull String target) {
+        if (!hasPermission("config")) {
+            toast("صلاحية تعديل الأقسام غير مفعّلة لحسابك");
+            return;
+        }
+        fetchAdminConfigAndManageCategories(target);
+    }
+
+    public void openAdminMarketPrices() {
+        if (!hasPermission("market")) {
+            toast("صلاحية إدارة بورصة الأسعار غير مفعّلة لحسابك");
+            return;
+        }
+        showAdminMarketPricesDialog();
+    }
+
+    public void openAdminSection(@NonNull String section, @NonNull String sectionLabel) {
+        if (!hasPermission(requiredPermForSection(section))) {
+            toast("ليست لديك صلاحية إدارة هذا القسم");
+            return;
+        }
+        showAdminSectionItemsDialog(section, sectionLabel);
+    }
+
+    public void openAdminCustomSectionsChooser() {
+        if (!hasPermission("sections")) {
+            toast("صلاحية إدارة الأقسام المخصصة غير مفعّلة لحسابك");
+            return;
+        }
+        chooseCustomSectionForAdmin();
+    }
+
+    public void openAdminSectionItemForm(@NonNull String section, @NonNull String sectionLabel, SectionItem existing) {
+        if (!hasPermission(requiredPermForSection(section))) {
+            toast("ليست لديك صلاحية تعديل هذا القسم");
+            return;
+        }
+        showAdminSectionItemForm(section, sectionLabel, existing);
+    }
+
     public void showDynamicAdminHubDialog() {
         if (!hasAdminAccess()) {
             toast("هذه اللوحة متاحة لمشرف الدليل فقط");
             return;
         }
-        String[] options = {
-                "إعدادات التطبيق والذكاء الاصطناعي والإعلان",
-                "إدارة أرقام الطوارئ الديناميكية",
-                "إدارة أقسام الخدمات (Services)",
-                "إدارة أقسام البورصة (Market)",
-                "إدارة أقسام المجتمع (Custom Sections)",
-                "إدارة أصناف بورصة الأسعار",
-                "إدارة تنبيهات المدينة (city_alerts)",
-                "إدارة نداءات التبرع بالدم (blood_requests)",
-                "مراجعة بلاغات المواطنين (city_reports)",
-                "إدارة عناصر قسم مخصص آخر"
-        };
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        if (hasPermission("config")) {
+            labels.add("إعدادات التطبيق والذكاء الاصطناعي والإعلان");
+            actions.add(() -> fetchAdminConfigAndEdit(false));
+            labels.add("إدارة أرقام الطوارئ الديناميكية");
+            actions.add(() -> fetchAdminConfigAndEdit(true));
+            labels.add("إدارة أقسام الخدمات (Services)");
+            actions.add(() -> fetchAdminConfigAndManageCategories("services"));
+            labels.add("إدارة أقسام البورصة (Market)");
+            actions.add(() -> fetchAdminConfigAndManageCategories("market"));
+            labels.add("إدارة أقسام المجتمع (Custom Sections)");
+            actions.add(() -> fetchAdminConfigAndManageCategories("sections"));
+        }
+        if (hasPermission("market")) {
+            labels.add("إدارة أصناف بورصة الأسعار");
+            actions.add(this::showAdminMarketPricesDialog);
+        }
+        if (hasPermission("alerts")) {
+            labels.add("إدارة تنبيهات المدينة (city_alerts)");
+            actions.add(() -> showAdminSectionItemsDialog("city_alerts", "تنبيهات المدينة"));
+        }
+        if (hasPermission("blood")) {
+            labels.add("إدارة نداءات التبرع بالدم (blood_requests)");
+            actions.add(() -> showAdminSectionItemsDialog("blood_requests", "نداءات التبرع بالدم"));
+        }
+        if (hasPermission("reports")) {
+            labels.add("مراجعة بلاغات المواطنين (city_reports)");
+            actions.add(() -> showAdminSectionItemsDialog("city_reports", "بلاغات المواطنين"));
+        }
+        if (hasPermission("sections")) {
+            labels.add("إدارة عناصر قسم مخصص آخر");
+            actions.add(this::chooseCustomSectionForAdmin);
+        }
+        if (labels.isEmpty()) {
+            toast("لا توجد صلاحيات مفعّلة في هذا المركز لحسابك حالياً");
+            return;
+        }
         new AlertDialog.Builder(activity)
                 .setTitle("مركز الإدارة الديناميكية")
-                .setItems(options, (d, which) -> {
-                    switch (which) {
-                        case 0: fetchAdminConfigAndEdit(false); break;
-                        case 1: fetchAdminConfigAndEdit(true); break;
-                        case 2: fetchAdminConfigAndManageCategories("services"); break;
-                        case 3: fetchAdminConfigAndManageCategories("market"); break;
-                        case 4: fetchAdminConfigAndManageCategories("sections"); break;
-                        case 5: showAdminMarketPricesDialog(); break;
-                        case 6: showAdminSectionItemsDialog("city_alerts", "تنبيهات المدينة"); break;
-                        case 7: showAdminSectionItemsDialog("blood_requests", "نداءات التبرع بالدم"); break;
-                        case 8: showAdminSectionItemsDialog("city_reports", "بلاغات المواطنين"); break;
-                        case 9: chooseCustomSectionForAdmin(); break;
-                    }
-                })
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .setNegativeButton("إغلاق", null)
                 .show();
     }
@@ -2741,13 +2812,40 @@ public class ShabramantDynamicHelper {
     }
 
     private void captureAdminFlag(JSONObject json) {
+        if (json == null) return;
+        JSONObject profile = json.optJSONObject("profile");
+        Boolean flag = null;
         if (json.has("isAdmin") || json.has("is_admin")) {
-            boolean flag = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+            flag = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
+        } else if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
+            flag = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
+        }
+        if (flag != null) {
             if (flag != isAdminFromServer) {
                 isAdminFromServer = flag;
                 callbacks.onAdminFlagChanged(flag);
             }
+            boolean isSuper = json.optBoolean("isSuperAdmin",
+                    profile != null && profile.optBoolean("isSuperAdmin", false));
+            String role = firstNonEmpty(optCleanString(json, "role"),
+                    profile != null ? optCleanString(profile, "role") : "");
+            JSONObject perms = json.optJSONObject("permissions");
+            if (perms == null && profile != null) perms = profile.optJSONObject("permissions");
+            if (perms != null || !role.isEmpty() || json.has("isSuperAdmin")) {
+                callbacks.onAdminSessionUpdated(flag, isSuper, role, perms != null ? perms : new JSONObject());
+            }
         }
+    }
+
+    private boolean hasPermission(@NonNull String perm) {
+        return callbacks.isLocalAdmin() || callbacks.hasAdminPermission(perm);
+    }
+
+    private String requiredPermForSection(String section) {
+        if ("city_reports".equals(section)) return "reports";
+        if ("city_alerts".equals(section)) return "alerts";
+        if ("blood_requests".equals(section)) return "blood";
+        return "sections";
     }
 
     // ==================== تحليل JSON والافتراضيات ====================
