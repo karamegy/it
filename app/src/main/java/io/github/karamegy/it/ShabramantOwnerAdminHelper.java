@@ -98,6 +98,32 @@ public class ShabramantOwnerAdminHelper {
         }
     }
 
+    private static final class RegisteredUser {
+        final String uid;
+        final String displayName;
+        final String email;
+        final String photoUrl;
+        final String lastSeenAt;
+        final boolean isAdmin;
+        final boolean isSuperAdmin;
+        final boolean isMainSuperAdmin;
+        final String adminDocId;
+
+        RegisteredUser(String uid, String displayName, String email, String photoUrl,
+                       String lastSeenAt, boolean isAdmin, boolean isSuperAdmin,
+                       boolean isMainSuperAdmin, String adminDocId) {
+            this.uid = uid;
+            this.displayName = displayName;
+            this.email = email;
+            this.photoUrl = photoUrl;
+            this.lastSeenAt = lastSeenAt;
+            this.isAdmin = isAdmin;
+            this.isSuperAdmin = isSuperAdmin;
+            this.isMainSuperAdmin = isMainSuperAdmin;
+            this.adminDocId = adminDocId;
+        }
+    }
+
     private static final String[][] PERM_DEFS = {
             {"businesses", "الأنشطة التجارية", "مراجعة واعتماد وتوثيق الأنشطة التجارية"},
             {"reports", "البلاغات", "مراجعة ونشر وتعديل بلاغات المواطنين"},
@@ -139,6 +165,8 @@ public class ShabramantOwnerAdminHelper {
     private final Map<String, String> cachedReviewedByMap = new LinkedHashMap<>();
     private final List<JSONObject> cachedAdminReports = new ArrayList<>();
     private final List<StaffMember> cachedStaffList = new ArrayList<>();
+    private final List<RegisteredUser> cachedUsersList = new ArrayList<>();
+    private String adminUserSearch = "";
     private JSONObject lastStatsJson;
 
     public ShabramantOwnerAdminHelper(@NonNull AppCompatActivity activity,
@@ -777,6 +805,7 @@ public class ShabramantOwnerAdminHelper {
 
         activeBizFilter = (statusFilter == null || statusFilter.trim().isEmpty()) ? "pending" : statusFilter.trim();
         adminBizSearch = "";
+        adminUserSearch = "";
         activeAdminTab = resolveInitialAdminTab();
 
         if (adminDashboardDialog != null && adminDashboardDialog.isShowing()) {
@@ -905,9 +934,13 @@ public class ShabramantOwnerAdminHelper {
             @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
             @Override
             public void afterTextChanged(Editable s) {
-                adminBizSearch = s == null ? "" : s.toString().trim();
+                String txt = s == null ? "" : s.toString().trim();
                 if ("businesses".equals(activeAdminTab)) {
+                    adminBizSearch = txt;
                     renderFilteredAdminBusinesses();
+                } else if ("users".equals(activeAdminTab)) {
+                    adminUserSearch = txt;
+                    renderFilteredAdminUsers();
                 }
             }
         });
@@ -998,7 +1031,10 @@ public class ShabramantOwnerAdminHelper {
             tabs.add(new String[]{"city", "البورصة والتنبيهات"});
         }
         if (callbacks.hasAdminPermission("config")) tabs.add(new String[]{"config", "الإعدادات والأقسام"});
-        if (callbacks.isSuperAdmin()) tabs.add(new String[]{"staff", "المشرفين ★"});
+        if (callbacks.isSuperAdmin()) {
+            tabs.add(new String[]{"users", "المستخدمين"});
+            tabs.add(new String[]{"staff", "المشرفين ★"});
+        }
 
         for (String[] t : tabs) {
             boolean active = t[0].equals(activeAdminTab);
@@ -1016,8 +1052,17 @@ public class ShabramantOwnerAdminHelper {
         }
 
         boolean showBizControls = "businesses".equals(activeAdminTab);
-        adminBinding.llAdminBizControls.setVisibility(showBizControls ? View.VISIBLE : View.GONE);
+        boolean showUserSearch = "users".equals(activeAdminTab);
+        adminBinding.llAdminBizControls.setVisibility((showBizControls || showUserSearch) ? View.VISIBLE : View.GONE);
+        View filterParent = (View) adminBinding.llAdminStatusFilters.getParent();
+        if (filterParent != null) {
+            filterParent.setVisibility(showBizControls ? View.VISIBLE : View.GONE);
+        }
         if (showBizControls) {
+            adminBinding.etAdminSearch.setHint("ابحث بالاسم أو الهاتف أو العنوان...");
+            if (!adminBizSearch.equals(adminBinding.etAdminSearch.getText().toString())) {
+                adminBinding.etAdminSearch.setText(adminBizSearch);
+            }
             adminBinding.llAdminStatusFilters.removeAllViews();
             String[] filters = {"pending", "approved", "rejected", "suspended", "all"};
             for (String f : filters) {
@@ -1032,6 +1077,11 @@ public class ShabramantOwnerAdminHelper {
                     loadAdminBusinessesTab();
                 });
                 adminBinding.llAdminStatusFilters.addView(b);
+            }
+        } else if (showUserSearch) {
+            adminBinding.etAdminSearch.setHint("ابحث باسم المستخدم أو بريد جوجل...");
+            if (!adminUserSearch.equals(adminBinding.etAdminSearch.getText().toString())) {
+                adminBinding.etAdminSearch.setText(adminUserSearch);
             }
         }
     }
@@ -1050,6 +1100,9 @@ public class ShabramantOwnerAdminHelper {
                 break;
             case "config":
                 renderAdminConfigHubTab();
+                break;
+            case "users":
+                loadAdminUsersTab();
                 break;
             case "staff":
                 loadAdminStaffTab();
@@ -1772,6 +1825,19 @@ public class ShabramantOwnerAdminHelper {
         btnAddStaff.setOnClickListener(v -> showStaffFormDialog(null));
         box.addView(btnAddStaff);
 
+        MaterialButton btnBrowseUsers = ShabramantModelsAndUtils.createActionButton(
+                activity, "اختيار مشرف من قائمة المسجلين بجوجل", "#D3E3FD", "#041E49");
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        brLp.setMargins(0, 0, 0, dp(10));
+        btnBrowseUsers.setLayoutParams(brLp);
+        btnBrowseUsers.setOnClickListener(v -> {
+            activeAdminTab = "users";
+            renderAdminTabsAndControls();
+            loadAdminUsersTab();
+        });
+        box.addView(btnBrowseUsers);
+
         TextView tvHint = new TextView(activity);
         tvHint.setText("أضف أي مشرف عبر بريد جوجل الخاص به (أو UID)، وحدد بدقة الصلاحيات المسموحة له. فور تسجيل دخوله بجوجل في التطبيق ستظهر له لوحة الإدارة تلقائياً.");
         tvHint.setTextSize(12f);
@@ -1896,7 +1962,232 @@ public class ShabramantOwnerAdminHelper {
         }
     }
 
+    // ---------- تبويب 4.5: المستخدمون المسجلون بجوجل + ترقية لمشرف بضغطة زر ----------
+
+    private void loadAdminUsersTab() {
+        if (!callbacks.isSuperAdmin()) {
+            showTabLoading("هذه القائمة متاحة للمدير العام فقط.");
+            return;
+        }
+        showTabLoading("جاري تحميل المستخدمين المسجلين بجوجل...");
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_list_users");
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                cachedUsersList.clear();
+                JSONArray arr = json.optJSONArray("users");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String uid = ShabramantModelsAndUtils.optCleanString(o, "uid");
+                        if (uid.isEmpty()) continue;
+                        cachedUsersList.add(new RegisteredUser(
+                                uid,
+                                ShabramantModelsAndUtils.firstNonEmpty(
+                                        ShabramantModelsAndUtils.optCleanString(o, "displayName"),
+                                        ShabramantModelsAndUtils.optCleanString(o, "email"),
+                                        uid),
+                                ShabramantModelsAndUtils.optCleanString(o, "email"),
+                                ShabramantModelsAndUtils.optCleanString(o, "photoUrl"),
+                                ShabramantModelsAndUtils.optCleanString(o, "lastSeenAt"),
+                                o.optBoolean("isAdmin", false),
+                                o.optBoolean("isSuperAdmin", false),
+                                o.optBoolean("isMainSuperAdmin", false),
+                                ShabramantModelsAndUtils.optCleanString(o, "adminDocId")));
+                    }
+                }
+                if ("users".equals(activeAdminTab)) {
+                    renderFilteredAdminUsers();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if ("users".equals(activeAdminTab)) {
+                    showTabLoading(message.isEmpty()
+                            ? "تعذر تحميل المستخدمين — تأكد من نشر index_v6.js وfirestore_rules_v6.txt"
+                            : message);
+                }
+            }
+        });
+    }
+
+    private void renderFilteredAdminUsers() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        String q = adminUserSearch.toLowerCase(Locale.ROOT);
+        List<RegisteredUser> filtered = new ArrayList<>();
+        for (RegisteredUser u : cachedUsersList) {
+            if (!q.isEmpty()) {
+                String hay = (u.displayName + " " + u.email + " " + u.uid).toLowerCase(Locale.ROOT);
+                if (!hay.contains(q)) continue;
+            }
+            filtered.add(u);
+        }
+
+        TextView tvSummary = new TextView(activity);
+        tvSummary.setText("إجمالي المسجلين بحساب جوجل: " + cachedUsersList.size()
+                + " • يُسجّل كل مستخدم هنا تلقائياً فور دخوله بحساب جوجل.");
+        tvSummary.setTextSize(12f);
+        tvSummary.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvSummary.setPadding(dp(4), 0, dp(4), dp(10));
+        box.addView(tvSummary);
+
+        if (filtered.isEmpty()) {
+            TextView tvEmpty = new TextView(activity);
+            tvEmpty.setText(q.isEmpty()
+                    ? "لا يوجد مستخدمون مسجلون بجوجل بعد — سيظهر كل مستخدم هنا فور تسجيل دخوله بجوجل."
+                    : "لا توجد نتائج مطابقة للبحث «" + adminUserSearch + "».");
+            tvEmpty.setTextSize(13.5f);
+            tvEmpty.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            tvEmpty.setGravity(Gravity.CENTER);
+            tvEmpty.setPadding(dp(12), dp(24), dp(12), dp(24));
+            box.addView(tvEmpty);
+            return;
+        }
+
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        for (RegisteredUser u : filtered) {
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(10));
+            card.setLayoutParams(lp);
+            card.setRadius(dp(16));
+            card.setCardElevation(dp(1));
+            ShabramantModelsAndUtils.applyCardTheme(activity, card);
+
+            LinearLayout inner = new LinearLayout(activity);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            // صف الصورة + الاسم والإيميل + الشارة
+            LinearLayout topRow = new LinearLayout(activity);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            MaterialCardView avatarWrap = new MaterialCardView(activity);
+            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+            avLp.setMarginEnd(dp(10));
+            avatarWrap.setLayoutParams(avLp);
+            avatarWrap.setRadius(dp(21));
+            avatarWrap.setCardElevation(0f);
+            avatarWrap.setCardBackgroundColor(Color.parseColor(night ? "#1E3A5F" : "#D3E3FD"));
+
+            if (!u.photoUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                ImageView iv = new ImageView(activity);
+                iv.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                avatarWrap.addView(iv);
+                Glide.with(activity).load(u.photoUrl).circleCrop().into(iv);
+            } else {
+                TextView tvInit = new TextView(activity);
+                tvInit.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                tvInit.setGravity(Gravity.CENTER);
+                String initial = u.displayName.isEmpty() ? "U" : u.displayName.substring(0, 1).toUpperCase(Locale.ROOT);
+                tvInit.setText(initial);
+                tvInit.setTypeface(null, Typeface.BOLD);
+                tvInit.setTextSize(16f);
+                tvInit.setTextColor(Color.parseColor(night ? "#8AB4F8" : "#1A73E8"));
+                avatarWrap.addView(tvInit);
+            }
+            topRow.addView(avatarWrap);
+
+            LinearLayout infoCol = new LinearLayout(activity);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvName = new TextView(activity);
+            tvName.setText(u.displayName);
+            tvName.setTypeface(null, Typeface.BOLD);
+            tvName.setTextSize(15f);
+            tvName.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            infoCol.addView(tvName);
+
+            if (!u.email.isEmpty()) {
+                TextView tvEmail = new TextView(activity);
+                tvEmail.setText(u.email);
+                tvEmail.setTextSize(12f);
+                tvEmail.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                infoCol.addView(tvEmail);
+            }
+
+            String lastSeen = ShabramantDynamicHelper.formatReportFriendlyDate(u.lastSeenAt);
+            if (!lastSeen.isEmpty()) {
+                TextView tvSeen = new TextView(activity);
+                tvSeen.setText("آخر ظهور: " + lastSeen);
+                tvSeen.setTextSize(11f);
+                tvSeen.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                infoCol.addView(tvSeen);
+            }
+            topRow.addView(infoCol);
+            inner.addView(topRow);
+
+            // شارة الحالة
+            LinearLayout badges = new LinearLayout(activity);
+            badges.setOrientation(LinearLayout.HORIZONTAL);
+            badges.setPadding(0, dp(8), 0, 0);
+            if (u.isSuperAdmin) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مدير عام ★", "#E1F5EE", "#0F6E56"));
+            } else if (u.isAdmin) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مشرف نشط ✓", "#DCFCE7", "#166534"));
+            } else {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مستخدم جوجل", "#E5E7EB", "#1F2937"));
+            }
+            inner.addView(badges);
+
+            // أزرار التحكم
+            HorizontalScrollView hs = new HorizontalScrollView(activity);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout actRow = new LinearLayout(activity);
+            actRow.setOrientation(LinearLayout.HORIZONTAL);
+            actRow.setPadding(0, dp(8), 0, 0);
+
+            if (!u.isMainSuperAdmin) {
+                if (!u.isAdmin) {
+                    MaterialButton bPromote = ShabramantModelsAndUtils.createActionButton(
+                            activity, "ترقية لمشرف ★", "#0F6E56", "#FFFFFF");
+                    bPromote.setOnClickListener(v -> showStaffFormDialog(null, u));
+                    actRow.addView(bPromote);
+                } else {
+                    MaterialButton bManage = ShabramantModelsAndUtils.createActionButton(
+                            activity, "إدارة صلاحياته", "#D3E3FD", "#041E49");
+                    bManage.setOnClickListener(v -> {
+                        activeAdminTab = "staff";
+                        renderAdminTabsAndControls();
+                        loadAdminStaffTab();
+                    });
+                    actRow.addView(bManage);
+                }
+            }
+
+            MaterialButton bCopyUid = ShabramantModelsAndUtils.createActionButton(
+                    activity, "نسخ UID", "#E5E7EB", "#1F2937");
+            bCopyUid.setOnClickListener(v -> ShabramantModelsAndUtils.copyToClipboard(activity, "UID", u.uid));
+            actRow.addView(bCopyUid);
+
+            hs.addView(actRow);
+            inner.addView(hs);
+            card.addView(inner);
+            box.addView(card);
+        }
+    }
+
     private void showStaffFormDialog(StaffMember existing) {
+        showStaffFormDialog(existing, null);
+    }
+
+    private void showStaffFormDialog(StaffMember existing, RegisteredUser prefillUser) {
         ScrollView scroll = new ScrollView(activity);
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -1942,6 +2233,10 @@ public class ShabramantOwnerAdminHelper {
             etUid.setText(existing.uid);
             etNotes.setText(existing.notes);
             if (!existing.email.isEmpty()) etEmail.setEnabled(false);
+        } else if (prefillUser != null) {
+            etName.setText(prefillUser.displayName);
+            etEmail.setText(prefillUser.email);
+            etUid.setText(prefillUser.uid);
         }
 
         cbSuper.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -2017,7 +2312,11 @@ public class ShabramantOwnerAdminHelper {
                     dlg.dismiss();
                     toast(json.optString("reply_ar", "تم حفظ بيانات المشرف بنجاح ✓"));
                     loadAdminDashboardStats();
-                    loadAdminStaffTab();
+                    if ("users".equals(activeAdminTab)) {
+                        loadAdminUsersTab();
+                    } else {
+                        loadAdminStaffTab();
+                    }
                 }
 
                 @Override
