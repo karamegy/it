@@ -363,6 +363,17 @@ public class ReportEffectView extends View {
     }
 
     @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int w = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY
+                ? MeasureSpec.getSize(widthMeasureSpec)
+                : getSuggestedMinimumWidth();
+        int h = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+                ? MeasureSpec.getSize(heightMeasureSpec)
+                : getSuggestedMinimumHeight();
+        setMeasuredDimension(w, h);
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         lastW = w;
@@ -386,10 +397,10 @@ public class ReportEffectView extends View {
         double phase1 = animProgress * Math.PI * 2.0;
         double phase2 = -animProgress * Math.PI * 2.0 + 1.3;
 
-        float baseBackY = h * 0.72f;
-        float ampBack = Math.max(4f * density, h * 0.085f);
-        float baseFrontY = h * 0.80f;
-        float ampFront = Math.max(5f * density, h * 0.105f);
+        float baseBackY = h * 0.64f;
+        float ampBack = Math.max(4f * density, h * 0.10f);
+        float baseFrontY = h * 0.75f;
+        float ampFront = Math.max(5f * density, h * 0.12f);
 
         // 2) الموجة الخلفية الهادئة
         buildWavePaths(backWavePath, null, w, h, baseBackY, ampBack, 1.55, phase2);
