@@ -59,7 +59,7 @@ import com.google.android.gms.maps.SupportMapFragment;
 import com.google.android.gms.maps.model.BitmapDescriptorFactory;
 import com.google.android.gms.maps.model.CameraPosition;
 import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.MapStyleOptions;
+import com.google.android.gms.maps.model.MapColorScheme;
 import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.tasks.Task;
@@ -80,7 +80,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
@@ -160,16 +159,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean suppressChipListener = false;
     private int mapLayerStep = 0;
 
-    // إعدادات التبديل التلقائي للخريطة (ليل/نهار فلكي + نفق بدون رعشة)
-    private static final float OUTDOOR_DAYLIGHT_LUX = 250f;
-    private static final float TUNNEL_ENTER_LUX = 15f;
-    private static final float TUNNEL_EXIT_LUX = 120f;
-    private static final long TUNNEL_ENTER_DELAY_MS = 3000L;
-    private static final long TUNNEL_EXIT_DELAY_MS = 2000L;
+    // إعدادات التبديل الرسمي المباشر للخريطة (ليل/نهار فلكي + دخول/خروج النفق بدون رعشة)
+    private static final float OUTDOOR_DAYLIGHT_LUX = 400f;
+    private static final float TUNNEL_ENTER_LUX = 10f;
+    private static final float TUNNEL_EXIT_LUX = 80f;
+    private static final long TUNNEL_ENTER_DELAY_MS = 3500L;
+    private static final long TUNNEL_EXIT_DELAY_MS = 1500L;
     private static final long TUNNEL_SWITCH_COOLDOWN_MS = 6000L;
     private static final long TUNNEL_PAUSE_RESET_MS = 60_000L;
     private static final long MAP_SUN_CHECK_INTERVAL_MS = 60_000L;
-    private static final String MAP_NIGHT_STYLE_FALLBACK_JSON = "[{\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1c2331\"}]},{\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#c9d4e3\"}]},{\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#151b26\"}]},{\"featureType\":\"administrative.locality\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#e2b87c\"}]},{\"featureType\":\"poi\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#b8c7db\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1f332c\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#6ea88b\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#2f3b4d\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#1d2633\"}]},{\"featureType\":\"road\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#a7b5c7\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#5d6d85\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#242f3f\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#f0d3a1\"}]},{\"featureType\":\"transit\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#283547\"}]},{\"featureType\":\"transit.station\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#d6b280\"}]},{\"featureType\":\"water\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#101c2e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#607c9e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#101c2e\"}]}]";
 
     private SensorManager mapSensorManager;
     private Sensor ambientLightSensor;
@@ -1196,6 +1194,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         binding.tvSyncBadge.setOnClickListener(v -> {
             binding.tvSyncBadge.setText("جاري التحديث...");
+            tunnelDarkActive = false;
+            evaluateAndApplyMapTheme(true);
             showingAssistantResults = false;
             clearAssistantExtras();
             dynamicHelper.refreshAppConfig(false);
@@ -1233,7 +1233,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 case 0:
                     googleMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                     googleMap.setTrafficEnabled(false);
-                    evaluateAndApplyMapTheme(false);
+                    evaluateAndApplyMapTheme(true);
                     toast("عرض الخريطة العادي");
                     break;
                 case 1:
@@ -1249,7 +1249,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 case 3:
                     googleMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                     googleMap.setTrafficEnabled(true);
-                    evaluateAndApplyMapTheme(false);
+                    evaluateAndApplyMapTheme(true);
                     toast("إظهار حركة المرور والزحمة");
                     break;
             }
@@ -2073,7 +2073,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return ShabramantModelsAndUtils.dp(this, value);
     }
 
-    // ==================== التبديل التلقائي للخريطة (ليل/نهار + نفق بدون رعشة) ====================
+    // ==================== التبديل الرسمي المباشر للخريطة (ليل/نهار + نفق) ====================
 
     private void initSmartMapThemeController() {
         mapSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
@@ -2098,8 +2098,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             hasSeenOutdoorDaylight = false;
         }
         cancelPendingTunnelSwitch();
-        // نفحص هل تغيّر الوضع فقط (شروق/غروب) بدون إعادة رسم الخريطة على الفاضي
-        evaluateAndApplyMapTheme(false);
+        // إعادة تثبيت الوضع الصحيح (نهاري/ليلي) عند العودة من شاشات أخرى مثل تسجيل الدخول بجوجل
+        evaluateAndApplyMapTheme(true);
 
         if (mapSensorManager != null && ambientLightSensor != null) {
             mapSensorManager.unregisterListener(mapLightSensorListener);
@@ -2129,7 +2129,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void handleAmbientLightLux(float lux) {
         if (isNightBySun()) {
-            // بالليل الخريطة مظلمة بالفعل حسب غروب الشمس فلا داعي لتدخل حساس الإضاءة
             cancelPendingTunnelSwitch();
             return;
         }
@@ -2138,7 +2137,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             hasSeenOutdoorDaylight = true;
         }
 
-        // وضع النفق يتفعل فقط إذا كان المستخدم في ضوء نهار خارجي ثم دخل مكاناً مظلماً (نفق)
         if (!tunnelDarkActive) {
             if (hasSeenOutdoorDaylight && lux <= TUNNEL_ENTER_LUX) {
                 if (!Boolean.TRUE.equals(pendingTunnelDarkState)) {
@@ -2185,37 +2183,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
         lastAppliedMapDarkMode = shouldBeDark;
-        applyMapTheme(googleMap, shouldBeDark);
-    }
-
-    private void applyMapTheme(@NonNull GoogleMap map, boolean dark) {
-        // نستخدم الوضع الرسمي لخرائط جوجل فقط (بدون خلطه بـ JSON حتى لا تظهر المباني بيضاء أو ترعش الخريطة)
-        if (applyMapColorSchemeCompat(map, dark)) {
-            return;
-        }
-        // بديل احتياطي فقط في حال إصدار SDK قديم لا يدعم MapColorScheme
-        if (dark) {
-            map.setMapStyle(new MapStyleOptions(MAP_NIGHT_STYLE_FALLBACK_JSON));
-        } else {
-            map.setMapStyle(null);
-        }
-    }
-
-    private boolean applyMapColorSchemeCompat(@NonNull GoogleMap map, boolean dark) {
-        try {
-            int schemeValue = dark ? 1 : 0; // MapColorScheme.DARK = 1, MapColorScheme.LIGHT = 0
-            try {
-                Class<?> schemeClass = Class.forName("com.google.android.gms.maps.model.MapColorScheme");
-                schemeValue = schemeClass.getField(dark ? "DARK" : "LIGHT").getInt(null);
-            } catch (Throwable ignored) {
-                // في نسخ Release قد يحذف R8 واجهة الثوابت، فنستخدم القيم الرسمية 0 و 1 مباشرة
-            }
-            Method setSchemeMethod = GoogleMap.class.getMethod("setMapColorScheme", int.class);
-            setSchemeMethod.invoke(map, schemeValue);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        // استدعاء مباشر للواجهة الرسمية من Google Maps SDK (19.0.0+) حتى لا يحذفها R8
+        // وحتى تتجاوز الوضع الليلي للهاتف في النهار بشكل كامل
+        googleMap.setMapStyle(null);
+        googleMap.setMapColorScheme(shouldBeDark ? MapColorScheme.DARK : MapColorScheme.LIGHT);
     }
 
     /**
