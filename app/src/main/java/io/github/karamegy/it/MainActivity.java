@@ -142,6 +142,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean showingAssistantResults = false;
     private boolean hasLoadedOnce = false;
     private boolean isAdminFromServer = false;
+    private boolean isSuperAdminFromServer = false;
+    private String adminRoleFromServer = "user";
+    private final Map<String, Boolean> adminPermissions = new HashMap<>();
     private boolean suppressChipListener = false;
     private int mapLayerStep = 0;
     private int lastAppliedBottomInset = -1;
@@ -389,6 +392,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     public boolean isLocalAdmin() {
                         return isLocalAdminUser(auth.getCurrentUser());
                     }
+
+                    @Override
+                    public boolean hasAdminPermission(@NonNull String perm) {
+                        return MainActivity.this.hasAdminPermission(perm);
+                    }
+
+                    @Override
+                    public void onAdminSessionUpdated(boolean isAdmin, boolean isSuperAdmin,
+                                                      @NonNull String role, @NonNull JSONObject permissions) {
+                        if (binding == null || isFinishing() || isDestroyed()) return;
+                        applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
+                    }
                 });
     }
 
@@ -435,14 +450,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 FirebaseUser curUser = auth.getCurrentUser();
                 boolean isOwner = curUser != null && !curUser.isAnonymous()
                         && !item.ownerUid.isEmpty() && curUser.getUid().equals(item.ownerUid);
-                return isAdminUser(curUser)
+                return hasAdminPermission("businesses")
                         || (isOwner && (("approved".equals(item.status) && item.verified)
                         || "rejected".equals(item.status)));
             }
 
             @Override
             public boolean isAdmin() {
-                return isAdminUser(auth.getCurrentUser());
+                return hasAdminPermission("reports");
             }
 
             @Override
@@ -476,6 +491,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public boolean isAdmin() {
                         return isAdminUser(auth.getCurrentUser());
+                    }
+
+                    @Override
+                    public boolean isSuperAdmin() {
+                        return isSuperAdminUser(auth.getCurrentUser());
+                    }
+
+                    @Override
+                    public boolean hasAdminPermission(@NonNull String perm) {
+                        return MainActivity.this.hasAdminPermission(perm);
                     }
 
                     @Override
@@ -526,6 +551,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void onReloadServices() {
                         loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
+                    }
+
+                    @Override
+                    public void onReloadReports() {
+                        if (dynamicHelper != null) dynamicHelper.loadCityReports(false);
                     }
 
                     @Override
@@ -741,6 +771,25 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return isAdminFromServer || isLocalAdminUser(user);
     }
 
+    private boolean isSuperAdminUser(FirebaseUser user) {
+        if (user == null || user.isAnonymous()) return false;
+        return isSuperAdminFromServer || isLocalAdminUser(user);
+    }
+
+    private boolean hasAdminPermission(@NonNull String perm) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user == null || user.isAnonymous()) return false;
+        if (isSuperAdminUser(user)) return true;
+        return isAdminFromServer && Boolean.TRUE.equals(adminPermissions.get(perm));
+    }
+
+    private void resetLocalAdminSessionState() {
+        isAdminFromServer = false;
+        isSuperAdminFromServer = false;
+        adminRoleFromServer = "user";
+        adminPermissions.clear();
+    }
+
     private void requireGoogleSignIn(Runnable onAuthorized) {
         if (isSignedInWithGoogle()) {
             onAuthorized.run();
@@ -771,7 +820,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         auth.signInWithCredential(credential)
                 .addOnSuccessListener(authResult -> {
                     if (isFinishing() || isDestroyed()) return;
-                    isAdminFromServer = false;
+                    resetLocalAdminSessionState();
                     if (dynamicHelper != null) dynamicHelper.resetAdminState();
                     updateAccountUi();
                     syncServerSession();
@@ -793,7 +842,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void signOutGoogle() {
-        isAdminFromServer = false;
+        resetLocalAdminSessionState();
         if (dynamicHelper != null) dynamicHelper.resetAdminState();
         if (ownerAdminHelper != null) ownerAdminHelper.clearMyBusinesses();
         if (googleSignInClient != null) {
@@ -847,8 +896,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void updateAccountStatusBadge(FirebaseUser user) {
         if (isAdminUser(user)) {
-            binding.tvAccountBadge.setText("مشرف الدليل ✓");
-            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(this, "#0F766E"));
+            boolean superAdmin = isSuperAdminUser(user);
+            binding.tvAccountBadge.setText(superAdmin ? "المدير العام ✓" : "مشرف الدليل ✓");
+            binding.tvAccountBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(
+                    this, superAdmin ? "#0F766E" : "#1D4ED8"));
             binding.tvAccountBadge.setVisibility(View.VISIBLE);
             return;
         }
@@ -949,17 +1000,63 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void captureAdminFlag(JSONObject json) {
         if (json == null) return;
+        JSONObject profile = json.optJSONObject("profile");
         Boolean serverAdmin = null;
         if (json.has("isAdmin") || json.has("is_admin")) {
             serverAdmin = json.optBoolean("isAdmin", json.optBoolean("is_admin", false));
-        } else {
-            JSONObject profile = json.optJSONObject("profile");
-            if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
-                serverAdmin = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
-            }
+        } else if (profile != null && (profile.has("isAdmin") || profile.has("is_admin"))) {
+            serverAdmin = profile.optBoolean("isAdmin", profile.optBoolean("is_admin", false));
         }
-        if (serverAdmin != null && serverAdmin != isAdminFromServer) {
+        if (serverAdmin == null) return;
+
+        boolean serverSuper = json.optBoolean("isSuperAdmin",
+                profile != null && profile.optBoolean("isSuperAdmin", false));
+        String role = ShabramantModelsAndUtils.firstNonEmpty(
+                ShabramantModelsAndUtils.optCleanString(json, "role"),
+                profile != null ? ShabramantModelsAndUtils.optCleanString(profile, "role") : "");
+        JSONObject perms = json.optJSONObject("permissions");
+        if (perms == null && profile != null) {
+            perms = profile.optJSONObject("permissions");
+        }
+        if (perms != null || !role.isEmpty() || json.has("isSuperAdmin") || (profile != null && profile.has("isSuperAdmin"))) {
+            applyAdminSession(serverAdmin, serverSuper, role, perms != null ? perms : new JSONObject());
+        } else if (serverAdmin != isAdminFromServer) {
             isAdminFromServer = serverAdmin;
+            if (!serverAdmin) {
+                isSuperAdminFromServer = false;
+                adminRoleFromServer = "user";
+                adminPermissions.clear();
+            }
+            updateAccountUi();
+        }
+    }
+
+    private void applyAdminSession(boolean isAdmin, boolean isSuperAdmin,
+                                   @NonNull String role, @NonNull JSONObject permissions) {
+        boolean changed = (isAdmin != isAdminFromServer) || (isSuperAdmin != isSuperAdminFromServer);
+        isAdminFromServer = isAdmin;
+        isSuperAdminFromServer = isSuperAdmin || "super_admin".equals(role);
+        String nextRole = !role.isEmpty() ? role : (isSuperAdminFromServer ? "super_admin" : (isAdmin ? "moderator" : "user"));
+        if (!nextRole.equals(adminRoleFromServer)) {
+            adminRoleFromServer = nextRole;
+            changed = true;
+        }
+        if (!isAdmin) {
+            if (!adminPermissions.isEmpty()) {
+                adminPermissions.clear();
+                changed = true;
+            }
+        } else if (permissions.length() > 0) {
+            adminPermissions.clear();
+            String[] keys = {"businesses", "reports", "market", "alerts", "blood", "sections", "config", "delete", "staff"};
+            for (String k : keys) {
+                if (permissions.has(k)) {
+                    adminPermissions.put(k, permissions.optBoolean(k, false));
+                }
+            }
+            changed = true;
+        }
+        if (changed) {
             updateAccountUi();
         }
     }
