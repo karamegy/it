@@ -367,9 +367,10 @@ public class ReportEffectView extends View {
         int w = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY
                 ? MeasureSpec.getSize(widthMeasureSpec)
                 : getSuggestedMinimumWidth();
+        // يرجع 0 إذا لم يحدد الأب ارتفاعاً دقيقاً (EXACTLY) حتى لا يمدد الكارت أبداً فوق الخريطة
         int h = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
                 ? MeasureSpec.getSize(heightMeasureSpec)
-                : getSuggestedMinimumHeight();
+                : 0;
         setMeasuredDimension(w, h);
     }
 
