@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -159,20 +160,26 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean suppressChipListener = false;
     private int mapLayerStep = 0;
 
-    // إعدادات التبديل التلقائي للخريطة (ليل/نهار فلكي + دخول/خروج النفق بحساس الإضاءة)
-    private static final float TUNNEL_ENTER_LUX = 12f;
-    private static final float TUNNEL_EXIT_LUX = 45f;
-    private static final long TUNNEL_ENTER_DELAY_MS = 1800L;
-    private static final long TUNNEL_EXIT_DELAY_MS = 1500L;
+    // إعدادات التبديل التلقائي للخريطة (ليل/نهار فلكي + نفق بدون رعشة)
+    private static final float OUTDOOR_DAYLIGHT_LUX = 250f;
+    private static final float TUNNEL_ENTER_LUX = 15f;
+    private static final float TUNNEL_EXIT_LUX = 120f;
+    private static final long TUNNEL_ENTER_DELAY_MS = 3000L;
+    private static final long TUNNEL_EXIT_DELAY_MS = 2000L;
+    private static final long TUNNEL_SWITCH_COOLDOWN_MS = 6000L;
+    private static final long TUNNEL_PAUSE_RESET_MS = 60_000L;
     private static final long MAP_SUN_CHECK_INTERVAL_MS = 60_000L;
-    private static final String MAP_NIGHT_STYLE_JSON = "[{\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1c2331\"}]},{\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#c9d4e3\"}]},{\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#151b26\"}]},{\"featureType\":\"administrative.locality\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#e2b87c\"}]},{\"featureType\":\"poi\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#b8c7db\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1f332c\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#6ea88b\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#2f3b4d\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#1d2633\"}]},{\"featureType\":\"road\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#a7b5c7\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#5d6d85\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#242f3f\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#f0d3a1\"}]},{\"featureType\":\"transit\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#283547\"}]},{\"featureType\":\"transit.station\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#d6b280\"}]},{\"featureType\":\"water\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#101c2e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#607c9e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#101c2e\"}]}]";
+    private static final String MAP_NIGHT_STYLE_FALLBACK_JSON = "[{\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1c2331\"}]},{\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#c9d4e3\"}]},{\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#151b26\"}]},{\"featureType\":\"administrative.locality\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#e2b87c\"}]},{\"featureType\":\"poi\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#b8c7db\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#1f332c\"}]},{\"featureType\":\"poi.park\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#6ea88b\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#2f3b4d\"}]},{\"featureType\":\"road\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#1d2633\"}]},{\"featureType\":\"road\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#a7b5c7\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#5d6d85\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"geometry.stroke\",\"stylers\":[{\"color\":\"#242f3f\"}]},{\"featureType\":\"road.highway\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#f0d3a1\"}]},{\"featureType\":\"transit\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#283547\"}]},{\"featureType\":\"transit.station\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#d6b280\"}]},{\"featureType\":\"water\",\"elementType\":\"geometry\",\"stylers\":[{\"color\":\"#101c2e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.fill\",\"stylers\":[{\"color\":\"#607c9e\"}]},{\"featureType\":\"water\",\"elementType\":\"labels.text.stroke\",\"stylers\":[{\"color\":\"#101c2e\"}]}]";
 
     private SensorManager mapSensorManager;
     private Sensor ambientLightSensor;
     private final Handler mapThemeHandler = new Handler(Looper.getMainLooper());
+    private boolean hasSeenOutdoorDaylight = false;
     private boolean tunnelDarkActive = false;
     private Boolean pendingTunnelDarkState = null;
     private Boolean lastAppliedMapDarkMode = null;
+    private long lastTunnelSwitchElapsedMs = 0L;
+    private long lastMapPausedElapsedMs = 0L;
     private Runnable pendingTunnelRunnable;
 
     private final Runnable mapSunCheckRunnable = new Runnable() {
@@ -1128,6 +1135,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         map.getUiSettings().setTiltGesturesEnabled(true);
         map.getUiSettings().setMyLocationButtonEnabled(false);
         map.getUiSettings().setMapToolbarEnabled(true);
+        map.setMapStyle(null);
         lastAppliedMapDarkMode = null;
         evaluateAndApplyMapTheme(true);
 
@@ -1225,7 +1233,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 case 0:
                     googleMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                     googleMap.setTrafficEnabled(false);
-                    evaluateAndApplyMapTheme(true);
+                    evaluateAndApplyMapTheme(false);
                     toast("عرض الخريطة العادي");
                     break;
                 case 1:
@@ -1241,7 +1249,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 case 3:
                     googleMap.setMapType(GoogleMap.MAP_TYPE_NORMAL);
                     googleMap.setTrafficEnabled(true);
-                    evaluateAndApplyMapTheme(true);
+                    evaluateAndApplyMapTheme(false);
                     toast("إظهار حركة المرور والزحمة");
                     break;
             }
@@ -2065,14 +2073,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return ShabramantModelsAndUtils.dp(this, value);
     }
 
-    // ==================== التبديل التلقائي للخريطة (ليل/نهار + نفق) ====================
+    // ==================== التبديل التلقائي للخريطة (ليل/نهار + نفق بدون رعشة) ====================
 
     private void initSmartMapThemeController() {
         mapSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (mapSensorManager != null) {
             ambientLightSensor = mapSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
         }
-        // منع النظام من فرض ألوان معكوسة أو كاش ليلي عشوائي فوق حاوية الخريطة
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (binding != null) {
                 binding.mapCard.setForceDarkAllowed(false);
@@ -2085,10 +2092,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void startSmartMapThemeMonitoring() {
-        // عند فتح التطبيق أو العودة إليه نعيد فحص الوقت والإضاءة فوراً لمنع تعليق الكاش الليلي في النهار
-        tunnelDarkActive = false;
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (lastMapPausedElapsedMs > 0L && (nowElapsed - lastMapPausedElapsedMs) > TUNNEL_PAUSE_RESET_MS) {
+            tunnelDarkActive = false;
+            hasSeenOutdoorDaylight = false;
+        }
         cancelPendingTunnelSwitch();
-        evaluateAndApplyMapTheme(true);
+        // نفحص هل تغيّر الوضع فقط (شروق/غروب) بدون إعادة رسم الخريطة على الفاضي
+        evaluateAndApplyMapTheme(false);
 
         if (mapSensorManager != null && ambientLightSensor != null) {
             mapSensorManager.unregisterListener(mapLightSensorListener);
@@ -2100,6 +2111,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void stopSmartMapThemeMonitoring() {
+        lastMapPausedElapsedMs = SystemClock.elapsedRealtime();
         if (mapSensorManager != null) {
             mapSensorManager.unregisterListener(mapLightSensorListener);
         }
@@ -2116,31 +2128,54 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void handleAmbientLightLux(float lux) {
-        if (!tunnelDarkActive && lux <= TUNNEL_ENTER_LUX) {
-            if (!Boolean.TRUE.equals(pendingTunnelDarkState)) {
-                scheduleTunnelSwitch(true, TUNNEL_ENTER_DELAY_MS);
-            }
-        } else if (tunnelDarkActive && lux >= TUNNEL_EXIT_LUX) {
-            if (!Boolean.FALSE.equals(pendingTunnelDarkState)) {
-                scheduleTunnelSwitch(false, TUNNEL_EXIT_DELAY_MS);
-            }
-        } else if ((Boolean.TRUE.equals(pendingTunnelDarkState) && lux > TUNNEL_ENTER_LUX)
-                || (Boolean.FALSE.equals(pendingTunnelDarkState) && lux < TUNNEL_EXIT_LUX)) {
+        if (isNightBySun()) {
+            // بالليل الخريطة مظلمة بالفعل حسب غروب الشمس فلا داعي لتدخل حساس الإضاءة
             cancelPendingTunnelSwitch();
+            return;
+        }
+
+        if (lux >= OUTDOOR_DAYLIGHT_LUX) {
+            hasSeenOutdoorDaylight = true;
+        }
+
+        // وضع النفق يتفعل فقط إذا كان المستخدم في ضوء نهار خارجي ثم دخل مكاناً مظلماً (نفق)
+        if (!tunnelDarkActive) {
+            if (hasSeenOutdoorDaylight && lux <= TUNNEL_ENTER_LUX) {
+                if (!Boolean.TRUE.equals(pendingTunnelDarkState)) {
+                    scheduleTunnelSwitch(true, TUNNEL_ENTER_DELAY_MS);
+                }
+            } else if (Boolean.TRUE.equals(pendingTunnelDarkState) && lux > TUNNEL_ENTER_LUX) {
+                cancelPendingTunnelSwitch();
+            }
+        } else {
+            if (lux >= TUNNEL_EXIT_LUX) {
+                if (!Boolean.FALSE.equals(pendingTunnelDarkState)) {
+                    scheduleTunnelSwitch(false, TUNNEL_EXIT_DELAY_MS);
+                }
+            } else if (Boolean.FALSE.equals(pendingTunnelDarkState) && lux < TUNNEL_EXIT_LUX) {
+                cancelPendingTunnelSwitch();
+            }
         }
     }
 
     private void scheduleTunnelSwitch(boolean targetDark, long delayMs) {
         cancelPendingTunnelSwitch();
+        long nowElapsed = SystemClock.elapsedRealtime();
+        long sinceLast = nowElapsed - lastTunnelSwitchElapsedMs;
+        long effectiveDelay = delayMs;
+        if (lastTunnelSwitchElapsedMs > 0L && sinceLast < TUNNEL_SWITCH_COOLDOWN_MS) {
+            effectiveDelay = Math.max(delayMs, TUNNEL_SWITCH_COOLDOWN_MS - sinceLast);
+        }
         pendingTunnelDarkState = targetDark;
         pendingTunnelRunnable = () -> {
             pendingTunnelRunnable = null;
             pendingTunnelDarkState = null;
             if (isFinishing() || isDestroyed()) return;
             tunnelDarkActive = targetDark;
+            lastTunnelSwitchElapsedMs = SystemClock.elapsedRealtime();
             evaluateAndApplyMapTheme(false);
         };
-        mapThemeHandler.postDelayed(pendingTunnelRunnable, delayMs);
+        mapThemeHandler.postDelayed(pendingTunnelRunnable, effectiveDelay);
     }
 
     private void evaluateAndApplyMapTheme(boolean forceApply) {
@@ -2154,10 +2189,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void applyMapTheme(@NonNull GoogleMap map, boolean dark) {
-        // ضبط MapColorScheme رسمياً (إن توفر بإصدار SDK) مع MapStyleOptions لضمان عدم تعليق الكاش
-        applyMapColorSchemeCompat(map, dark);
+        // نستخدم الوضع الرسمي لخرائط جوجل فقط (بدون خلطه بـ JSON حتى لا تظهر المباني بيضاء أو ترعش الخريطة)
+        if (applyMapColorSchemeCompat(map, dark)) {
+            return;
+        }
+        // بديل احتياطي فقط في حال إصدار SDK قديم لا يدعم MapColorScheme
         if (dark) {
-            map.setMapStyle(new MapStyleOptions(MAP_NIGHT_STYLE_JSON));
+            map.setMapStyle(new MapStyleOptions(MAP_NIGHT_STYLE_FALLBACK_JSON));
         } else {
             map.setMapStyle(null);
         }
@@ -2165,8 +2203,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private boolean applyMapColorSchemeCompat(@NonNull GoogleMap map, boolean dark) {
         try {
-            Class<?> schemeClass = Class.forName("com.google.android.gms.maps.model.MapColorScheme");
-            int schemeValue = schemeClass.getField(dark ? "DARK" : "LIGHT").getInt(null);
+            int schemeValue = dark ? 1 : 0; // MapColorScheme.DARK = 1, MapColorScheme.LIGHT = 0
+            try {
+                Class<?> schemeClass = Class.forName("com.google.android.gms.maps.model.MapColorScheme");
+                schemeValue = schemeClass.getField(dark ? "DARK" : "LIGHT").getInt(null);
+            } catch (Throwable ignored) {
+                // في نسخ Release قد يحذف R8 واجهة الثوابت، فنستخدم القيم الرسمية 0 و 1 مباشرة
+            }
             Method setSchemeMethod = GoogleMap.class.getMethod("setMapColorScheme", int.class);
             setSchemeMethod.invoke(map, schemeValue);
             return true;
@@ -2177,7 +2220,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     /**
      * حساب وقت الشروق والغروب الفلكي بدقة حسب إحداثيات المستخدم (أو مركز شبرامنت افتراضياً)
-     * بحيث تتحول الخريطة لليلي عند الغروب وتعود للنهاري تلقائياً عند الشروق طوال العام.
+     * لتتحول الخريطة لليلي عند الغروب وتعود للنهاري تلقائياً عند الشروق طوال العام.
      */
     private boolean isNightBySun() {
         Location refLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
