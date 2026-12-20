@@ -1,12 +1,16 @@
 package io.github.karamegy.it;
 
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -23,14 +27,20 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.bumptech.glide.Glide;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
 import io.github.karamegy.it.ShabramantModelsAndUtils.BackendCallback;
 import io.github.karamegy.it.ShabramantModelsAndUtils.ProductEntry;
 import io.github.karamegy.it.ShabramantModelsAndUtils.ServiceItem;
+import io.github.karamegy.it.databinding.BottomSheetAdminDashboardBinding;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -39,14 +49,18 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class ShabramantOwnerAdminHelper {
 
     public interface HostCallbacks {
         boolean isSignedInWithGoogle();
         boolean isAdmin();
+        boolean isSuperAdmin();
+        boolean hasAdminPermission(@NonNull String perm);
         void requireGoogleSignIn(Runnable onAuthorized);
         String getCategoryLabel(String key);
         Location getLastKnownLocation();
@@ -57,8 +71,43 @@ public class ShabramantOwnerAdminHelper {
         void captureAdminFlag(JSONObject json);
         void onAccountUiRefreshNeeded();
         void onReloadServices();
+        void onReloadReports();
         void onShowBusinessProfile(ServiceItem item);
     }
+
+    private static final class StaffMember {
+        final String id;
+        final String name;
+        final String email;
+        final String uid;
+        final String role;
+        final boolean active;
+        final String notes;
+        final Map<String, Boolean> permissions;
+
+        StaffMember(String id, String name, String email, String uid, String role,
+                    boolean active, String notes, Map<String, Boolean> permissions) {
+            this.id = id;
+            this.name = name;
+            this.email = email;
+            this.uid = uid;
+            this.role = role;
+            this.active = active;
+            this.notes = notes;
+            this.permissions = permissions;
+        }
+    }
+
+    private static final String[][] PERM_DEFS = {
+            {"businesses", "الأنشطة التجارية", "مراجعة واعتماد وتوثيق الأنشطة التجارية"},
+            {"reports", "البلاغات", "مراجعة ونشر وتعديل بلاغات المواطنين"},
+            {"market", "البورصة", "إدارة بورصة وأسعار اليوم"},
+            {"alerts", "التنبيهات", "إدارة تنبيهات المدينة العاجلة"},
+            {"blood", "التبرع بالدم", "إدارة نداءات التبرع بالدم"},
+            {"sections", "أقسام المجتمع", "إدارة عناصر أقسام المجتمع المخصصة"},
+            {"config", "الإعدادات", "تعديل إعدادات التطبيق وGemini والأقسام"},
+            {"delete", "الحذف النهائي", "الحذف النهائي للأنشطة التجارية"}
+    };
 
     private final AppCompatActivity activity;
     private final ShabramantDynamicHelper dynamicHelper;
@@ -79,6 +128,18 @@ public class ShabramantOwnerAdminHelper {
     private String pendingCoverSavedUrl = "";
     private AlertDialog activeBusinessFormDialog;
     private int activeImageUploads = 0;
+
+    // حالة لوحة الإدارة الاحترافية (BottomSheet)
+    private BottomSheetDialog adminDashboardDialog;
+    private BottomSheetAdminDashboardBinding adminBinding;
+    private String activeAdminTab = "businesses";
+    private String activeBizFilter = "pending";
+    private String adminBizSearch = "";
+    private final List<ServiceItem> cachedAdminBusinesses = new ArrayList<>();
+    private final Map<String, String> cachedReviewedByMap = new LinkedHashMap<>();
+    private final List<JSONObject> cachedAdminReports = new ArrayList<>();
+    private final List<StaffMember> cachedStaffList = new ArrayList<>();
+    private JSONObject lastStatsJson;
 
     public ShabramantOwnerAdminHelper(@NonNull AppCompatActivity activity,
                                       @NonNull ShabramantDynamicHelper dynamicHelper,
@@ -175,7 +236,7 @@ public class ShabramantOwnerAdminHelper {
         scroll.addView(box);
 
         AlertDialog[] holder = new AlertDialog[1];
-        final boolean isAdmin = callbacks.isAdmin();
+        final boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
 
         if (myBusinesses.isEmpty()) {
             TextView tvEmpty = new TextView(activity);
@@ -228,11 +289,11 @@ public class ShabramantOwnerAdminHelper {
                 }
                 inner.addView(badges);
 
-                boolean canToggle = isAdmin || ("approved".equals(biz.status) && biz.verified);
-                boolean canEdit = isAdmin
+                boolean canToggle = isBizAdmin || ("approved".equals(biz.status) && biz.verified);
+                boolean canEdit = isBizAdmin
                         || ("approved".equals(biz.status) && biz.verified)
                         || "rejected".equals(biz.status);
-                String lockMsg = isAdmin ? "" : getOwnerEditLockMessage(biz);
+                String lockMsg = isBizAdmin ? "" : getOwnerEditLockMessage(biz);
 
                 if (!biz.rejectionReason.isEmpty()
                         && !"approved".equals(biz.status)
@@ -313,7 +374,7 @@ public class ShabramantOwnerAdminHelper {
     }
 
     private void toggleBusinessOpen(ServiceItem biz, boolean newOpenState, AlertDialog parentDialog) {
-        if (!callbacks.isAdmin()
+        if (!callbacks.hasAdminPermission("businesses")
                 && !("approved".equals(biz.status) && biz.verified)) {
             toast(getOwnerEditLockMessage(biz));
             return;
@@ -351,7 +412,8 @@ public class ShabramantOwnerAdminHelper {
             return;
         }
 
-        if (existing != null && !callbacks.isAdmin()) {
+        boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
+        if (existing != null && !isBizAdmin) {
             boolean isRejected = "rejected".equals(existing.status);
             boolean isApprovedVerified = "approved".equals(existing.status) && existing.verified;
             if (!isRejected && !isApprovedVerified) {
@@ -362,7 +424,7 @@ public class ShabramantOwnerAdminHelper {
 
         final boolean isResubmit = existing != null
                 && "rejected".equals(existing.status)
-                && !callbacks.isAdmin();
+                && !isBizAdmin;
 
         ScrollView scroll = new ScrollView(activity);
         LinearLayout form = new LinearLayout(activity);
@@ -453,7 +515,6 @@ public class ShabramantOwnerAdminHelper {
             }
         });
 
-        // تعبئة البيانات في حالة التعديل
         if (existing != null) {
             etName.setText(existing.name);
             etPhone.setText(existing.phone);
@@ -482,7 +543,6 @@ public class ShabramantOwnerAdminHelper {
         form.addView(etHours);
         form.addView(etProducts);
 
-        // إخفاء حقول الرابط افتراضياً (الرفع من المعرض يملأها تلقائياً)
         etLogoUrl.setVisibility(View.GONE);
         etCoverUrl.setVisibility(View.GONE);
         pendingLogoSavedUrl = existing != null ? existing.logoUrl : "";
@@ -490,7 +550,6 @@ public class ShabramantOwnerAdminHelper {
 
         boolean night = ShabramantModelsAndUtils.isNightMode(activity);
 
-        // قسم رفع ومعاينة الشعار (Logo)
         TextView tvLogoLabel = new TextView(activity);
         tvLogoLabel.setText("شعار النشاط");
         tvLogoLabel.setTextSize(12.5f);
@@ -533,7 +592,6 @@ public class ShabramantOwnerAdminHelper {
         logoRow.addView(ivLogoPreview);
         logoRow.addView(btnPickLogo);
 
-        // قسم رفع ومعاينة الغلاف (Cover)
         TextView tvCoverLabel = new TextView(activity);
         tvCoverLabel.setText("صورة الغلاف");
         tvCoverLabel.setTextSize(12.5f);
@@ -576,7 +634,6 @@ public class ShabramantOwnerAdminHelper {
         coverRow.addView(ivCoverPreview);
         coverRow.addView(btnPickCover);
 
-        // زر اختياري فقط لو احتجت لصق رابط جاهز بدل الرفع
         TextView tvToggleUrls = new TextView(activity);
         tvToggleUrls.setText("لديك رابط صورة مباشر؟ اضغط هنا (اختياري)");
         tvToggleUrls.setTextSize(11.5f);
@@ -697,6 +754,7 @@ public class ShabramantOwnerAdminHelper {
                                     : "تم حفظ تعديلات نشاطك بنجاح"));
                     loadMyBusinesses(false);
                     callbacks.onReloadServices();
+                    refreshAdminDashboardIfOpen();
                 }
 
                 @Override
@@ -708,18 +766,198 @@ public class ShabramantOwnerAdminHelper {
         });
     }
 
-    // ==================== لوحة الإدارة والتوثيق + مركز الإدارة الديناميكية ====================
+    // ==================== لوحة التحكم الاحترافية (BottomSheet كامل الشاشة) ====================
 
     public void showAdminPanelDialog(String statusFilter) {
         if (!callbacks.isAdmin()) {
             toast("غير مصرح بالدخول للوحة الإدارة");
             return;
         }
-        toast("جاري جلب قائمة (" + ShabramantModelsAndUtils.statusLabelAr(statusFilter) + ")...");
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+
+        activeBizFilter = (statusFilter == null || statusFilter.trim().isEmpty()) ? "pending" : statusFilter.trim();
+        adminBizSearch = "";
+        activeAdminTab = resolveInitialAdminTab();
+
+        if (adminDashboardDialog != null && adminDashboardDialog.isShowing()) {
+            adminDashboardDialog.dismiss();
+        }
+
+        BottomSheetDialog dialog = new BottomSheetDialog(activity);
+        BottomSheetAdminDashboardBinding ab = BottomSheetAdminDashboardBinding.inflate(activity.getLayoutInflater());
+        dialog.setContentView(ab.getRoot());
+        adminDashboardDialog = dialog;
+        adminBinding = ab;
+
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        int sheetBgFallback = night ? Color.parseColor("#11161D") : Color.parseColor("#F8FAFC");
+        int sheetBg = ShabramantModelsAndUtils.resolveThemeColor(activity,
+                com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
+        GradientDrawable topRounded = new GradientDrawable();
+        topRounded.setColor(sheetBg);
+        float topR = dp(24);
+        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+        ab.bsAdminRoot.setBackground(topRounded);
+
+        int handleColor = night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
+        ab.bsAdminHandle.setBackground(ShabramantModelsAndUtils.createPillBackground(
+                activity, String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
+
+        ViewCompat.setOnApplyWindowInsetsListener(ab.bsAdminRoot, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            ab.llAdminContentContainer.setPadding(dp(14), dp(12), dp(14), sysBars.bottom + dp(24));
+            return insets;
+        });
+
+        dialog.setOnShowListener(d -> {
+            View bottomSheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                bottomSheet.setBackgroundColor(Color.TRANSPARENT);
+                int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+                bottomSheet.getLayoutParams().height = (int) (screenH * 0.92f);
+                bottomSheet.requestLayout();
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                behavior.setSkipCollapsed(true);
+            }
+        });
+
+        dialog.setOnDismissListener(d -> {
+            if (adminDashboardDialog == dialog) {
+                adminDashboardDialog = null;
+                adminBinding = null;
+            }
+        });
+
+        // تلوين الترويسة والأزرار
+        ab.tvAdminTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        ab.tvAdminSubtitle.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        if (callbacks.isSuperAdmin()) {
+            ab.tvAdminRoleBadge.setText("المدير العام ✓");
+            ab.tvAdminRoleBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#0F766E"));
+            ab.tvAdminSubtitle.setText("صلاحية كاملة: الأنشطة • البلاغات • البورصة • الإعدادات • المشرفين");
+        } else {
+            ab.tvAdminRoleBadge.setText("مشرف");
+            ab.tvAdminRoleBadge.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#1D4ED8"));
+            ab.tvAdminSubtitle.setText("لوحة الإشراف حسب الصلاحيات الممنوحة لحسابك");
+        }
+
+        int outlineColor = night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
+        ab.btnAdminRefresh.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
+        ab.btnAdminRefresh.setStrokeColor(ColorStateList.valueOf(outlineColor));
+        ab.btnAdminClose.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        ab.btnAdminClose.setStrokeColor(ColorStateList.valueOf(outlineColor));
+        ab.vAdminDivider.setBackgroundColor(night ? Color.parseColor("#242C37") : Color.parseColor("#E2E8F0"));
+
+        // تلوين شريط البحث
+        GradientDrawable searchBg = new GradientDrawable();
+        searchBg.setColor(night ? Color.parseColor("#1C222B") : Color.parseColor("#FFFFFF"));
+        searchBg.setCornerRadius(dp(14));
+        searchBg.setStroke(dp(1), outlineColor);
+        ab.etAdminSearch.setBackground(searchBg);
+        ab.etAdminSearch.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        ab.etAdminSearch.setHintTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+
+        // تلوين بطاقات الـ KPI الأربع
+        styleStatCard(ab.cardStatPendingBiz, ab.tvStatPendingBiz, ab.tvStatPendingBizLbl,
+                night ? "#2C2210" : "#FEF3C7", night ? "#FBBF24" : "#B45309");
+        styleStatCard(ab.cardStatPendingReports, ab.tvStatPendingReports, ab.tvStatPendingReportsLbl,
+                night ? "#2E1719" : "#FEE2E2", night ? "#F87171" : "#B91C1C");
+        styleStatCard(ab.cardStatApprovedBiz, ab.tvStatApprovedBiz, ab.tvStatApprovedBizLbl,
+                night ? "#102C26" : "#E1F5EE", night ? "#6EE7B7" : "#0F6E56");
+        styleStatCard(ab.cardStatVerifiedBiz, ab.tvStatVerifiedBiz, ab.tvStatVerifiedBizLbl,
+                night ? "#12291B" : "#DCFCE7", night ? "#4ADE80" : "#166534");
+
+        ab.cardStatPendingBiz.setOnClickListener(v -> {
+            if (callbacks.hasAdminPermission("businesses")) {
+                activeAdminTab = "businesses";
+                activeBizFilter = "pending";
+                renderAdminTabsAndControls();
+                loadAdminBusinessesTab();
+            }
+        });
+        ab.cardStatPendingReports.setOnClickListener(v -> {
+            if (callbacks.hasAdminPermission("reports")) {
+                activeAdminTab = "reports";
+                renderAdminTabsAndControls();
+                loadAdminReportsTab();
+            }
+        });
+        ab.cardStatApprovedBiz.setOnClickListener(v -> {
+            if (callbacks.hasAdminPermission("businesses")) {
+                activeAdminTab = "businesses";
+                activeBizFilter = "approved";
+                renderAdminTabsAndControls();
+                loadAdminBusinessesTab();
+            }
+        });
+        ab.cardStatVerifiedBiz.setOnClickListener(v -> {
+            if (callbacks.hasAdminPermission("businesses")) {
+                activeAdminTab = "businesses";
+                activeBizFilter = "approved";
+                renderAdminTabsAndControls();
+                loadAdminBusinessesTab();
+            }
+        });
+
+        ab.etAdminSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int after) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                adminBizSearch = s == null ? "" : s.toString().trim();
+                if ("businesses".equals(activeAdminTab)) {
+                    renderFilteredAdminBusinesses();
+                }
+            }
+        });
+
+        ab.btnAdminClose.setOnClickListener(v -> dialog.dismiss());
+        ab.btnAdminRefresh.setOnClickListener(v -> {
+            toast("جاري التحديث...");
+            loadAdminDashboardStats();
+            loadActiveAdminTab();
+        });
+
+        renderAdminTabsAndControls();
+        dialog.show();
+
+        loadAdminDashboardStats();
+        loadActiveAdminTab();
+    }
+
+    private void refreshAdminDashboardIfOpen() {
+        if (adminDashboardDialog != null && adminDashboardDialog.isShowing() && adminBinding != null) {
+            loadAdminDashboardStats();
+            loadActiveAdminTab();
+        }
+    }
+
+    private String resolveInitialAdminTab() {
+        if (callbacks.hasAdminPermission("businesses")) return "businesses";
+        if (callbacks.hasAdminPermission("reports")) return "reports";
+        if (callbacks.hasAdminPermission("market") || callbacks.hasAdminPermission("alerts")
+                || callbacks.hasAdminPermission("blood") || callbacks.hasAdminPermission("sections")) {
+            return "city";
+        }
+        if (callbacks.hasAdminPermission("config")) return "config";
+        if (callbacks.isSuperAdmin()) return "staff";
+        return "businesses";
+    }
+
+    private void styleStatCard(MaterialCardView card, TextView tvVal, TextView tvLbl,
+                               String bgHex, String accentHex) {
+        card.setCardBackgroundColor(Color.parseColor(bgHex));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(Color.parseColor(accentHex));
+        tvVal.setTextColor(Color.parseColor(accentHex));
+        tvLbl.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+    }
+
+    private void loadAdminDashboardStats() {
         JSONObject payload = new JSONObject();
         try {
-            payload.put("action", "admin_list_businesses");
-            payload.put("filter_status", statusFilter);
+            payload.put("action", "admin_dashboard_stats");
         } catch (JSONException e) {
             return;
         }
@@ -727,202 +965,325 @@ public class ShabramantOwnerAdminHelper {
             @Override
             public void onSuccess(JSONObject json) {
                 callbacks.captureAdminFlag(json);
-                List<ServiceItem> items = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("businesses"));
-                renderAdminListDialog(statusFilter, items);
+                JSONObject stats = json.optJSONObject("stats");
+                if (stats != null && adminBinding != null) {
+                    lastStatsJson = stats;
+                    adminBinding.tvStatPendingBiz.setText(String.valueOf(stats.optInt("pendingBusinesses", 0)));
+                    adminBinding.tvStatPendingReports.setText(String.valueOf(stats.optInt("pendingReports", 0)));
+                    adminBinding.tvStatApprovedBiz.setText(String.valueOf(stats.optInt("approvedBusinesses", 0)));
+                    adminBinding.tvStatVerifiedBiz.setText(String.valueOf(stats.optInt("verifiedBusinesses", 0)));
+                    if ("city".equals(activeAdminTab)) {
+                        renderAdminCityHubTab();
+                    }
+                }
             }
 
             @Override
             public void onError(String message) {
-                toast(message.isEmpty() ? "تعذر قراءة طلبات الإدارة" : message);
+                // تجاهل صامت لو لم يُحدّث السيرفر بعد
             }
         });
     }
 
-    private void renderAdminListDialog(String currentFilter, List<ServiceItem> items) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+    private void renderAdminTabsAndControls() {
+        if (adminBinding == null) return;
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
 
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(10), dp(16), dp(8));
-        scroll.addView(box);
-
-        AlertDialog[] holder = new AlertDialog[1];
-
-        // زر فتح مركز الإدارة الديناميكية الكامل
-        MaterialButton btnDynamicHub = ShabramantModelsAndUtils.createActionButton(
-                activity,
-                "مركز الإدارة الديناميكية (الأقسام • البورصة • التنبيهات • الإعدادات)",
-                "#0F6E56", "#FFFFFF");
-        LinearLayout.LayoutParams hubLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
-        hubLp.setMargins(0, 0, 0, dp(10));
-        btnDynamicHub.setLayoutParams(hubLp);
-        btnDynamicHub.setOnClickListener(v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            dynamicHelper.showDynamicAdminHubDialog();
-        });
-        box.addView(btnDynamicHub);
-
-        // أزرار تبديل الفلتر الإداري
-        HorizontalScrollView fScroll = new HorizontalScrollView(activity);
-        fScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout fRow = new LinearLayout(activity);
-        fRow.setOrientation(LinearLayout.HORIZONTAL);
-        fRow.setPadding(0, 0, 0, dp(10));
-        String[] filters = {"pending", "approved", "rejected", "suspended", "all"};
-        for (String f : filters) {
-            boolean active = f.equals(currentFilter);
-            MaterialButton b = ShabramantModelsAndUtils.createActionButton(
-                    activity,
-                    ShabramantModelsAndUtils.statusLabelAr(f),
-                    active ? "#0F766E" : "#E5E7EB",
-                    active ? "#FFFFFF" : "#1F2937");
-            b.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                showAdminPanelDialog(f);
-            });
-            fRow.addView(b);
+        adminBinding.llAdminTabs.removeAllViews();
+        List<String[]> tabs = new ArrayList<>();
+        if (callbacks.hasAdminPermission("businesses")) tabs.add(new String[]{"businesses", "الأنشطة"});
+        if (callbacks.hasAdminPermission("reports")) tabs.add(new String[]{"reports", "البلاغات"});
+        if (callbacks.hasAdminPermission("market") || callbacks.hasAdminPermission("alerts")
+                || callbacks.hasAdminPermission("blood") || callbacks.hasAdminPermission("sections")) {
+            tabs.add(new String[]{"city", "البورصة والتنبيهات"});
         }
-        fScroll.addView(fRow);
-        box.addView(fScroll);
+        if (callbacks.hasAdminPermission("config")) tabs.add(new String[]{"config", "الإعدادات والأقسام"});
+        if (callbacks.isSuperAdmin()) tabs.add(new String[]{"staff", "المشرفين ★"});
 
-        if (items.isEmpty()) {
-            TextView tvEmpty = new TextView(activity);
-            tvEmpty.setText("لا توجد أنشطة في قائمة «" + ShabramantModelsAndUtils.statusLabelAr(currentFilter) + "» حالياً.");
-            tvEmpty.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-            tvEmpty.setPadding(0, dp(12), 0, dp(12));
-            box.addView(tvEmpty);
-        } else {
-            for (ServiceItem item : items) {
-                MaterialCardView card = new MaterialCardView(activity);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(10));
-                card.setLayoutParams(lp);
-                card.setRadius(dp(14));
-                card.setCardElevation(dp(1));
-                ShabramantModelsAndUtils.applyCardTheme(activity, card);
+        for (String[] t : tabs) {
+            boolean active = t[0].equals(activeAdminTab);
+            String bg = active ? "#0F6E56" : (night ? "#1C222B" : "#E5E7EB");
+            String fg = active ? "#FFFFFF" : (night ? "#E6EAF0" : "#1F2937");
+            MaterialButton btn = ShabramantModelsAndUtils.createActionButton(activity, t[1], bg, fg);
+            btn.setOnClickListener(v -> {
+                if (!t[0].equals(activeAdminTab)) {
+                    activeAdminTab = t[0];
+                    renderAdminTabsAndControls();
+                    loadActiveAdminTab();
+                }
+            });
+            adminBinding.llAdminTabs.addView(btn);
+        }
 
-                LinearLayout inner = new LinearLayout(activity);
-                inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setPadding(dp(12), dp(10), dp(12), dp(10));
+        boolean showBizControls = "businesses".equals(activeAdminTab);
+        adminBinding.llAdminBizControls.setVisibility(showBizControls ? View.VISIBLE : View.GONE);
+        if (showBizControls) {
+            adminBinding.llAdminStatusFilters.removeAllViews();
+            String[] filters = {"pending", "approved", "rejected", "suspended", "all"};
+            for (String f : filters) {
+                boolean active = f.equals(activeBizFilter);
+                String bg = active ? "#0F766E" : (night ? "#1C222B" : "#FFFFFF");
+                String fg = active ? "#FFFFFF" : (night ? "#CBD5E1" : "#374151");
+                MaterialButton b = ShabramantModelsAndUtils.createActionButton(
+                        activity, ShabramantModelsAndUtils.statusLabelAr(f), bg, fg);
+                b.setOnClickListener(v -> {
+                    activeBizFilter = f;
+                    renderAdminTabsAndControls();
+                    loadAdminBusinessesTab();
+                });
+                adminBinding.llAdminStatusFilters.addView(b);
+            }
+        }
+    }
 
-                TextView tvTitle = new TextView(activity);
-                tvTitle.setText(item.name + (item.verified ? "  ✓" : ""));
-                tvTitle.setTypeface(null, Typeface.BOLD);
-                tvTitle.setTextSize(15f);
-                tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-                inner.addView(tvTitle);
+    private void loadActiveAdminTab() {
+        if (adminBinding == null) return;
+        switch (activeAdminTab) {
+            case "businesses":
+                loadAdminBusinessesTab();
+                break;
+            case "reports":
+                loadAdminReportsTab();
+                break;
+            case "city":
+                renderAdminCityHubTab();
+                break;
+            case "config":
+                renderAdminConfigHubTab();
+                break;
+            case "staff":
+                loadAdminStaffTab();
+                break;
+            default:
+                loadAdminBusinessesTab();
+                break;
+        }
+    }
 
+    private void showTabLoading(String text) {
+        if (adminBinding == null) return;
+        adminBinding.llAdminContentContainer.removeAllViews();
+        TextView tv = new TextView(activity);
+        tv.setText(text);
+        tv.setTextSize(13.5f);
+        tv.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(12), dp(28), dp(12), dp(28));
+        adminBinding.llAdminContentContainer.addView(tv);
+    }
+
+    // ---------- تبويب 1: الأنشطة التجارية ----------
+
+    private void loadAdminBusinessesTab() {
+        showTabLoading("جاري تحميل قائمة «" + ShabramantModelsAndUtils.statusLabelAr(activeBizFilter) + "»...");
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_list_businesses");
+            payload.put("filter_status", activeBizFilter);
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                callbacks.captureAdminFlag(json);
+                cachedAdminBusinesses.clear();
+                cachedReviewedByMap.clear();
+                JSONArray arr = json.optJSONArray("businesses");
+                cachedAdminBusinesses.addAll(ShabramantModelsAndUtils.parsePlacesArray(arr));
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String id = ShabramantModelsAndUtils.optCleanString(o, "id");
+                        String revBy = ShabramantModelsAndUtils.firstNonEmpty(
+                                ShabramantModelsAndUtils.optCleanString(o, "reviewedByName"),
+                                ShabramantModelsAndUtils.optCleanString(o, "reviewedByEmail"));
+                        if (!id.isEmpty() && !revBy.isEmpty()) {
+                            cachedReviewedByMap.put(id, revBy);
+                        }
+                    }
+                }
+                if ("businesses".equals(activeAdminTab)) {
+                    renderFilteredAdminBusinesses();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if ("businesses".equals(activeAdminTab)) {
+                    showTabLoading(message.isEmpty() ? "تعذر قراءة قائمة الأنشطة" : message);
+                }
+            }
+        });
+    }
+
+    private void renderFilteredAdminBusinesses() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        String q = adminBizSearch.toLowerCase(Locale.ROOT);
+        List<ServiceItem> filtered = new ArrayList<>();
+        for (ServiceItem item : cachedAdminBusinesses) {
+            if (!q.isEmpty()) {
+                String hay = (item.name + " " + item.phone + " " + item.address + " "
+                        + callbacks.getCategoryLabel(item.category)).toLowerCase(Locale.ROOT);
+                if (!hay.contains(q)) continue;
+            }
+            filtered.add(item);
+        }
+
+        if (filtered.isEmpty()) {
+            showTabLoading(q.isEmpty()
+                    ? "لا توجد أنشطة في قائمة «" + ShabramantModelsAndUtils.statusLabelAr(activeBizFilter) + "» حالياً."
+                    : "لا توجد نتائج مطابقة للبحث «" + adminBizSearch + "».");
+            return;
+        }
+
+        boolean canDelete = callbacks.hasAdminPermission("delete");
+        for (ServiceItem item : filtered) {
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(10));
+            card.setLayoutParams(lp);
+            card.setRadius(dp(16));
+            card.setCardElevation(dp(1));
+            ShabramantModelsAndUtils.applyCardTheme(activity, card);
+
+            LinearLayout inner = new LinearLayout(activity);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            // صف الشارات
+            LinearLayout badges = new LinearLayout(activity);
+            badges.setOrientation(LinearLayout.HORIZONTAL);
+            if ("approved".equals(item.status)) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "معتمد", "#E1F5EE", "#0F6E56"));
+            } else if ("pending".equals(item.status)) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "قيد المراجعة", "#FEF3C7", "#92400E"));
+            } else if ("rejected".equals(item.status)) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مرفوض", "#FEE2E2", "#991B1B"));
+            } else {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "موقوف", "#FEE2E2", "#991B1B"));
+            }
+            if (item.verified) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "موثق ✓", "#DCFCE7", "#166534"));
+            }
+            badges.addView(ShabramantModelsAndUtils.createBadgeView(
+                    activity, callbacks.getCategoryLabel(item.category), "#D3E3FD", "#041E49"));
+            inner.addView(badges);
+
+            TextView tvTitle = new TextView(activity);
+            tvTitle.setPadding(0, dp(6), 0, 0);
+            tvTitle.setText(item.name);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+            tvTitle.setTextSize(15.5f);
+            tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            inner.addView(tvTitle);
+
+            StringBuilder info = new StringBuilder();
+            if (!item.phone.isEmpty()) info.append("هاتف: ").append(item.phone);
+            if (!item.address.isEmpty()) {
+                if (info.length() > 0) info.append("\n");
+                info.append(item.address);
+            }
+            String reviewedBy = cachedReviewedByMap.get(item.id);
+            if (reviewedBy != null && !reviewedBy.isEmpty()) {
+                if (info.length() > 0) info.append("\n");
+                info.append("آخر مراجعة بواسطة: ").append(reviewedBy);
+            }
+            if (info.length() > 0) {
                 TextView tvInfo = new TextView(activity);
-                String statusSuffix = "all".equals(currentFilter)
-                        ? " • " + ShabramantModelsAndUtils.statusLabelAr(item.status) : "";
-                tvInfo.setText(callbacks.getCategoryLabel(item.category)
-                        + statusSuffix
-                        + (item.phone.isEmpty() ? "" : " • " + item.phone)
-                        + (item.address.isEmpty() ? "" : "\n" + item.address));
+                tvInfo.setPadding(0, dp(3), 0, 0);
+                tvInfo.setText(info.toString());
                 tvInfo.setTextSize(12.5f);
                 tvInfo.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
                 inner.addView(tvInfo);
+            }
 
-                if (!item.rejectionReason.isEmpty() && !"approved".equals(item.status)) {
-                    TextView tvReason = new TextView(activity);
-                    tvReason.setText("السبب: " + item.rejectionReason);
-                    tvReason.setTextColor(ShabramantModelsAndUtils.dangerTextColor(activity));
-                    tvReason.setTextSize(12f);
-                    inner.addView(tvReason);
-                }
+            if (!item.rejectionReason.isEmpty() && !"approved".equals(item.status)) {
+                TextView tvReason = new TextView(activity);
+                tvReason.setPadding(0, dp(3), 0, 0);
+                tvReason.setText("السبب: " + item.rejectionReason);
+                tvReason.setTextColor(ShabramantModelsAndUtils.dangerTextColor(activity));
+                tvReason.setTextSize(12f);
+                inner.addView(tvReason);
+            }
 
-                HorizontalScrollView hs = new HorizontalScrollView(activity);
-                hs.setHorizontalScrollBarEnabled(false);
-                LinearLayout row = new LinearLayout(activity);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(8), 0, 0);
+            HorizontalScrollView hs = new HorizontalScrollView(activity);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(10), 0, 0);
 
-                if (!"approved".equals(item.status)) {
-                    MaterialButton bApprove = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد ونشر", "#E1F5EE", "#0F6E56");
-                    bApprove.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve", "", true,
-                            "تم اعتماد النشاط ونشره في الدليل بنجاح.",
-                            currentFilter, holder[0]));
-                    row.addView(bApprove);
+            if (!"approved".equals(item.status)) {
+                MaterialButton bApprove = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد ونشر", "#E1F5EE", "#0F6E56");
+                bApprove.setOnClickListener(v -> sendAdminReview(
+                        item.id, "approve", "", true, "تم اعتماد النشاط ونشره في الدليل بنجاح."));
+                row.addView(bApprove);
 
-                    MaterialButton bApproveVerify = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد + توثيق ✓", "#DCFCE7", "#166534");
-                    bApproveVerify.setOnClickListener(v -> sendAdminReview(
-                            item.id, "approve_verify", "", true,
-                            "تم اعتماد النشاط ومنحه شارة التوثيق بنجاح ✓",
-                            currentFilter, holder[0]));
-                    row.addView(bApproveVerify);
-                } else {
-                    boolean grantVerify = !item.verified;
-                    MaterialButton bToggleVerify = ShabramantModelsAndUtils.createActionButton(
-                            activity,
-                            grantVerify ? "منح شارة التوثيق ✓" : "إلغاء التوثيق",
-                            grantVerify ? "#DCFCE7" : "#FEF3C7",
-                            grantVerify ? "#166534" : "#92400E");
-                    bToggleVerify.setOnClickListener(v -> sendAdminReview(
-                            item.id,
-                            grantVerify ? "approve_verify" : "unverify",
-                            "",
-                            true,
-                            grantVerify ? "تم منح شارة التوثيق ✓" : "تم إزالة شارة التوثيق",
-                            currentFilter,
-                            holder[0]));
-                    row.addView(bToggleVerify);
+                MaterialButton bApproveVerify = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد + توثيق ✓", "#DCFCE7", "#166534");
+                bApproveVerify.setOnClickListener(v -> sendAdminReview(
+                        item.id, "approve_verify", "", true, "تم اعتماد النشاط ومنحه شارة التوثيق بنجاح ✓"));
+                row.addView(bApproveVerify);
+            } else {
+                boolean grantVerify = !item.verified;
+                MaterialButton bToggleVerify = ShabramantModelsAndUtils.createActionButton(
+                        activity,
+                        grantVerify ? "منح التوثيق ✓" : "إلغاء التوثيق",
+                        grantVerify ? "#DCFCE7" : "#FEF3C7",
+                        grantVerify ? "#166534" : "#92400E");
+                bToggleVerify.setOnClickListener(v -> sendAdminReview(
+                        item.id,
+                        grantVerify ? "approve_verify" : "unverify",
+                        "",
+                        true,
+                        grantVerify ? "تم منح شارة التوثيق ✓" : "تم إزالة شارة التوثيق"));
+                row.addView(bToggleVerify);
 
-                    MaterialButton bSuspend = ShabramantModelsAndUtils.createActionButton(activity, "إيقاف مؤقت", "#FEE2E2", "#991B1B");
-                    bSuspend.setOnClickListener(v -> sendAdminReview(
-                            item.id, "suspend", "تم الإيقاف بواسطة المشرف",
-                            false, null, currentFilter, holder[0]));
-                    row.addView(bSuspend);
-                }
+                MaterialButton bSuspend = ShabramantModelsAndUtils.createActionButton(activity, "إيقاف مؤقت", "#FEE2E2", "#991B1B");
+                bSuspend.setOnClickListener(v -> sendAdminReview(
+                        item.id, "suspend", "تم الإيقاف بواسطة المشرف", false, null));
+                row.addView(bSuspend);
+            }
 
-                if (!"rejected".equals(item.status)) {
-                    MaterialButton bReject = ShabramantModelsAndUtils.createActionButton(activity, "رفض", "#FEE2E2", "#991B1B");
-                    bReject.setOnClickListener(v -> promptRejectionReason(item, currentFilter, holder[0]));
-                    row.addView(bReject);
-                }
+            if (!"rejected".equals(item.status)) {
+                MaterialButton bReject = ShabramantModelsAndUtils.createActionButton(activity, "رفض", "#FEE2E2", "#991B1B");
+                bReject.setOnClickListener(v -> promptRejectionReason(item));
+                row.addView(bReject);
+            }
 
-                MaterialButton bEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل", "#E5E7EB", "#1F2937");
-                bEdit.setOnClickListener(v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    showBusinessFormDialog(item);
-                });
-                row.addView(bEdit);
+            MaterialButton bEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل", "#E5E7EB", "#1F2937");
+            bEdit.setOnClickListener(v -> showBusinessFormDialog(item));
+            row.addView(bEdit);
 
-                MaterialButton bView = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#D3E3FD", "#041E49");
-                bView.setOnClickListener(v -> callbacks.onShowBusinessProfile(item));
-                row.addView(bView);
+            MaterialButton bView = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#D3E3FD", "#041E49");
+            bView.setOnClickListener(v -> callbacks.onShowBusinessProfile(item));
+            row.addView(bView);
 
+            if (canDelete) {
                 MaterialButton bDelete = ShabramantModelsAndUtils.createActionButton(activity, "حذف", "#FEE2E2", "#7F1D1D");
                 bDelete.setOnClickListener(v -> dynamicHelper.confirmDeleteBusiness(
                         item.id,
                         item.name,
                         () -> {
-                            if (holder[0] != null) holder[0].dismiss();
                             callbacks.onReloadServices();
-                            showAdminPanelDialog(currentFilter);
+                            loadAdminDashboardStats();
+                            loadAdminBusinessesTab();
                         }));
                 row.addView(bDelete);
-
-                hs.addView(row);
-                inner.addView(hs);
-                card.addView(inner);
-                box.addView(card);
             }
-        }
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("لوحة الإدارة والتوثيق (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("تحديث", (d, w) -> showAdminPanelDialog(currentFilter))
-                .create();
-        holder[0].show();
+            hs.addView(row);
+            inner.addView(hs);
+            card.addView(inner);
+            box.addView(card);
+        }
     }
 
-    private void promptRejectionReason(ServiceItem item, String currentFilter, AlertDialog parentDialog) {
+    private void promptRejectionReason(ServiceItem item) {
         EditText etReason = ShabramantModelsAndUtils.createInput(activity, "سبب الرفض (سيظهر لصاحب النشاط)");
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setPadding(dp(20), dp(10), dp(20), dp(4));
@@ -939,16 +1300,13 @@ public class ShabramantOwnerAdminHelper {
                             "reject",
                             reason.isEmpty() ? "يرجى استكمال البيانات وإعادة الإرسال" : reason,
                             false,
-                            null,
-                            currentFilter,
-                            parentDialog);
+                            null);
                 })
                 .show();
     }
 
     private void sendAdminReview(String serviceId, String decision, String reason,
-                                 boolean keepVisible, String successMsg,
-                                 String currentFilter, AlertDialog parentDialog) {
+                                 boolean keepVisible, String successMsg) {
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "admin_review_business");
@@ -971,9 +1329,9 @@ public class ShabramantOwnerAdminHelper {
                         ? successMsg
                         : json.optString("reply_ar", "تم تنفيذ قرار الإدارة");
                 toast(msg);
-                if (parentDialog != null) parentDialog.dismiss();
                 callbacks.onReloadServices();
-                showAdminPanelDialog(currentFilter);
+                loadAdminDashboardStats();
+                loadAdminBusinessesTab();
             }
 
             @Override
@@ -981,6 +1339,758 @@ public class ShabramantOwnerAdminHelper {
                 toast(message);
             }
         });
+    }
+
+    // ---------- تبويب 2: البلاغات مباشرة داخل اللوحة ----------
+
+    private void loadAdminReportsTab() {
+        showTabLoading("جاري تحميل بلاغات المواطنين...");
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_list_items");
+            payload.put("section", "city_reports");
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                callbacks.captureAdminFlag(json);
+                cachedAdminReports.clear();
+                JSONArray arr = json.optJSONArray("items");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o != null) cachedAdminReports.add(o);
+                    }
+                }
+                if ("reports".equals(activeAdminTab)) {
+                    renderAdminReportsTab();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if ("reports".equals(activeAdminTab)) {
+                    showTabLoading(message.isEmpty() ? "تعذر تحميل البلاغات" : message);
+                }
+            }
+        });
+    }
+
+    private void renderAdminReportsTab() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        MaterialButton btnAddRep = ShabramantModelsAndUtils.createActionButton(
+                activity, "+ إضافة بلاغ أو تنويه ميداني جديد", "#0F6E56", "#FFFFFF");
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        addLp.setMargins(0, 0, 0, dp(12));
+        btnAddRep.setLayoutParams(addLp);
+        btnAddRep.setOnClickListener(v -> dynamicHelper.openAdminSectionItemForm("city_reports", "بلاغات المواطنين", null));
+        box.addView(btnAddRep);
+
+        if (cachedAdminReports.isEmpty()) {
+            TextView tv = new TextView(activity);
+            tv.setText("لا توجد بلاغات مسجلة حالياً.");
+            tv.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, dp(24), 0, dp(24));
+            box.addView(tv);
+            return;
+        }
+
+        for (JSONObject r : cachedAdminReports) {
+            String id = ShabramantModelsAndUtils.optCleanString(r, "id");
+            String title = ShabramantModelsAndUtils.firstNonEmpty(
+                    ShabramantModelsAndUtils.optCleanString(r, "title"),
+                    ShabramantModelsAndUtils.optCleanString(r, "type"), "بلاغ مواطن");
+            String type = ShabramantModelsAndUtils.optCleanString(r, "type");
+            String details = ShabramantModelsAndUtils.firstNonEmpty(
+                    ShabramantModelsAndUtils.optCleanString(r, "details"),
+                    ShabramantModelsAndUtils.optCleanString(r, "body"));
+            String loc = ShabramantModelsAndUtils.firstNonEmpty(
+                    ShabramantModelsAndUtils.optCleanString(r, "location"),
+                    ShabramantModelsAndUtils.optCleanString(r, "address"));
+            String status = ShabramantModelsAndUtils.firstNonEmpty(
+                    ShabramantModelsAndUtils.optCleanString(r, "status"), "open");
+            String adminNote = ShabramantModelsAndUtils.optCleanString(r, "adminNote");
+            boolean active = r.optBoolean("active", true);
+            boolean pinned = r.optBoolean("pinned", false);
+
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(10));
+            card.setLayoutParams(lp);
+            card.setRadius(dp(16));
+            card.setCardElevation(dp(1));
+            ShabramantModelsAndUtils.applyCardTheme(activity, card);
+
+            LinearLayout inner = new LinearLayout(activity);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout badges = new LinearLayout(activity);
+            badges.setOrientation(LinearLayout.HORIZONTAL);
+            String stLow = status.toLowerCase(Locale.ROOT);
+            String stBg = "resolved".equals(stLow) ? "#DCFCE7"
+                    : ("in_progress".equals(stLow) ? "#DBEAFE"
+                    : ("approved".equals(stLow) ? "#E1F5EE" : "#FEF3C7"));
+            String stFg = "resolved".equals(stLow) ? "#166534"
+                    : ("in_progress".equals(stLow) ? "#1E40AF"
+                    : ("approved".equals(stLow) ? "#0F6E56" : "#92400E"));
+            badges.addView(ShabramantModelsAndUtils.createBadgeView(
+                    activity, ShabramantDynamicHelper.reportStatusLabelAr(status), stBg, stFg));
+            if (!type.isEmpty()) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, type, "#E5E7EB", "#1F2937"));
+            }
+            if (pinned) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "عاجل", "#FEE2E2", "#991B1B"));
+            }
+            inner.addView(badges);
+
+            TextView tvTitle = new TextView(activity);
+            tvTitle.setPadding(0, dp(6), 0, 0);
+            tvTitle.setText(title);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+            tvTitle.setTextSize(15f);
+            tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            inner.addView(tvTitle);
+
+            if (!details.isEmpty()) {
+                TextView tvBody = new TextView(activity);
+                tvBody.setPadding(0, dp(3), 0, 0);
+                tvBody.setText(details);
+                tvBody.setTextSize(12.5f);
+                tvBody.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                inner.addView(tvBody);
+            }
+            if (!loc.isEmpty()) {
+                TextView tvLoc = new TextView(activity);
+                tvLoc.setPadding(0, dp(2), 0, 0);
+                tvLoc.setText("المكان: " + loc);
+                tvLoc.setTextSize(12f);
+                tvLoc.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                inner.addView(tvLoc);
+            }
+            if (!adminNote.isEmpty()) {
+                TextView tvNote = new TextView(activity);
+                tvNote.setPadding(0, dp(2), 0, 0);
+                tvNote.setText("رد الإدارة: " + adminNote);
+                tvNote.setTextSize(12f);
+                tvNote.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
+                inner.addView(tvNote);
+            }
+
+            HorizontalScrollView hs = new HorizontalScrollView(activity);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(10), 0, 0);
+
+            if (!"approved".equals(stLow) || !active) {
+                MaterialButton bApp = ShabramantModelsAndUtils.createActionButton(activity, "موافقة ونشر ✓", "#DCFCE7", "#166534");
+                bApp.setOnClickListener(v -> quickPatchReport(id, "approved", true));
+                row.addView(bApp);
+            }
+            if (!"in_progress".equals(stLow) && !"resolved".equals(stLow)) {
+                MaterialButton bProg = ShabramantModelsAndUtils.createActionButton(activity, "قيد المتابعة", "#DBEAFE", "#1E40AF");
+                bProg.setOnClickListener(v -> quickPatchReport(id, "in_progress", true));
+                row.addView(bProg);
+            }
+            if (!"resolved".equals(stLow)) {
+                MaterialButton bRes = ShabramantModelsAndUtils.createActionButton(activity, "تم الحل ✓", "#E1F5EE", "#0F6E56");
+                bRes.setOnClickListener(v -> quickPatchReport(id, "resolved", true));
+                row.addView(bRes);
+            }
+            if (active) {
+                MaterialButton bHide = ShabramantModelsAndUtils.createActionButton(activity, "إخفاء", "#FEF3C7", "#92400E");
+                bHide.setOnClickListener(v -> quickPatchReport(id, "closed", false));
+                row.addView(bHide);
+            }
+            MaterialButton bFull = ShabramantModelsAndUtils.createActionButton(activity, "تعديل كامل", "#D3E3FD", "#041E49");
+            bFull.setOnClickListener(v -> dynamicHelper.openAdminSection("city_reports", "بلاغات المواطنين"));
+            row.addView(bFull);
+
+            MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "حذف", "#FEE2E2", "#991B1B");
+            bDel.setOnClickListener(v -> confirmDeleteReportInline(id, title));
+            row.addView(bDel);
+
+            hs.addView(row);
+            inner.addView(hs);
+            card.addView(inner);
+            box.addView(card);
+        }
+    }
+
+    private void quickPatchReport(String reportId, String newStatus, boolean newActive) {
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_save_item");
+            payload.put("section", "city_reports");
+            payload.put("item_id", reportId);
+            payload.put("status", newStatus);
+            payload.put("active", newActive);
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                callbacks.captureAdminFlag(json);
+                toast("تم تحديث حالة البلاغ إلى: " + ShabramantDynamicHelper.reportStatusLabelAr(newStatus));
+                callbacks.onReloadReports();
+                loadAdminDashboardStats();
+                loadAdminReportsTab();
+            }
+
+            @Override
+            public void onError(String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void confirmDeleteReportInline(String reportId, String title) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف البلاغ")
+                .setMessage("هل تريد حذف بلاغ «" + title + "» نهائياً؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    try {
+                        payload.put("action", "admin_delete_item");
+                        payload.put("section", "city_reports");
+                        payload.put("item_id", reportId);
+                    } catch (JSONException e) {
+                        return;
+                    }
+                    callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+                        @Override
+                        public void onSuccess(JSONObject json) {
+                            toast("تم حذف البلاغ");
+                            callbacks.onReloadReports();
+                            loadAdminDashboardStats();
+                            loadAdminReportsTab();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    // ---------- تبويب 3: البورصة والتنبيهات ونداءات الدم ----------
+
+    private void renderAdminCityHubTab() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        int mpCount = lastStatsJson != null ? lastStatsJson.optInt("marketPricesCount", -1) : -1;
+        int alCount = lastStatsJson != null ? lastStatsJson.optInt("activeAlertsCount", -1) : -1;
+        int blCount = lastStatsJson != null ? lastStatsJson.optInt("bloodRequestsCount", -1) : -1;
+
+        if (callbacks.hasAdminPermission("market")) {
+            box.addView(createAdminHubCard(
+                    "بورصة وأسعار اليوم" + (mpCount >= 0 ? " (" + mpCount + ")" : ""),
+                    "إضافة وتحديث أسعار الأعلاف والحبوب والسلع اليومية في شبرامنت",
+                    "إدارة البورصة", "#E1F5EE", "#0F6E56",
+                    () -> dynamicHelper.openAdminMarketPrices()));
+        }
+        if (callbacks.hasAdminPermission("alerts")) {
+            box.addView(createAdminHubCard(
+                    "تنبيهات المدينة العاجلة" + (alCount >= 0 ? " (" + alCount + ")" : ""),
+                    "نشر وتثبيت التنبيهات العاجلة فوق الخريطة وتحديد تاريخ انتهائها",
+                    "إدارة التنبيهات", "#FEF3C7", "#92400E",
+                    () -> dynamicHelper.openAdminSection("city_alerts", "تنبيهات المدينة")));
+        }
+        if (callbacks.hasAdminPermission("blood")) {
+            box.addView(createAdminHubCard(
+                    "نداءات التبرع بالدم" + (blCount >= 0 ? " (" + blCount + ")" : ""),
+                    "متابعة ونشر نداءات التبرع بالدم العاجلة وتحديث حالتها",
+                    "إدارة النداءات", "#FEE2E2", "#991B1B",
+                    () -> dynamicHelper.openAdminSection("blood_requests", "نداءات التبرع بالدم")));
+        }
+        if (callbacks.hasAdminPermission("sections")) {
+            box.addView(createAdminHubCard(
+                    "عناصر أقسام المجتمع المخصصة",
+                    "إدارة المشاركات داخل أي قسم مجتمعي إضافي تم إنشاؤه من الإعدادات",
+                    "اختيار قسم", "#D3E3FD", "#041E49",
+                    () -> dynamicHelper.openAdminCustomSectionsChooser()));
+        }
+    }
+
+    // ---------- تبويب 4: الإعدادات والأقسام (يتطلب صلاحية config) ----------
+
+    private void renderAdminConfigHubTab() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        box.addView(createAdminHubCard(
+                "إعدادات التطبيق وموديل Gemini والإعلان",
+                "تعديل اسم التطبيق، موديل الذكاء الاصطناعي، الشريط الإعلاني، وحدود الكاش",
+                "فتح الإعدادات", "#0F6E56", "#FFFFFF",
+                () -> dynamicHelper.openAdminSettings()));
+
+        box.addView(createAdminHubCard(
+                "أرقام الطوارئ الديناميكية",
+                "إضافة أو تعديل أرقام الطوارئ الإضافية (مثل طوارئ الغاز والصيانة)",
+                "إدارة الطوارئ", "#FEE2E2", "#991B1B",
+                () -> dynamicHelper.openAdminEmergencyNumbers()));
+
+        box.addView(createAdminHubCard(
+                "أقسام دليل الخدمات (Services)",
+                "إضافة قسم جديد أو تعديل التسميات والترتيب وإخفاء/إظهار الأقسام",
+                "أقسام الخدمات", "#D3E3FD", "#041E49",
+                () -> dynamicHelper.openAdminCategories("services")));
+
+        box.addView(createAdminHubCard(
+                "تصنيفات بورصة الأسعار (Market)",
+                "إدارة تصنيفات البورصة مثل الأعلاف والحبوب والدواجن ومواد البناء",
+                "أقسام البورصة", "#E1F5EE", "#0F6E56",
+                () -> dynamicHelper.openAdminCategories("market")));
+
+        box.addView(createAdminHubCard(
+                "أقسام المجتمع والمشاركات (Custom Sections)",
+                "إنشاء أقسام تفاعلية جديدة والتحكم في صلاحية الإضافة والموافقة التلقائية",
+                "أقسام المجتمع", "#FEF3C7", "#92400E",
+                () -> dynamicHelper.openAdminCategories("sections")));
+    }
+
+    private MaterialCardView createAdminHubCard(String title, String subtitle, String btnText,
+                                                String btnBgHex, String btnTextHex, Runnable onClick) {
+        MaterialCardView card = new MaterialCardView(activity);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(lp);
+        card.setRadius(dp(16));
+        card.setCardElevation(dp(1));
+        ShabramantModelsAndUtils.applyCardTheme(activity, card);
+
+        LinearLayout inner = new LinearLayout(activity);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(15f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        inner.addView(tvTitle);
+
+        TextView tvSub = new TextView(activity);
+        tvSub.setPadding(0, dp(4), 0, dp(10));
+        tvSub.setText(subtitle);
+        tvSub.setTextSize(12.5f);
+        tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        inner.addView(tvSub);
+
+        MaterialButton btn = ShabramantModelsAndUtils.createActionButton(activity, btnText, btnBgHex, btnTextHex);
+        btn.setOnClickListener(v -> onClick.run());
+        inner.addView(btn);
+
+        card.addView(inner);
+        card.setOnClickListener(v -> onClick.run());
+        return card;
+    }
+
+    // ---------- تبويب 5: إدارة المشرفين وتعيين الصلاحيات (للمدير العام فقط) ----------
+
+    private void loadAdminStaffTab() {
+        if (!callbacks.isSuperAdmin()) {
+            showTabLoading("هذه الشاشة متاحة للمدير العام فقط.");
+            return;
+        }
+        showTabLoading("جاري تحميل قائمة المشرفين...");
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_list_staff");
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                cachedStaffList.clear();
+                JSONArray arr = json.optJSONArray("staff");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String id = ShabramantModelsAndUtils.optCleanString(o, "id");
+                        if (id.isEmpty()) continue;
+                        Map<String, Boolean> perms = new LinkedHashMap<>();
+                        JSONObject pObj = o.optJSONObject("permissions");
+                        for (String[] def : PERM_DEFS) {
+                            perms.put(def[0], pObj != null && pObj.optBoolean(def[0], false));
+                        }
+                        cachedStaffList.add(new StaffMember(
+                                id,
+                                ShabramantModelsAndUtils.firstNonEmpty(ShabramantModelsAndUtils.optCleanString(o, "name"), id),
+                                ShabramantModelsAndUtils.optCleanString(o, "email"),
+                                ShabramantModelsAndUtils.optCleanString(o, "uid"),
+                                ShabramantModelsAndUtils.firstNonEmpty(ShabramantModelsAndUtils.optCleanString(o, "role"), "moderator"),
+                                o.optBoolean("active", true),
+                                ShabramantModelsAndUtils.optCleanString(o, "notes"),
+                                perms));
+                    }
+                }
+                if ("staff".equals(activeAdminTab)) {
+                    renderAdminStaffTab();
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                if ("staff".equals(activeAdminTab)) {
+                    showTabLoading(message.isEmpty() ? "تعذر تحميل قائمة المشرفين — تأكد من تحديث index.js وfirestore.rules" : message);
+                }
+            }
+        });
+    }
+
+    private void renderAdminStaffTab() {
+        if (adminBinding == null) return;
+        LinearLayout box = adminBinding.llAdminContentContainer;
+        box.removeAllViews();
+
+        MaterialButton btnAddStaff = ShabramantModelsAndUtils.createActionButton(
+                activity, "+ تعيين مشرف جديد (بدون تحديث التطبيق)", "#0F6E56", "#FFFFFF");
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        addLp.setMargins(0, 0, 0, dp(10));
+        btnAddStaff.setLayoutParams(addLp);
+        btnAddStaff.setOnClickListener(v -> showStaffFormDialog(null));
+        box.addView(btnAddStaff);
+
+        TextView tvHint = new TextView(activity);
+        tvHint.setText("أضف أي مشرف عبر بريد جوجل الخاص به (أو UID)، وحدد بدقة الصلاحيات المسموحة له. فور تسجيل دخوله بجوجل في التطبيق ستظهر له لوحة الإدارة تلقائياً.");
+        tvHint.setTextSize(12f);
+        tvHint.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvHint.setPadding(dp(4), 0, dp(4), dp(12));
+        box.addView(tvHint);
+
+        if (cachedStaffList.isEmpty()) {
+            TextView tvEmpty = new TextView(activity);
+            tvEmpty.setText("لا يوجد مشرفون إضافيون حالياً.\nاضغط «تعيين مشرف جديد» لإضافة أول مشرف معك.");
+            tvEmpty.setTextSize(13.5f);
+            tvEmpty.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            tvEmpty.setGravity(Gravity.CENTER);
+            tvEmpty.setPadding(0, dp(20), 0, dp(20));
+            box.addView(tvEmpty);
+            return;
+        }
+
+        for (StaffMember m : cachedStaffList) {
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(10));
+            card.setLayoutParams(lp);
+            card.setRadius(dp(16));
+            card.setCardElevation(dp(1));
+            ShabramantModelsAndUtils.applyCardTheme(activity, card);
+
+            LinearLayout inner = new LinearLayout(activity);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout badges = new LinearLayout(activity);
+            badges.setOrientation(LinearLayout.HORIZONTAL);
+            boolean isSuper = "super_admin".equals(m.role);
+            badges.addView(ShabramantModelsAndUtils.createBadgeView(
+                    activity,
+                    isSuper ? "مدير عام ★" : "مشرف",
+                    isSuper ? "#E1F5EE" : "#D3E3FD",
+                    isSuper ? "#0F6E56" : "#041E49"));
+            badges.addView(ShabramantModelsAndUtils.createBadgeView(
+                    activity,
+                    m.active ? "نشط" : "موقوف",
+                    m.active ? "#DCFCE7" : "#FEE2E2",
+                    m.active ? "#166534" : "#991B1B"));
+            inner.addView(badges);
+
+            TextView tvName = new TextView(activity);
+            tvName.setPadding(0, dp(6), 0, 0);
+            tvName.setText(m.name);
+            tvName.setTypeface(null, Typeface.BOLD);
+            tvName.setTextSize(15f);
+            tvName.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            inner.addView(tvName);
+
+            String contact = !m.email.isEmpty() ? m.email : m.id;
+            if (!m.uid.isEmpty() && !m.uid.equals(contact)) {
+                contact += " • UID: " + m.uid;
+            }
+            TextView tvContact = new TextView(activity);
+            tvContact.setPadding(0, dp(2), 0, 0);
+            tvContact.setText(contact);
+            tvContact.setTextSize(12f);
+            tvContact.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            inner.addView(tvContact);
+
+            if (!m.notes.isEmpty()) {
+                TextView tvNotes = new TextView(activity);
+                tvNotes.setPadding(0, dp(2), 0, 0);
+                tvNotes.setText("ملاحظة: " + m.notes);
+                tvNotes.setTextSize(12f);
+                tvNotes.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                inner.addView(tvNotes);
+            }
+
+            // شارات الصلاحيات المفعّلة
+            HorizontalScrollView pScroll = new HorizontalScrollView(activity);
+            pScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout pRow = new LinearLayout(activity);
+            pRow.setOrientation(LinearLayout.HORIZONTAL);
+            pRow.setPadding(0, dp(6), 0, 0);
+            if (isSuper) {
+                pRow.addView(ShabramantModelsAndUtils.createBadgeView(activity, "كافة الصلاحيات", "#DCFCE7", "#166534"));
+            } else {
+                for (String[] def : PERM_DEFS) {
+                    if (Boolean.TRUE.equals(m.permissions.get(def[0]))) {
+                        pRow.addView(ShabramantModelsAndUtils.createBadgeView(activity, def[1], "#E5E7EB", "#1F2937"));
+                    }
+                }
+            }
+            if (pRow.getChildCount() > 0) {
+                pScroll.addView(pRow);
+                inner.addView(pScroll);
+            }
+
+            HorizontalScrollView hs = new HorizontalScrollView(activity);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout actRow = new LinearLayout(activity);
+            actRow.setOrientation(LinearLayout.HORIZONTAL);
+            actRow.setPadding(0, dp(10), 0, 0);
+
+            MaterialButton bEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل الصلاحيات", "#D3E3FD", "#041E49");
+            bEdit.setOnClickListener(v -> showStaffFormDialog(m));
+            actRow.addView(bEdit);
+
+            MaterialButton bToggle = ShabramantModelsAndUtils.createActionButton(
+                    activity,
+                    m.active ? "إيقاف مؤقت" : "إعادة التفعيل",
+                    m.active ? "#FEF3C7" : "#DCFCE7",
+                    m.active ? "#92400E" : "#166534");
+            bToggle.setOnClickListener(v -> toggleStaffActive(m, !m.active));
+            actRow.addView(bToggle);
+
+            MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "سحب الصلاحية", "#FEE2E2", "#991B1B");
+            bDel.setOnClickListener(v -> confirmDeleteStaff(m));
+            actRow.addView(bDel);
+
+            hs.addView(actRow);
+            inner.addView(hs);
+            card.addView(inner);
+            box.addView(card);
+        }
+    }
+
+    private void showStaffFormDialog(StaffMember existing) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), dp(8));
+        scroll.addView(form);
+
+        EditText etName = ShabramantModelsAndUtils.createInput(activity, "اسم المشرف * (مثال: أحمد علي)");
+        EditText etEmail = ShabramantModelsAndUtils.createInput(activity, "بريد جوجل للمشرف * (مثال: ahmed@gmail.com)");
+        etEmail.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText etUid = ShabramantModelsAndUtils.createInput(activity, "معرّف Firebase UID (اختياري)");
+        EditText etNotes = ShabramantModelsAndUtils.createInput(activity, "ملاحظة (مثال: مسؤول بلاغات المنطقة)");
+
+        CheckBox cbActive = new CheckBox(activity);
+        cbActive.setText("حساب المشرف نشط");
+        cbActive.setChecked(existing == null || existing.active);
+
+        CheckBox cbSuper = new CheckBox(activity);
+        cbSuper.setText("ترقية لدور مدير عام (كافة الصلاحيات)");
+        cbSuper.setChecked(existing != null && "super_admin".equals(existing.role));
+
+        TextView tvPermsTitle = new TextView(activity);
+        tvPermsTitle.setText("الصلاحيات الممنوحة:");
+        tvPermsTitle.setTextSize(13.5f);
+        tvPermsTitle.setTypeface(null, Typeface.BOLD);
+        tvPermsTitle.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
+        tvPermsTitle.setPadding(0, dp(8), 0, dp(4));
+
+        Map<String, CheckBox> permBoxes = new LinkedHashMap<>();
+        for (String[] def : PERM_DEFS) {
+            CheckBox cb = new CheckBox(activity);
+            cb.setText(def[2]);
+            boolean defaultChecked = existing != null
+                    ? Boolean.TRUE.equals(existing.permissions.get(def[0]))
+                    : ("businesses".equals(def[0]) || "reports".equals(def[0])
+                    || "market".equals(def[0]) || "alerts".equals(def[0]) || "blood".equals(def[0]));
+            cb.setChecked(defaultChecked);
+            permBoxes.put(def[0], cb);
+        }
+
+        if (existing != null) {
+            etName.setText(existing.name);
+            etEmail.setText(existing.email);
+            etUid.setText(existing.uid);
+            etNotes.setText(existing.notes);
+            if (!existing.email.isEmpty()) etEmail.setEnabled(false);
+        }
+
+        cbSuper.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            for (CheckBox cb : permBoxes.values()) {
+                if (isChecked) cb.setChecked(true);
+                cb.setEnabled(!isChecked);
+            }
+        });
+        if (cbSuper.isChecked()) {
+            for (CheckBox cb : permBoxes.values()) {
+                cb.setChecked(true);
+                cb.setEnabled(false);
+            }
+        }
+
+        form.addView(etName);
+        form.addView(etEmail);
+        form.addView(etUid);
+        form.addView(etNotes);
+        form.addView(cbActive);
+        form.addView(cbSuper);
+        form.addView(tvPermsTitle);
+        for (CheckBox cb : permBoxes.values()) {
+            form.addView(cb);
+        }
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(existing == null ? "تعيين مشرف جديد" : "تعديل صلاحيات المشرف")
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = etName.getText().toString().trim();
+            String email = etEmail.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String uid = etUid.getText().toString().trim();
+            if (name.isEmpty()) {
+                etName.setError("اكتب اسم المشرف");
+                etName.requestFocus();
+                return;
+            }
+            if (existing == null && email.isEmpty() && uid.isEmpty()) {
+                etEmail.setError("أدخل بريد جوجل أو معرّف UID");
+                etEmail.requestFocus();
+                return;
+            }
+
+            JSONObject permsObj = new JSONObject();
+            JSONObject payload = new JSONObject();
+            try {
+                for (Map.Entry<String, CheckBox> entry : permBoxes.entrySet()) {
+                    permsObj.put(entry.getKey(), cbSuper.isChecked() || entry.getValue().isChecked());
+                }
+                payload.put("action", "admin_save_staff");
+                if (existing != null) payload.put("admin_id", existing.id);
+                payload.put("name", name);
+                payload.put("email", email);
+                payload.put("uid", uid);
+                payload.put("role", cbSuper.isChecked() ? "super_admin" : "moderator");
+                payload.put("active", cbActive.isChecked());
+                payload.put("notes", etNotes.getText().toString().trim());
+                payload.put("permissions", permsObj);
+            } catch (JSONException e) {
+                toast("تعذر تجهيز البيانات");
+                return;
+            }
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+                @Override
+                public void onSuccess(JSONObject json) {
+                    dlg.dismiss();
+                    toast(json.optString("reply_ar", "تم حفظ بيانات المشرف بنجاح ✓"));
+                    loadAdminDashboardStats();
+                    loadAdminStaffTab();
+                }
+
+                @Override
+                public void onError(String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast(message);
+                }
+            });
+        });
+    }
+
+    private void toggleStaffActive(StaffMember m, boolean nextActive) {
+        JSONObject permsObj = new JSONObject();
+        JSONObject payload = new JSONObject();
+        try {
+            for (String[] def : PERM_DEFS) {
+                permsObj.put(def[0], Boolean.TRUE.equals(m.permissions.get(def[0])));
+            }
+            payload.put("action", "admin_save_staff");
+            payload.put("admin_id", m.id);
+            payload.put("name", m.name);
+            payload.put("email", m.email);
+            payload.put("uid", m.uid);
+            payload.put("role", m.role);
+            payload.put("active", nextActive);
+            payload.put("notes", m.notes);
+            payload.put("permissions", permsObj);
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                toast(nextActive ? "تم إعادة تفعيل المشرف ✓" : "تم إيقاف صلاحية المشرف مؤقتاً");
+                loadAdminDashboardStats();
+                loadAdminStaffTab();
+            }
+
+            @Override
+            public void onError(String message) {
+                toast(message);
+            }
+        });
+    }
+
+    private void confirmDeleteStaff(StaffMember m) {
+        new AlertDialog.Builder(activity)
+                .setTitle("سحب الصلاحية نهائياً")
+                .setMessage("هل تريد إزالة المشرف «" + m.name + "» وسحب كافة صلاحياته فوراً؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("سحب وحذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    try {
+                        payload.put("action", "admin_delete_staff");
+                        payload.put("admin_id", m.id);
+                    } catch (JSONException e) {
+                        return;
+                    }
+                    callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+                        @Override
+                        public void onSuccess(JSONObject json) {
+                            toast(json.optString("reply_ar", "تم سحب الصلاحية بنجاح"));
+                            loadAdminDashboardStats();
+                            loadAdminStaffTab();
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
     }
 
     // ==================== رفع وضغط الصور من المعرض (الشعار والغلاف) ====================
