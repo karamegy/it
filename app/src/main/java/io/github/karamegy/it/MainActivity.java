@@ -159,7 +159,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean suppressChipListener = false;
     private int mapLayerStep = 0;
 
-    // إعدادات التبديل الرسمي المباشر للخريطة (ليل/نهار فلكي + دخول/خروج النفق بدون رعشة)
+    // إعدادات التبديل الرسمي المباشر للخريطة (ليل/نهار فلكي + دخول/خروج النفق بثبات تام)
     private static final float OUTDOOR_DAYLIGHT_LUX = 400f;
     private static final float TUNNEL_ENTER_LUX = 10f;
     private static final float TUNNEL_EXIT_LUX = 80f;
@@ -167,6 +167,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private static final long TUNNEL_EXIT_DELAY_MS = 1500L;
     private static final long TUNNEL_SWITCH_COOLDOWN_MS = 6000L;
     private static final long TUNNEL_PAUSE_RESET_MS = 60_000L;
+    private static final long MAP_RESUME_CONFIRM_DELAY_MS = 500L;
     private static final long MAP_SUN_CHECK_INTERVAL_MS = 60_000L;
 
     private SensorManager mapSensorManager;
@@ -179,6 +180,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private long lastTunnelSwitchElapsedMs = 0L;
     private long lastMapPausedElapsedMs = 0L;
     private Runnable pendingTunnelRunnable;
+
+    private final Runnable mapResumeConfirmRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            evaluateAndApplyMapTheme(true);
+        }
+    };
 
     private final Runnable mapSunCheckRunnable = new Runnable() {
         @Override
@@ -1136,6 +1145,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         map.setMapStyle(null);
         lastAppliedMapDarkMode = null;
         evaluateAndApplyMapTheme(true);
+        map.setOnMapLoadedCallback(() -> evaluateAndApplyMapTheme(true));
+        scheduleMapThemeResumeConfirm();
 
         if (hasLocationPermission()) {
             try {
@@ -2091,15 +2102,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
+    private void scheduleMapThemeResumeConfirm() {
+        mapThemeHandler.removeCallbacks(mapResumeConfirmRunnable);
+        mapThemeHandler.postDelayed(mapResumeConfirmRunnable, MAP_RESUME_CONFIRM_DELAY_MS);
+    }
+
     private void startSmartMapThemeMonitoring() {
         long nowElapsed = SystemClock.elapsedRealtime();
+        // نصفر حالة النفق دائماً عند الرجوع للتطبيق حتى لا تفتح الخريطة سوداء بالنهار
+        tunnelDarkActive = false;
         if (lastMapPausedElapsedMs > 0L && (nowElapsed - lastMapPausedElapsedMs) > TUNNEL_PAUSE_RESET_MS) {
-            tunnelDarkActive = false;
             hasSeenOutdoorDaylight = false;
         }
         cancelPendingTunnelSwitch();
-        // إعادة تثبيت الوضع الصحيح (نهاري/ليلي) عند العودة من شاشات أخرى مثل تسجيل الدخول بجوجل
+        // نطبق الوضع الصحيح فوراً ثم نؤكده بعد اكتمال ربط سطح الخريطة حتى لا يغلبه الوضع الليلي للهاتف
         evaluateAndApplyMapTheme(true);
+        scheduleMapThemeResumeConfirm();
 
         if (mapSensorManager != null && ambientLightSensor != null) {
             mapSensorManager.unregisterListener(mapLightSensorListener);
@@ -2116,6 +2134,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             mapSensorManager.unregisterListener(mapLightSensorListener);
         }
         cancelPendingTunnelSwitch();
+        mapThemeHandler.removeCallbacks(mapResumeConfirmRunnable);
         mapThemeHandler.removeCallbacks(mapSunCheckRunnable);
     }
 
@@ -2183,9 +2202,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
         lastAppliedMapDarkMode = shouldBeDark;
-        // استدعاء مباشر للواجهة الرسمية من Google Maps SDK (19.0.0+) حتى لا يحذفها R8
-        // وحتى تتجاوز الوضع الليلي للهاتف في النهار بشكل كامل
-        googleMap.setMapStyle(null);
         googleMap.setMapColorScheme(shouldBeDark ? MapColorScheme.DARK : MapColorScheme.LIGHT);
     }
 
@@ -2240,6 +2256,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         evaluateAndApplyMapTheme(true);
+        scheduleMapThemeResumeConfirm();
     }
 
     @Override
