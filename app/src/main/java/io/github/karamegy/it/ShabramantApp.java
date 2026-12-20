@@ -8,6 +8,7 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
+import com.google.android.gms.maps.MapsInitializer;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -21,6 +22,12 @@ public class ShabramantApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+
+        // تفعيل أحدث محرك لخرائط جوجل من البداية لضمان عمل MapColorScheme بثبات
+        try {
+            MapsInitializer.initialize(getApplicationContext(), MapsInitializer.Renderer.LATEST, null);
+        } catch (Throwable ignored) {
+        }
 
         // إنشاء قنوات الإشعارات مبكراً حتى تصل الإشعارات في الخلفية فوراً
         NotificationHelper.createChannels(this);
