@@ -109,6 +109,7 @@ public class ShabramantDynamicHelper {
         default void onRequestImagePick() {}
         default void onSponsoredAdsUpdated(@NonNull List<SectionItem> ads) {}
         default void onOpenAdBusinessByHint(@NonNull String name, @NonNull String phone) {}
+        default void onOpenSponsoredAd(@NonNull SectionItem ad) { onOpenAdBusinessByHint(ad.bestHeading(), ad.phone); }
     }
 
     public interface JsonCallback {
@@ -369,6 +370,43 @@ public class ShabramantDynamicHelper {
     private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
     private final List<SectionItem> cachedApprovedAds = new ArrayList<>();
     private int currentAdBannerIdx = 0;
+    private final android.os.Handler adRotateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable adRotateRunnable;
+    private LinearLayout lastAdBannerContainer;
+    private boolean lastAdBannerIsAdmin = false;
+    private boolean adRotationPaused = false;
+
+    public void stopAdAutoRotate() {
+        adRotationPaused = true;
+        if (adRotateRunnable != null) { adRotateHandler.removeCallbacks(adRotateRunnable); adRotateRunnable = null; }
+    }
+
+    public void resumeAdAutoRotate() {
+        adRotationPaused = false;
+        if (lastAdBannerContainer != null && cachedApprovedAds.size() > 1) scheduleNextAdRotation();
+    }
+
+    private void scheduleNextAdRotation() {
+        if (adRotateRunnable != null) { adRotateHandler.removeCallbacks(adRotateRunnable); adRotateRunnable = null; }
+        if (adRotationPaused || cachedApprovedAds.size() <= 1 || lastAdBannerContainer == null) return;
+        adRotateRunnable = () -> {
+            adRotateRunnable = null;
+            if (!isAlive() || adRotationPaused || lastAdBannerContainer == null || !lastAdBannerContainer.isAttachedToWindow() || cachedApprovedAds.size() <= 1) return;
+            View banner = null;
+            for (int i = 0; i < lastAdBannerContainer.getChildCount(); i++) {
+                View ch = lastAdBannerContainer.getChildAt(i);
+                if (AD_BANNER_TAG.equals(ch.getTag())) { banner = ch; break; }
+            }
+            if (banner == null) return;
+            if (banner.isShown() && banner.getGlobalVisibleRect(new android.graphics.Rect())) {
+                currentAdBannerIdx = (currentAdBannerIdx + 1) % cachedApprovedAds.size();
+                renderSponsoredAdBanner(lastAdBannerContainer, lastAdBannerIsAdmin);
+            } else {
+                scheduleNextAdRotation();
+            }
+        };
+        adRotateHandler.postDelayed(adRotateRunnable, 5000L);
+    }
 
     public void loadCachedAdsAndApply() {
         String raw = prefs.getString(KEY_ADS_JSON, "");
@@ -498,8 +536,12 @@ public class ShabramantDynamicHelper {
     }
 
     public void renderSponsoredAdBanner(@NonNull LinearLayout container, boolean isAdminUser) {
+        if (adRotateRunnable != null) { adRotateHandler.removeCallbacks(adRotateRunnable); adRotateRunnable = null; }
+        lastAdBannerContainer = container;
+        lastAdBannerIsAdmin = isAdminUser;
+        boolean hadBanner = false;
         for (int i = container.getChildCount() - 1; i >= 0; i--) {
-            if (AD_BANNER_TAG.equals(container.getChildAt(i).getTag())) container.removeViewAt(i);
+            if (AD_BANNER_TAG.equals(container.getChildAt(i).getTag())) { container.removeViewAt(i); hadBanner = true; }
         }
         MaterialCardView card = createCard(10);
         card.setTag(AD_BANNER_TAG);
@@ -562,12 +604,14 @@ public class ShabramantDynamicHelper {
         String wa = !ad.whatsapp.isEmpty() ? ad.whatsapp : ad.phone;
         if (!wa.isEmpty()) { MaterialButton bw = actionBtn("واتساب", "#DCFCE7", "#166534"); bw.setOnClickListener(v -> openWhatsApp(wa, ad.bestHeading())); row.addView(bw); }
         MaterialButton bp = actionBtn("عرض النشاط", "#D3E3FD", "#041E49");
-        bp.setOnClickListener(v -> callbacks.onOpenAdBusinessByHint(ad.bestHeading(), ad.phone)); row.addView(bp);
+        bp.setOnClickListener(v -> callbacks.onOpenSponsoredAd(ad)); row.addView(bp);
         MaterialButton ba = actionBtn("أعلن هنا +", "#FEF3C7", "#92400E");
         ba.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", isAdminUser)); row.addView(ba);
         if (isAdminUser) { MaterialButton bm = actionBtn("إدارة", "#0F6E56", "#FFFFFF"); bm.setOnClickListener(v -> openAdminSponsoredAds()); row.addView(bm); }
         hs.addView(row); inner.addView(hs);
         card.addView(inner); container.addView(card, 0);
+        if (hadBanner) { card.setAlpha(0.35f); card.animate().alpha(1f).setDuration(260L).start(); }
+        if (cachedApprovedAds.size() > 1 && !adRotationPaused) scheduleNextAdRotation();
     }
     private EditText pendingDynImgInput;
     private ImageView pendingDynImgPreview;

@@ -479,7 +479,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     }
                     @Override public void onRequestImagePick() { imagePickerLauncher.launch("image/*"); }
                     @Override public void onSponsoredAdsUpdated(@NonNull List<ShabramantDynamicHelper.SectionItem> ads) { if (binding != null && !isFinishing() && !isDestroyed()) applyLocalFiltersAndRender(); }
-                    @Override public void onOpenAdBusinessByHint(@NonNull String name, @NonNull String phone) { openAdBusinessByHint(name, phone); }
+                    @Override public void onOpenSponsoredAd(@NonNull ShabramantDynamicHelper.SectionItem ad) { openSponsoredAdProfile(ad); }
                 });
     }
 
@@ -523,6 +523,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public boolean canEditBusiness(ServiceItem item) {
+                if ("sponsored_ad".equals(item.source)) return false;
                 FirebaseUser curUser = auth.getCurrentUser();
                 boolean isOwner = curUser != null && !curUser.isAnonymous()
                         && !item.ownerUid.isEmpty() && curUser.getUid().equals(item.ownerUid);
@@ -1896,30 +1897,78 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private void openAdBusinessByHint(String name, String phone) {
-        String pDigits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
-        String cleanName = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
-        ServiceItem match = findMatchingBiz(loadedServices, cleanName, pDigits);
+    private void openSponsoredAdProfile(@NonNull ShabramantDynamicHelper.SectionItem ad) {
+        ServiceItem match = findMatchingBizForAd(loadedServices, ad);
         if (match != null) { sheetsHelper.showBusinessProfileDialog(match); return; }
-        db.collection("services").whereEqualTo("status", "approved").limit(120).get().addOnSuccessListener(snap -> {
-            if (isFinishing() || isDestroyed()) return;
-            List<ServiceItem> all = new ArrayList<>();
-            for (QueryDocumentSnapshot d : snap) { ServiceItem it = ShabramantModelsAndUtils.parseBusinessDoc(d, "approved"); if (it != null) all.add(it); }
-            ServiceItem m2 = findMatchingBiz(all, cleanName, pDigits);
-            if (m2 != null) sheetsHelper.showBusinessProfileDialog(m2);
-            else if (!pDigits.isEmpty()) ShabramantModelsAndUtils.dialNumber(this, phone);
-            else toast("تواصل مع المعلن من أزرار الإعلان");
-        });
+        db.collection("services").whereEqualTo("status", "approved").limit(300).get()
+            .addOnSuccessListener(snap -> {
+                if (isFinishing() || isDestroyed()) return;
+                List<ServiceItem> all = new ArrayList<>();
+                for (QueryDocumentSnapshot d : snap) {
+                    ServiceItem it = ShabramantModelsAndUtils.parseBusinessDoc(d, "approved");
+                    if (it != null) all.add(it);
+                }
+                ServiceItem m2 = findMatchingBizForAd(all, ad);
+                if (m2 != null) sheetsHelper.showBusinessProfileDialog(m2);
+                else openFallbackAdProfile(ad);
+            })
+            .addOnFailureListener(e -> { if (!isFinishing() && !isDestroyed()) openFallbackAdProfile(ad); });
     }
 
-    private ServiceItem findMatchingBiz(List<ServiceItem> list, String cleanName, String pDigits) {
-        ServiceItem byName = null;
+    private void openFallbackAdProfile(@NonNull ShabramantDynamicHelper.SectionItem ad) {
+        List<ProductEntry> prods = new ArrayList<>();
+        if (!ad.price.isEmpty()) prods.add(new ProductEntry(ad.bestHeading(), ad.price, ad.unit));
+        LatLng pos = ad.hasLocation() ? new LatLng(ad.lat, ad.lng) : null;
+        ServiceItem adBiz = new ServiceItem(
+                "ad_" + ad.id, "", ad.bestHeading(), "إعلان ممول ★",
+                ad.phone, ad.whatsapp, ad.bestLocation(), ad.bestContent(),
+                "", prods, false, null, false, "approved", "",
+                ad.imageUrl, ad.imageUrl, pos, "sponsored_ad", 0.0, ad.linkUrl);
+        sheetsHelper.showBusinessProfileDialog(adBiz);
+    }
+
+    private ServiceItem findMatchingBizForAd(List<ServiceItem> list, ShabramantDynamicHelper.SectionItem ad) {
+        if (list == null || list.isEmpty()) return null;
+        String p1 = normPhoneTail(ad.phone), p2 = normPhoneTail(ad.whatsapp), adNorm = normArText(ad.bestHeading());
+        ServiceItem bySub = null, byWord = null;
+        int bestScore = 0;
+        String stops = " شركه محل مركز مؤسسه مكتب للتجاره تجاره شبرامنت فرع عرض اعلان ";
+        String[] adWords = adNorm.split("\\s+");
         for (ServiceItem it : list) {
-            String ip = it.phone.replaceAll("[^0-9]", "");
-            if (!pDigits.isEmpty() && !ip.isEmpty() && (ip.endsWith(pDigits) || pDigits.endsWith(ip))) return it;
-            if (!cleanName.isEmpty() && (it.name.toLowerCase(Locale.ROOT).contains(cleanName) || cleanName.contains(it.name.toLowerCase(Locale.ROOT)))) byName = it;
+            String ip1 = normPhoneTail(it.phone), ip2 = normPhoneTail(it.whatsapp);
+            if ((p1.length() >= 8 && (p1.equals(ip1) || p1.equals(ip2))) || (p2.length() >= 8 && (p2.equals(ip1) || p2.equals(ip2)))) return it;
+            String itNorm = normArText(it.name);
+            if (!adNorm.isEmpty() && !itNorm.isEmpty()) {
+                if (itNorm.contains(adNorm) || adNorm.contains(itNorm)) bySub = it;
+                else {
+                    int sc = 0;
+                    for (String w : adWords) if (w.length() >= 4 && !stops.contains(" " + w + " ") && itNorm.contains(w)) sc++;
+                    if (sc > bestScore) { bestScore = sc; byWord = it; }
+                }
+            }
         }
-        return byName;
+        return bySub != null ? bySub : byWord;
+    }
+
+    private String normPhoneTail(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') sb.append(c);
+            else if (c >= '\u0660' && c <= '\u0669') sb.append((char) ('0' + (c - '\u0660')));
+            else if (c >= '\u06F0' && c <= '\u06F9') sb.append((char) ('0' + (c - '\u06F0')));
+        }
+        String d = sb.toString();
+        return d.length() > 10 ? d.substring(d.length() - 10) : d;
+    }
+
+    private String normArText(String s) {
+        if (s == null) return "";
+        return s.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("[\\u064B-\\u065F\\u0670]", "")
+                .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+                .replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي');
     }
 
     private void clearInAppRoute() {
@@ -2480,11 +2529,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             binding.reportEffectBg.resumeEffect();
         }
         startSmartMapThemeMonitoring();
+        if (dynamicHelper != null) dynamicHelper.resumeAdAutoRotate();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (dynamicHelper != null) dynamicHelper.stopAdAutoRotate();
         stopSmartMapThemeMonitoring();
         if (binding != null) {
             binding.reportEffectBg.pauseEffect();
@@ -2493,6 +2544,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     @Override
     protected void onDestroy() {
+        if (dynamicHelper != null) dynamicHelper.stopAdAutoRotate();
         stopSmartMapThemeMonitoring();
         super.onDestroy();
         if (speechRecognizer != null) {
