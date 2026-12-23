@@ -256,155 +256,347 @@ public class ShabramantOwnerAdminHelper {
 
     private void renderMyBusinessDialog() {
         if (activity.isFinishing() || activity.isDestroyed()) return;
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(night ? Color.parseColor("#11161D") : Color.parseColor("#F8FAFC"));
+        float r = dp(24); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        root.setBackground(bg);
+
+        View handle = new View(activity);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL; hlp.topMargin = dp(10); hlp.bottomMargin = dp(8);
+        handle.setLayoutParams(hlp);
+        handle.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, night ? "#3B4554" : "#CBD5E1"));
+        root.addView(handle);
 
         ScrollView scroll = new ScrollView(activity);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(12), dp(18), dp(8));
+        box.setPadding(dp(16), dp(6), dp(16), dp(24));
         scroll.addView(box);
+        root.addView(scroll);
 
-        AlertDialog[] holder = new AlertDialog[1];
-        final boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
+        // بطاقة هوية المستخدم والإحصائيات
+        com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+        String uName = (user != null && user.getDisplayName() != null && !user.getDisplayName().trim().isEmpty()) ? user.getDisplayName().trim() : "مستخدم شبرامنت لايف";
+        String uEmail = (user != null && user.getEmail() != null) ? user.getEmail().trim() : "";
+        String uPhoto = (user != null && user.getPhotoUrl() != null) ? user.getPhotoUrl().toString() : "";
+        int totalProducts = 0; boolean hasVerified = false;
+        for (ServiceItem b : myBusinesses) { totalProducts += b.products.size(); if (b.verified) hasVerified = true; }
 
-        if (myBusinesses.isEmpty()) {
-            TextView tvEmpty = new TextView(activity);
-            tvEmpty.setText("لم تقم بتسجيل أي نشاط تجاري بعد بحسابك.\nسجّل محلك أو عيادتك الآن مع المنتجات والأسعار والمواعيد وموقعك.");
-            tvEmpty.setTextSize(14f);
-            tvEmpty.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-            tvEmpty.setPadding(0, dp(6), 0, dp(14));
-            box.addView(tvEmpty);
+        MaterialCardView userCard = new MaterialCardView(activity);
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        uLp.bottomMargin = dp(12); userCard.setLayoutParams(uLp); userCard.setRadius(dp(18)); userCard.setCardElevation(dp(1));
+        ShabramantModelsAndUtils.applyCardTheme(activity, userCard);
+        LinearLayout uInner = new LinearLayout(activity); uInner.setOrientation(LinearLayout.VERTICAL); uInner.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        LinearLayout uTop = new LinearLayout(activity); uTop.setOrientation(LinearLayout.HORIZONTAL); uTop.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialCardView avWrap = new MaterialCardView(activity);
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(54), dp(54)); avLp.setMarginEnd(dp(12));
+        avWrap.setLayoutParams(avLp); avWrap.setRadius(dp(27)); avWrap.setCardElevation(0f);
+        avWrap.setCardBackgroundColor(Color.parseColor("#0F6E56"));
+        if (!uPhoto.isEmpty()) {
+            ImageView iv = new ImageView(activity); iv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP); avWrap.addView(iv);
+            Glide.with(activity).load(uPhoto).circleCrop().into(iv);
         } else {
+            TextView tvI = new TextView(activity); tvI.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+            tvI.setGravity(Gravity.CENTER); tvI.setText(uName.substring(0, 1).toUpperCase(Locale.ROOT));
+            tvI.setTextColor(Color.WHITE); tvI.setTextSize(20f); tvI.setTypeface(null, Typeface.BOLD); avWrap.addView(tvI);
+        }
+        uTop.addView(avWrap);
+
+        LinearLayout uCol = new LinearLayout(activity); uCol.setOrientation(LinearLayout.VERTICAL);
+        uCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvUN = new TextView(activity); tvUN.setText(uName); tvUN.setTextSize(16.5f); tvUN.setTypeface(null, Typeface.BOLD);
+        tvUN.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity)); uCol.addView(tvUN);
+        if (!uEmail.isEmpty()) {
+            TextView tvUE = new TextView(activity); tvUE.setText(uEmail); tvUE.setTextSize(12f);
+            tvUE.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity)); uCol.addView(tvUE);
+        }
+        LinearLayout uBadges = new LinearLayout(activity); uBadges.setOrientation(LinearLayout.HORIZONTAL); uBadges.setPadding(0, dp(5), 0, 0);
+        if (callbacks.isAdmin()) uBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, callbacks.isSuperAdmin() ? "المدير العام ★" : "مشرف ✓", "#0F766E", "#FFFFFF"));
+        else if (hasVerified) uBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "تاجر موثق ✓", "#DCFCE7", "#166534"));
+        else uBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "بروفايل مستخدم", "#E1F5EE", "#0F6E56"));
+        uCol.addView(uBadges);
+        uTop.addView(uCol); uInner.addView(uTop);
+
+        // شريط إحصائيات البروفايل (أنشطتي / منتجاتي / التوثيق)
+        LinearLayout statsRow = new LinearLayout(activity); statsRow.setOrientation(LinearLayout.HORIZONTAL); statsRow.setPadding(0, dp(12), 0, dp(10));
+        String[][] kpis = {{String.valueOf(myBusinesses.size()), "أنشطتي"}, {String.valueOf(totalProducts), "منتجاتي وأسعاري"}, {hasVerified ? "موثق ✓" : (myBusinesses.isEmpty() ? "جاهز" : "نشط"), "حالة الملف"}};
+        for (int i = 0; i < kpis.length; i++) {
+            LinearLayout cell = new LinearLayout(activity); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(6), dp(8), dp(6), dp(8));
+            cell.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, night ? "#1C222B" : "#F1F5F9"));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) clp.setMarginEnd(dp(6)); cell.setLayoutParams(clp);
+            TextView tvV = new TextView(activity); tvV.setText(kpis[i][0]); tvV.setTextSize(15f); tvV.setTypeface(null, Typeface.BOLD);
+            tvV.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity)); cell.addView(tvV);
+            TextView tvL = new TextView(activity); tvL.setText(kpis[i][1]); tvL.setTextSize(11f);
+            tvL.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity)); cell.addView(tvL);
+            statsRow.addView(cell);
+        }
+        uInner.addView(statsRow);
+
+        HorizontalScrollView qScroll = new HorizontalScrollView(activity); qScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout qRow = new LinearLayout(activity); qRow.setOrientation(LinearLayout.HORIZONTAL);
+        MaterialButton bNewBiz = ShabramantModelsAndUtils.createActionButton(activity, "+ إضافة نشاط / متجر", "#0F6E56", "#FFFFFF");
+        bNewBiz.setOnClickListener(v -> { sheet.dismiss(); showBusinessFormDialog(null); }); qRow.addView(bNewBiz);
+        MaterialButton bNewAd = ShabramantModelsAndUtils.createActionButton(activity, "أعلن عن نشاطك ★", "#FEF3C7", "#92400E");
+        bNewAd.setOnClickListener(v -> {
+            sheet.dismiss();
+            ServiceItem first = myBusinesses.isEmpty() ? null : myBusinesses.get(0);
+            dynamicHelper.openAdFormForBusiness(first != null ? first.name : uName, first != null ? first.phone : "", first != null ? first.whatsapp : "", first != null ? first.address : "", first != null ? first.coverUrl : "", false);
+        }); qRow.addView(bNewAd);
+        if (callbacks.isAdmin()) {
+            MaterialButton bAdm = ShabramantModelsAndUtils.createActionButton(activity, "لوحة الإدارة", "#0F766E", "#FFFFFF");
+            bAdm.setOnClickListener(v -> { sheet.dismiss(); showAdminPanelDialog("pending"); }); qRow.addView(bAdm);
+        }
+        qScroll.addView(qRow); uInner.addView(qScroll);
+        userCard.addView(uInner); box.addView(userCard);
+
+        final boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
+        if (myBusinesses.isEmpty()) {
+            MaterialCardView emptyCard = new MaterialCardView(activity);
+            emptyCard.setRadius(dp(16)); emptyCard.setCardElevation(dp(1)); ShabramantModelsAndUtils.applyCardTheme(activity, emptyCard);
+            LinearLayout eIn = new LinearLayout(activity); eIn.setOrientation(LinearLayout.VERTICAL); eIn.setPadding(dp(16), dp(16), dp(16), dp(16));
+            TextView tvEt = new TextView(activity); tvEt.setText("اعرض منتجاتك وأسعارك في شبرامنت"); tvEt.setTextSize(15f); tvEt.setTypeface(null, Typeface.BOLD);
+            tvEt.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity)); eIn.addView(tvEt);
+            TextView tvEb = new TextView(activity); tvEb.setPadding(0, dp(6), 0, dp(12));
+            tvEb.setText("أنشئ صفحتك التجارية أو الحرفية الآن لتظهر منتجاتك وأسعارك لكل سكان شبرامنت وفي نتائج البحث الصوتي لـ Gemini.");
+            tvEb.setTextSize(13f); tvEb.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity)); eIn.addView(tvEb);
+            MaterialButton bStart = ShabramantModelsAndUtils.createActionButton(activity, "إنشاء متجري وإضافة منتجاتي +", "#D97706", "#FFFFFF");
+            bStart.setOnClickListener(v -> { sheet.dismiss(); showBusinessFormDialog(null); }); eIn.addView(bStart);
+            emptyCard.addView(eIn); box.addView(emptyCard);
+        } else {
+            TextView tvSec = new TextView(activity); tvSec.setText("أنشطتي ومتاجري (" + myBusinesses.size() + ")");
+            tvSec.setTextSize(14f); tvSec.setTypeface(null, Typeface.BOLD); tvSec.setPadding(dp(4), dp(2), dp(4), dp(8));
+            tvSec.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity)); box.addView(tvSec);
+
             for (ServiceItem biz : myBusinesses) {
                 MaterialCardView card = new MaterialCardView(activity);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, 0, dp(12));
-                card.setLayoutParams(lp);
-                card.setRadius(dp(14));
-                card.setCardElevation(dp(1));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = dp(12); card.setLayoutParams(lp); card.setRadius(dp(16)); card.setCardElevation(dp(1));
                 ShabramantModelsAndUtils.applyCardTheme(activity, card);
+                LinearLayout inner = new LinearLayout(activity); inner.setOrientation(LinearLayout.VERTICAL); inner.setPadding(dp(14), dp(12), dp(14), dp(12));
 
-                LinearLayout inner = new LinearLayout(activity);
-                inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setPadding(dp(12), dp(12), dp(12), dp(12));
-
-                TextView tvName = new TextView(activity);
-                tvName.setText(biz.name + " • " + callbacks.getCategoryLabel(biz.category));
-                tvName.setTextSize(15f);
-                tvName.setTypeface(null, Typeface.BOLD);
-                tvName.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+                TextView tvName = new TextView(activity); tvName.setText(biz.name + " • " + callbacks.getCategoryLabel(biz.category));
+                tvName.setTextSize(15f); tvName.setTypeface(null, Typeface.BOLD); tvName.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
                 inner.addView(tvName);
 
-                LinearLayout badges = new LinearLayout(activity);
-                badges.setOrientation(LinearLayout.HORIZONTAL);
-                badges.setPadding(0, dp(6), 0, dp(4));
-                if (biz.verified) {
-                    badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "موثق ✓", "#DCFCE7", "#166534"));
-                }
-                if ("approved".equals(biz.status)) {
-                    badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "معتمد ومنشور", "#E1F5EE", "#0F6E56"));
-                } else if ("pending".equals(biz.status)) {
-                    badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "قيد المراجعة", "#FEF3C7", "#92400E"));
-                } else if ("rejected".equals(biz.status)) {
-                    badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مرفوض", "#FEE2E2", "#991B1B"));
-                } else {
-                    badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "موقوف مؤقتاً", "#FEE2E2", "#991B1B"));
-                }
-                if (biz.isOpen != null) {
-                    badges.addView(biz.isOpen
-                            ? ShabramantModelsAndUtils.createBadgeView(activity, "مفتوح", "#E1F5EE", "#0F6E56")
-                            : ShabramantModelsAndUtils.createBadgeView(activity, "مغلق", "#FEE2E2", "#991B1B"));
-                }
+                LinearLayout badges = new LinearLayout(activity); badges.setOrientation(LinearLayout.HORIZONTAL); badges.setPadding(0, dp(6), 0, dp(4));
+                if (biz.verified) badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "موثق ✓", "#DCFCE7", "#166534"));
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, ShabramantModelsAndUtils.statusLabelAr(biz.status), "approved".equals(biz.status) ? "#E1F5EE" : ("pending".equals(biz.status) ? "#FEF3C7" : "#FEE2E2"), "approved".equals(biz.status) ? "#0F6E56" : ("pending".equals(biz.status) ? "#92400E" : "#991B1B")));
+                if (biz.isOpen != null) badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, biz.isOpen ? "مفتوح" : "مغلق", biz.isOpen ? "#E1F5EE" : "#FEE2E2", biz.isOpen ? "#0F6E56" : "#991B1B"));
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, biz.products.size() + " منتج", "#D3E3FD", "#041E49"));
                 inner.addView(badges);
 
+                if (!biz.products.isEmpty()) {
+                    StringBuilder pr = new StringBuilder();
+                    for (int i = 0; i < Math.min(3, biz.products.size()); i++) {
+                        if (i > 0) pr.append("\n");
+                        pr.append("• ").append(biz.products.get(i).toDisplayLine());
+                    }
+                    if (biz.products.size() > 3) pr.append("\n... (+").append(biz.products.size() - 3).append(" منتجات أخرى)");
+                    TextView tvPr = new TextView(activity); tvPr.setText(pr.toString()); tvPr.setTextSize(12.5f);
+                    tvPr.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity)); tvPr.setPadding(0, dp(4), 0, dp(4));
+                    inner.addView(tvPr);
+                }
+
                 boolean canToggle = isBizAdmin || ("approved".equals(biz.status) && biz.verified);
-                boolean canEdit = isBizAdmin
-                        || ("approved".equals(biz.status) && biz.verified)
-                        || "rejected".equals(biz.status);
+                boolean canEdit = isBizAdmin || ("approved".equals(biz.status) && biz.verified) || "rejected".equals(biz.status);
                 String lockMsg = isBizAdmin ? "" : getOwnerEditLockMessage(biz);
-
-                if (!biz.rejectionReason.isEmpty()
-                        && !"approved".equals(biz.status)
-                        && !"rejected".equals(biz.status)) {
-                    TextView tvReason = new TextView(activity);
-                    tvReason.setText("ملاحظة الإدارة: " + biz.rejectionReason);
-                    tvReason.setTextColor(ShabramantModelsAndUtils.dangerTextColor(activity));
-                    tvReason.setTextSize(12.5f);
-                    inner.addView(tvReason);
-                }
-
                 if (!lockMsg.isEmpty()) {
-                    TextView tvLock = new TextView(activity);
-                    tvLock.setText(lockMsg);
-                    tvLock.setTextColor("rejected".equals(biz.status) || "suspended".equals(biz.status)
-                            ? ShabramantModelsAndUtils.dangerTextColor(activity)
-                            : ShabramantModelsAndUtils.warningTextColor(activity));
-                    tvLock.setTextSize(12f);
-                    tvLock.setPadding(0, dp(2), 0, dp(2));
-                    inner.addView(tvLock);
+                    TextView tvLock = new TextView(activity); tvLock.setText(lockMsg); tvLock.setTextSize(12f);
+                    tvLock.setTextColor("rejected".equals(biz.status) || "suspended".equals(biz.status) ? ShabramantModelsAndUtils.dangerTextColor(activity) : ShabramantModelsAndUtils.warningTextColor(activity));
+                    tvLock.setPadding(0, dp(2), 0, dp(4)); inner.addView(tvLock);
                 }
 
-                HorizontalScrollView hs = new HorizontalScrollView(activity);
-                hs.setHorizontalScrollBarEnabled(false);
-                LinearLayout actions = new LinearLayout(activity);
-                actions.setOrientation(LinearLayout.HORIZONTAL);
-                actions.setPadding(0, dp(8), 0, 0);
+                HorizontalScrollView hs = new HorizontalScrollView(activity); hs.setHorizontalScrollBarEnabled(false);
+                LinearLayout actions = new LinearLayout(activity); actions.setOrientation(LinearLayout.HORIZONTAL); actions.setPadding(0, dp(8), 0, 0);
 
-                boolean nextOpen = !Boolean.TRUE.equals(biz.isOpen);
-                MaterialButton btnToggle;
-                if (canToggle) {
-                    btnToggle = ShabramantModelsAndUtils.createActionButton(
-                            activity,
-                            nextOpen ? "جعله مفتوح الآن" : "جعله مغلق مؤقتاً",
-                            nextOpen ? "#DCFCE7" : "#FEE2E2",
-                            nextOpen ? "#166534" : "#991B1B");
-                    btnToggle.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, holder[0]));
-                } else {
-                    btnToggle = ShabramantModelsAndUtils.createActionButton(activity, "مفتوح/مغلق (مقفول)", "#E5E7EB", "#6B7280");
-                    btnToggle.setEnabled(false);
-                    btnToggle.setAlpha(0.8f);
-                }
-                actions.addView(btnToggle);
+                MaterialButton btnProds = ShabramantModelsAndUtils.createActionButton(activity, "المنتجات والأسعار (" + biz.products.size() + ")", "#0F6E56", "#FFFFFF");
+                btnProds.setOnClickListener(v -> { sheet.dismiss(); showProductsManagerDialog(biz); }); actions.addView(btnProds);
 
-                MaterialButton btnEdit;
                 if (canEdit) {
-                    String editLabel = "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات";
-                    btnEdit = ShabramantModelsAndUtils.createActionButton(activity, editLabel, "#D3E3FD", "#041E49");
-                    btnEdit.setOnClickListener(v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        showBusinessFormDialog(biz);
-                    });
-                } else {
-                    btnEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل (مقفول)", "#E5E7EB", "#6B7280");
-                    btnEdit.setEnabled(false);
-                    btnEdit.setAlpha(0.8f);
+                    MaterialButton btnEdit = ShabramantModelsAndUtils.createActionButton(activity, "rejected".equals(biz.status) ? "تعديل وإعادة إرسال" : "تعديل البيانات", "#D3E3FD", "#041E49");
+                    btnEdit.setOnClickListener(v -> { sheet.dismiss(); showBusinessFormDialog(biz); }); actions.addView(btnEdit);
                 }
-                actions.addView(btnEdit);
+                if (canToggle) {
+                    boolean nextOpen = !Boolean.TRUE.equals(biz.isOpen);
+                    MaterialButton btnTog = ShabramantModelsAndUtils.createActionButton(activity, nextOpen ? "جعله مفتوح" : "جعله مغلق", nextOpen ? "#DCFCE7" : "#FEE2E2", nextOpen ? "#166534" : "#991B1B");
+                    btnTog.setOnClickListener(v -> toggleBusinessOpen(biz, nextOpen, sheet)); actions.addView(btnTog);
+                }
+                MaterialButton btnPrev = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#E1F5EE", "#0F6E56");
+                btnPrev.setOnClickListener(v -> callbacks.onShowBusinessProfile(biz)); actions.addView(btnPrev);
 
-                MaterialButton btnPreview = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#E1F5EE", "#0F6E56");
-                btnPreview.setOnClickListener(v -> callbacks.onShowBusinessProfile(biz));
-                actions.addView(btnPreview);
                 MaterialButton btnPromote = ShabramantModelsAndUtils.createActionButton(activity, "إعلان ممول ★", "#FEF3C7", "#92400E");
-                btnPromote.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); dynamicHelper.openAdFormForBusiness(biz.name, biz.phone, biz.whatsapp, biz.address, biz.coverUrl, false); });
+                btnPromote.setOnClickListener(v -> { sheet.dismiss(); dynamicHelper.openAdFormForBusiness(biz.name, biz.phone, biz.whatsapp, biz.address, biz.coverUrl, false); });
                 actions.addView(btnPromote);
 
-                hs.addView(actions);
-                inner.addView(hs);
-                card.addView(inner);
-                box.addView(card);
+                hs.addView(actions); inner.addView(hs); card.addView(inner); box.addView(card);
             }
         }
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("نشاطي التجاري وبروفايلي")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("تسجيل نشاط جديد", (d, w) -> showBusinessFormDialog(null))
-                .create();
-        holder[0].show();
+        MaterialButton btnClose = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnClose.setText("إغلاق البروفايل");
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        cLp.topMargin = dp(8); btnClose.setLayoutParams(cLp);
+        btnClose.setOnClickListener(v -> sheet.dismiss());
+        box.addView(btnClose);
+
+        sheet.setContentView(root);
+        sheet.setOnShowListener(d -> {
+            View bs = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bs != null) {
+                bs.setBackgroundColor(Color.TRANSPARENT);
+                bs.getLayoutParams().height = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.88f);
+                bs.requestLayout();
+                BottomSheetBehavior<View> beh = BottomSheetBehavior.from(bs);
+                beh.setState(BottomSheetBehavior.STATE_EXPANDED); beh.setSkipCollapsed(true);
+            }
+        });
+        sheet.show();
     }
 
-    private void toggleBusinessOpen(ServiceItem biz, boolean newOpenState, AlertDialog parentDialog) {
+    public void showProductsManagerDialog(ServiceItem biz) {
+        if (biz == null || activity.isFinishing() || activity.isDestroyed()) return;
+        boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
+        boolean canEdit = isBizAdmin || ("approved".equals(biz.status) && biz.verified) || "rejected".equals(biz.status);
+        final List<ProductEntry> items = new ArrayList<>(biz.products);
+
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(16), dp(10), dp(16), dp(10));
+        scroll.addView(box);
+
+        TextView tvSub = new TextView(activity);
+        tvSub.setText("أضف منتجاتك وأسعارك بشكل منظم لتظهر في بروفايلك العام ونتائج البحث الصوتي لـ Gemini.");
+        tvSub.setTextSize(12.5f); tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvSub.setPadding(0, 0, 0, dp(10)); box.addView(tvSub);
+
+        if (!canEdit) {
+            TextView tvL = new TextView(activity); tvL.setText(getOwnerEditLockMessage(biz));
+            tvL.setTextSize(12.5f); tvL.setTextColor(ShabramantModelsAndUtils.warningTextColor(activity));
+            tvL.setPadding(0, 0, 0, dp(10)); box.addView(tvL);
+        }
+
+        LinearLayout listBox = new LinearLayout(activity); listBox.setOrientation(LinearLayout.VERTICAL);
+        final Runnable[] renderList = new Runnable[1];
+        renderList[0] = () -> {
+            listBox.removeAllViews();
+            if (items.isEmpty()) {
+                TextView em = new TextView(activity); em.setText("لا توجد منتجات مسجلة حالياً — اضغط «+ إضافة منتج / سعر جديد».");
+                em.setTextSize(13f); em.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                em.setGravity(Gravity.CENTER); em.setPadding(0, dp(18), 0, dp(18)); listBox.addView(em);
+                return;
+            }
+            for (int i = 0; i < items.size(); i++) {
+                final int idx = i; ProductEntry p = items.get(i);
+                MaterialCardView c = new MaterialCardView(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = dp(8); c.setLayoutParams(lp); c.setRadius(dp(12)); c.setCardElevation(dp(1));
+                ShabramantModelsAndUtils.applyCardTheme(activity, c);
+                LinearLayout row = new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+                LinearLayout col = new LinearLayout(activity); col.setOrientation(LinearLayout.VERTICAL);
+                col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                TextView tn = new TextView(activity); tn.setText(p.name); tn.setTextSize(14f); tn.setTypeface(null, Typeface.BOLD);
+                tn.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity)); col.addView(tn);
+                String pt = p.formattedPriceTag();
+                if (!pt.isEmpty()) {
+                    TextView tp = new TextView(activity); tp.setText(pt); tp.setTextSize(12.5f); tp.setTypeface(null, Typeface.BOLD);
+                    tp.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity)); col.addView(tp);
+                }
+                row.addView(col);
+                if (canEdit) {
+                    MaterialButton be = ShabramantModelsAndUtils.createActionButton(activity, "تعديل", "#D3E3FD", "#041E49");
+                    be.setOnClickListener(v -> showSingleProductDialog(p, updated -> { items.set(idx, updated); renderList[0].run(); })); row.addView(be);
+                    MaterialButton bd = ShabramantModelsAndUtils.createActionButton(activity, "حذف", "#FEE2E2", "#991B1B");
+                    bd.setOnClickListener(v -> { items.remove(idx); renderList[0].run(); }); row.addView(bd);
+                }
+                c.addView(row); listBox.addView(c);
+            }
+        };
+
+        if (canEdit) {
+            MaterialButton bAdd = ShabramantModelsAndUtils.createActionButton(activity, "+ إضافة منتج / سعر جديد", "#0F6E56", "#FFFFFF");
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+            alp.bottomMargin = dp(10); bAdd.setLayoutParams(alp);
+            bAdd.setOnClickListener(v -> showSingleProductDialog(null, added -> { items.add(added); renderList[0].run(); }));
+            box.addView(bAdd);
+        }
+        box.addView(listBox);
+        renderList[0].run();
+
+        AlertDialog.Builder bld = new AlertDialog.Builder(activity)
+                .setTitle("منتجات وأسعار: " + biz.name)
+                .setView(scroll).setNegativeButton("إغلاق", null);
+        if (canEdit) bld.setPositiveButton("حفظ ونشر الأسعار ✓", null);
+        AlertDialog dlg = bld.create(); dlg.show();
+        if (canEdit && dlg.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> saveBusinessProducts(biz, items, dlg, isBizAdmin));
+        }
+    }
+
+    private interface ProductPickedCb { void onPicked(ProductEntry entry); }
+
+    private void showSingleProductDialog(ProductEntry existing, ProductPickedCb cb) {
+        LinearLayout f = new LinearLayout(activity); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(12), dp(20), dp(4));
+        EditText etN = ShabramantModelsAndUtils.createInput(activity, "اسم المنتج أو الخدمة * (مثال: علف تسمين 21%)");
+        EditText etP = ShabramantModelsAndUtils.createInput(activity, "السعر (مثال: 580)");
+        etP.setInputType(InputType.TYPE_CLASS_TEXT);
+        EditText etU = ShabramantModelsAndUtils.createInput(activity, "الوحدة (مثال: جنيه / شكارة أو جنيه)");
+        if (existing != null) { etN.setText(existing.name); etP.setText(existing.price); etU.setText(existing.unit); }
+        f.addView(etN); f.addView(etP); f.addView(etU);
+        AlertDialog d = new AlertDialog.Builder(activity)
+                .setTitle(existing == null ? "إضافة منتج جديد" : "تعديل المنتج")
+                .setView(f).setNegativeButton("إلغاء", null).setPositiveButton("تأكيد", null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String n = etN.getText().toString().trim();
+            if (n.isEmpty()) { etN.setError("اكتب اسم المنتج"); return; }
+            String pr = etP.getText().toString().trim();
+            String un = etU.getText().toString().trim();
+            if (!pr.isEmpty() && un.isEmpty()) un = "جنيه";
+            d.dismiss(); cb.onPicked(new ProductEntry(n, pr, un));
+        });
+    }
+
+    private void saveBusinessProducts(ServiceItem biz, List<ProductEntry> items, AlertDialog dlg, boolean isBizAdmin) {
+        StringBuilder sb = new StringBuilder();
+        for (ProductEntry p : items) { if (sb.length() > 0) sb.append("\n"); sb.append(p.toDisplayLine()); }
+        JSONObject payload = new JSONObject();
+        try {
+            boolean isResub = "rejected".equals(biz.status) && !isBizAdmin;
+            payload.put("action", isResub ? "resubmit_business" : "update_my_business");
+            payload.put("service_id", biz.id); payload.put("name", biz.name); payload.put("category", biz.category);
+            payload.put("phone", biz.phone); payload.put("whatsapp", biz.whatsapp); payload.put("address", biz.address);
+            payload.put("description", biz.description); payload.put("hours", biz.workingHours);
+            payload.put("products", dynamicHelper.parseProductsInputSafe(sb.toString()));
+            payload.put("hasDelivery", biz.delivery); payload.put("isOpen", biz.isOpen != null ? biz.isOpen : true);
+            payload.put("logoUrl", biz.logoUrl); payload.put("coverUrl", biz.coverUrl);
+            if (biz.position != null) { payload.put("lat", biz.position.latitude); payload.put("lng", biz.position.longitude); }
+        } catch (JSONException e) { toast("تعذر تجهيز قائمة المنتجات"); return; }
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override public void onSuccess(JSONObject json) {
+                callbacks.captureAdminFlag(json); dlg.dismiss();
+                toast("تم حفظ وتحديث المنتجات والأسعار بنجاح ✓");
+                loadMyBusinesses(false); callbacks.onReloadServices(); refreshAdminDashboardIfOpen();
+            }
+            @Override public void onError(String message) { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(message); }
+        });
+    }
+
+    private void toggleBusinessOpen(ServiceItem biz, boolean newOpenState, android.app.Dialog parentDialog) {
         if (!callbacks.hasAdminPermission("businesses")
                 && !("approved".equals(biz.status) && biz.verified)) {
             toast(getOwnerEditLockMessage(biz));

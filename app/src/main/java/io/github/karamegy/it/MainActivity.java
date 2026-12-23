@@ -540,6 +540,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onEditBusiness(ServiceItem item) {
                 ownerAdminHelper.showBusinessFormDialog(item);
             }
+            @Override
+            public void onManageBusinessProducts(ServiceItem item) {
+                ownerAdminHelper.showProductsManagerDialog(item);
+            }
 
             @Override
             public void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report) {
@@ -806,7 +810,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void initAccountControls() {
         binding.btnHeaderAccount.setOnClickListener(v -> {
             if (isSignedInWithGoogle()) {
-                binding.drawerLayout.openDrawer(GravityCompat.START);
+                ownerAdminHelper.showMyBusinessDialog();
             } else {
                 startGoogleSignIn(null);
             }

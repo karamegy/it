@@ -49,6 +49,7 @@ public class ShabramantSheetsHelper {
         boolean canEditBusiness(ServiceItem item);
         boolean isAdmin();
         void onEditBusiness(ServiceItem item);
+        default void onManageBusinessProducts(ServiceItem item) { onEditBusiness(item); }
         void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report);
         void onFocusMapLocation(@NonNull LatLng target, float zoom, float tilt, float bearing);
         default void onShowInAppRoute(@NonNull LatLng target, @NonNull String label, @NonNull Runnable openExternalMaps) { openExternalMaps.run(); }
@@ -405,9 +406,17 @@ public class ShabramantSheetsHelper {
         sb.cardProfileInfo.setVisibility(sb.llProfileInfoRows.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
         // بطاقة المنتجات والأسعار
-        if (!item.products.isEmpty()) {
+        boolean canManageProds = callbacks.canEditBusiness(item);
+        if (!item.products.isEmpty() || canManageProds) {
             ShabramantModelsAndUtils.applyCardTheme(activity, sb.cardProfileProducts);
+            sb.tvProfileProductsTitle.setText("المنتجات والأسعار (" + item.products.size() + ")");
             sb.tvProfileProductsTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            if (item.products.isEmpty()) {
+                TextView tvNoP = new TextView(activity);
+                tvNoP.setText("لم تتم إضافة منتجات أو أسعار بعد — أضف منتجاتك لتظهر هنا وفي بحث Gemini.");
+                tvNoP.setTextSize(12.5f); tvNoP.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                sb.llProfileProductsList.addView(tvNoP);
+            }
             for (int i = 0; i < item.products.size(); i++) {
                 ProductEntry p = item.products.get(i);
                 if (i > 0) {
@@ -447,7 +456,24 @@ public class ShabramantSheetsHelper {
                     tvPPrice.setLayoutParams(pLp);
                     row.addView(tvPPrice);
                 }
+                if (!waNum.trim().isEmpty()) {
+                    TextView tvOrd = new TextView(activity); tvOrd.setText("اطلب"); tvOrd.setTextSize(11.5f);
+                    tvOrd.setTypeface(null, Typeface.BOLD); tvOrd.setTextColor(Color.parseColor("#166534"));
+                    tvOrd.setPadding(dp(9), dp(3), dp(9), dp(3));
+                    tvOrd.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#DCFCE7"));
+                    LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    oLp.setMarginStart(dp(6)); tvOrd.setLayoutParams(oLp);
+                    tvOrd.setOnClickListener(v -> ShabramantModelsAndUtils.openWhatsApp(activity, waNum, item.name + " (" + p.toDisplayLine() + ")", callbacks.getAppName()));
+                    row.addView(tvOrd);
+                }
                 sb.llProfileProductsList.addView(row);
+            }
+            if (canManageProds) {
+                MaterialButton btnMgr = ShabramantModelsAndUtils.createActionButton(activity, "+ إدارة المنتجات والأسعار", "#0F6E56", "#FFFFFF");
+                LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+                mLp.topMargin = dp(10); btnMgr.setLayoutParams(mLp);
+                btnMgr.setOnClickListener(v -> { sheetDialog.dismiss(); callbacks.onManageBusinessProducts(item); });
+                sb.llProfileProductsList.addView(btnMgr);
             }
             sb.cardProfileProducts.setVisibility(View.VISIBLE);
         }
