@@ -369,6 +369,7 @@ public class ShabramantDynamicHelper {
     private boolean isAdminFromServer = false;
     private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
     private final List<SectionItem> cachedApprovedAds = new ArrayList<>();
+    public List<SectionItem> getApprovedAds() { return new ArrayList<>(cachedApprovedAds); }
     private int currentAdBannerIdx = 0;
     private final android.os.Handler adRotateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable adRotateRunnable;

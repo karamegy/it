@@ -545,6 +545,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onManageBusinessProducts(ServiceItem item) {
                 ownerAdminHelper.showProductsManagerDialog(item);
             }
+            @Override
+            public ShabramantDynamicHelper.SectionItem getActiveAdForBusiness(ServiceItem item) {
+                return findActiveAdForBusiness(item);
+            }
 
             @Override
             public void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report) {
@@ -1897,9 +1901,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
+    private ShabramantDynamicHelper.SectionItem findActiveAdForBusiness(ServiceItem item) {
+        if (item == null || dynamicHelper == null) return null;
+        List<ServiceItem> single = Collections.singletonList(item);
+        for (ShabramantDynamicHelper.SectionItem ad : dynamicHelper.getApprovedAds()) {
+            if (findMatchingBizForAd(single, ad) != null) return ad;
+        }
+        return null;
+    }
+
     private void openSponsoredAdProfile(@NonNull ShabramantDynamicHelper.SectionItem ad) {
         ServiceItem match = findMatchingBizForAd(loadedServices, ad);
-        if (match != null) { sheetsHelper.showBusinessProfileDialog(match); return; }
+        if (match != null) { sheetsHelper.showBusinessProfileDialog(match, ad); return; }
         db.collection("services").whereEqualTo("status", "approved").limit(300).get()
             .addOnSuccessListener(snap -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1909,7 +1922,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     if (it != null) all.add(it);
                 }
                 ServiceItem m2 = findMatchingBizForAd(all, ad);
-                if (m2 != null) sheetsHelper.showBusinessProfileDialog(m2);
+                if (m2 != null) sheetsHelper.showBusinessProfileDialog(m2, ad);
                 else openFallbackAdProfile(ad);
             })
             .addOnFailureListener(e -> { if (!isFinishing() && !isDestroyed()) openFallbackAdProfile(ad); });

@@ -50,6 +50,7 @@ public class ShabramantSheetsHelper {
         boolean isAdmin();
         void onEditBusiness(ServiceItem item);
         default void onManageBusinessProducts(ServiceItem item) { onEditBusiness(item); }
+        default ShabramantDynamicHelper.SectionItem getActiveAdForBusiness(ServiceItem item) { return null; }
         void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report);
         void onFocusMapLocation(@NonNull LatLng target, float zoom, float tilt, float bearing);
         default void onShowInAppRoute(@NonNull LatLng target, @NonNull String label, @NonNull Runnable openExternalMaps) { openExternalMaps.run(); }
@@ -251,7 +252,14 @@ public class ShabramantSheetsHelper {
     // ==================== نافذة بروفايل النشاط التجاري المتكامل (BottomSheet) ====================
 
     public void showBusinessProfileDialog(ServiceItem item) {
+        showBusinessProfileDialog(item, null);
+    }
+
+    public void showBusinessProfileDialog(ServiceItem item, ShabramantDynamicHelper.SectionItem passedAd) {
         if (activity.isFinishing() || activity.isDestroyed() || item == null) return;
+        final ShabramantDynamicHelper.SectionItem activeAd = passedAd != null
+                ? passedAd
+                : ("sponsored_ad".equals(item.source) ? null : callbacks.getActiveAdForBusiness(item));
 
         BottomSheetDialog sheetDialog = new BottomSheetDialog(activity);
         BottomSheetBusinessProfileBinding sb = BottomSheetBusinessProfileBinding.inflate(activity.getLayoutInflater());
@@ -334,6 +342,7 @@ public class ShabramantSheetsHelper {
                     : ShabramantModelsAndUtils.createBadgeView(activity, "○ مغلق حالياً", "#FEE2E2", "#991B1B"));
         }
         if (item.delivery) sb.llProfileBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "توصيل متاح", "#DBEAFE", "#1E40AF"));
+        if (activeAd != null) sb.llProfileBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "عرض ممول ★", "#FEF3C7", "#92400E"));
         sb.scrollProfileBadges.setVisibility(sb.llProfileBadges.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
         // أزرار الإجراءات السريعة
@@ -369,6 +378,99 @@ public class ShabramantSheetsHelper {
             sb.tvProfileStatusNoteTitle.setTextColor(ShabramantModelsAndUtils.dangerTextColor(activity));
             sb.tvProfileStatusNote.setText(item.rejectionReason);
             sb.tvProfileStatusNote.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        }
+
+        // بطاقة الإعلان والعرض النشط داخل بروفايل النشاط
+        if (activeAd != null && !"sponsored_ad".equals(item.source)) {
+            MaterialCardView adCard = new MaterialCardView(activity);
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            aLp.topMargin = dp(12);
+            adCard.setLayoutParams(aLp);
+            adCard.setRadius(dp(16));
+            adCard.setCardElevation(0f);
+            adCard.setCardBackgroundColor(Color.parseColor(night ? "#261E0F" : "#FFFBEB"));
+            adCard.setStrokeWidth(dp(1));
+            adCard.setStrokeColor(Color.parseColor(night ? "#F59E0B" : "#D97706"));
+
+            LinearLayout adInner = new LinearLayout(activity);
+            adInner.setOrientation(LinearLayout.VERTICAL);
+            adInner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout adTop = new LinearLayout(activity);
+            adTop.setOrientation(LinearLayout.HORIZONTAL);
+            adTop.setGravity(Gravity.CENTER_VERTICAL);
+            adTop.addView(ShabramantModelsAndUtils.createBadgeView(activity, "إعلان وعرض نشط ★", "#FEF3C7", "#92400E"));
+            if (!activeAd.formattedPrice().isEmpty()) {
+                adTop.addView(ShabramantModelsAndUtils.createBadgeView(activity, activeAd.formattedPrice(), "#E1F5EE", "#0F6E56"));
+            }
+            adInner.addView(adTop);
+
+            if (!activeAd.imageUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                MaterialCardView imgWrap = new MaterialCardView(activity);
+                LinearLayout.LayoutParams imgLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(140));
+                imgLp.topMargin = dp(8);
+                imgWrap.setLayoutParams(imgLp);
+                imgWrap.setRadius(dp(12));
+                imgWrap.setCardElevation(0f);
+                ImageView ivAd = new ImageView(activity);
+                ivAd.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                ivAd.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                imgWrap.addView(ivAd);
+                Glide.with(activity).load(activeAd.imageUrl).centerCrop().into(ivAd);
+                adInner.addView(imgWrap);
+            }
+
+            TextView tvAdTitle = new TextView(activity);
+            tvAdTitle.setPadding(0, dp(8), 0, 0);
+            tvAdTitle.setText(activeAd.bestHeading());
+            tvAdTitle.setTextSize(15.5f);
+            tvAdTitle.setTypeface(null, Typeface.BOLD);
+            tvAdTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            adInner.addView(tvAdTitle);
+
+            String adBody = activeAd.bestContent();
+            if (!adBody.isEmpty()) {
+                TextView tvAdBody = new TextView(activity);
+                tvAdBody.setPadding(0, dp(4), 0, 0);
+                tvAdBody.setText(adBody);
+                tvAdBody.setTextSize(13.5f);
+                tvAdBody.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+                adInner.addView(tvAdBody);
+            }
+
+            if (!activeAd.expiresAt.isEmpty()) {
+                String expStr = activeAd.expiresAt.length() >= 10 ? activeAd.expiresAt.substring(0, 10) : activeAd.expiresAt;
+                TextView tvExp = new TextView(activity);
+                tvExp.setPadding(0, dp(4), 0, 0);
+                tvExp.setText("ساري حتى: " + expStr);
+                tvExp.setTextSize(11.5f);
+                tvExp.setTextColor(ShabramantModelsAndUtils.warningTextColor(activity));
+                adInner.addView(tvExp);
+            }
+
+            String adWa = !activeAd.whatsapp.isEmpty() ? activeAd.whatsapp
+                    : (!activeAd.phone.isEmpty() ? activeAd.phone : waNum);
+            if (!adWa.trim().isEmpty()) {
+                String offerText = item.name + " - عرض: " + activeAd.bestHeading()
+                        + (activeAd.formattedPrice().isEmpty() ? "" : " (" + activeAd.formattedPrice() + ")");
+                MaterialButton btnClaim = ShabramantModelsAndUtils.createActionButton(
+                        activity, "اطلب هذا العرض عبر واتساب", "#D97706", "#FFFFFF");
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+                cLp.topMargin = dp(10);
+                btnClaim.setLayoutParams(cLp);
+                btnClaim.setOnClickListener(v -> ShabramantModelsAndUtils.openWhatsApp(
+                        activity, adWa, offerText, callbacks.getAppName()));
+                adInner.addView(btnClaim);
+            }
+
+            adCard.addView(adInner);
+            int infoIdx = sb.bsScrollContent.indexOfChild(sb.cardProfileInfo);
+            if (infoIdx >= 0) sb.bsScrollContent.addView(adCard, infoIdx);
+            else sb.bsScrollContent.addView(adCard);
         }
 
         // بطاقة المعلومات والتواصل
