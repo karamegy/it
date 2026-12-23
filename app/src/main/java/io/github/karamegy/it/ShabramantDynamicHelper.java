@@ -106,6 +106,7 @@ public class ShabramantDynamicHelper {
         default boolean isLocalAdmin() { return false; }
         default boolean hasAdminPermission(@NonNull String perm) { return isLocalAdmin(); }
         default void onAdminSessionUpdated(boolean isAdmin, boolean isSuperAdmin, @NonNull String role, @NonNull JSONObject permissions) {}
+        default void onRequestImagePick() {}
     }
 
     public interface JsonCallback {
@@ -361,6 +362,120 @@ public class ShabramantDynamicHelper {
     private boolean latestAlertLoaded = false;
     private boolean isAdminFromServer = false;
     private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
+    private EditText pendingDynImgInput;
+    private ImageView pendingDynImgPreview;
+    private TextView pendingDynImgStatus;
+    private MaterialButton pendingDynPickBtn;
+    private AlertDialog[] pendingDynDlgHolder;
+    private String pendingDynFallbackUrl = "";
+    private int activeDynamicUploads = 0;
+
+    public void clearPendingImagePick() { pendingDynImgInput = null; pendingDynImgPreview = null; }
+
+    public boolean handlePickedImage(Uri uri) {
+        if (uri == null || pendingDynImgInput == null) return false;
+        final EditText targetIn = pendingDynImgInput;
+        final ImageView targetIv = pendingDynImgPreview;
+        final TextView targetSt = pendingDynImgStatus;
+        final MaterialButton pickBtn = pendingDynPickBtn;
+        final AlertDialog[] dlgH = pendingDynDlgHolder;
+        final String fbUrl = pendingDynFallbackUrl;
+        clearPendingImagePick();
+        activeDynamicUploads++;
+        if (pickBtn != null) pickBtn.setEnabled(false);
+        if (dlgH != null && dlgH[0] != null && dlgH[0].getButton(AlertDialog.BUTTON_POSITIVE) != null) dlgH[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        if (targetSt != null) { targetSt.setTextColor(secondaryTextColor()); targetSt.setText("جاري ضغط ورفع الصورة..."); }
+        if (targetIv != null && isAlive()) { targetIv.setVisibility(View.VISIBLE); Glide.with(activity).load(uri).centerCrop().into(targetIv); }
+        new Thread(() -> {
+            String b64 = compressDynImageToBase64(uri, 1280, 80);
+            activity.runOnUiThread(() -> {
+                if (!isAlive()) { activeDynamicUploads = 0; return; }
+                Runnable doneUi = () -> {
+                    activeDynamicUploads = Math.max(0, activeDynamicUploads - 1);
+                    if (pickBtn != null) pickBtn.setEnabled(true);
+                    if (activeDynamicUploads == 0 && dlgH != null && dlgH[0] != null && dlgH[0].getButton(AlertDialog.BUTTON_POSITIVE) != null) dlgH[0].getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                };
+                if (b64 == null || b64.isEmpty()) {
+                    doneUi.run();
+                    if (targetSt != null) { targetSt.setTextColor(Color.parseColor("#DC2626")); targetSt.setText("تعذر قراءة أو ضغط الصورة المختارة"); }
+                    return;
+                }
+                JSONObject pl = new JSONObject();
+                putSafe(pl, "action", "upload_image"); putSafe(pl, "image_type", "cover");
+                putSafe(pl, "mime_type", "image/jpeg"); putSafe(pl, "image_base64", b64);
+                postAction(pl, true, new JsonCallback() {
+                    @Override public void onSuccess(@NonNull JSONObject j) {
+                        doneUi.run();
+                        String u = firstNonEmpty(optCleanString(j, "url"), optCleanString(j, "image_url"), optCleanString(j, "imageUrl"));
+                        if (u.isEmpty()) {
+                            if (targetSt != null) { targetSt.setTextColor(Color.parseColor("#DC2626")); targetSt.setText("لم يُعد السيرفر رابط الصورة"); }
+                            return;
+                        }
+                        targetIn.setText(u);
+                        if (targetIv != null && isAlive()) Glide.with(activity).load(u).centerCrop().into(targetIv);
+                        if (targetSt != null) { targetSt.setTextColor(accentGreenTextColor()); targetSt.setText("تم رفع الصورة بنجاح ✓"); }
+                    }
+                    @Override public void onError(@NonNull String msg) {
+                        doneUi.run();
+                        if (targetIv != null && isAlive() && !fbUrl.isEmpty()) Glide.with(activity).load(fbUrl).centerCrop().into(targetIv);
+                        if (targetSt != null) { targetSt.setTextColor(Color.parseColor("#DC2626")); targetSt.setText("فشل الرفع: " + msg); }
+                    }
+                });
+            });
+        }).start();
+        return true;
+    }
+
+    private void attachImageUploadPicker(LinearLayout form, EditText etImage, AlertDialog[] dlgHolder, String initialUrl) {
+        String saved = safeStr(initialUrl);
+        etImage.setVisibility(View.GONE);
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+        ImageView iv = new ImageView(activity);
+        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(72), dp(54));
+        ivLp.setMarginEnd(dp(10)); iv.setLayoutParams(ivLp);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackgroundColor(isNightMode() ? Color.parseColor("#2A313D") : Color.parseColor("#E5E7EB"));
+        if (!saved.isEmpty() && isAlive()) Glide.with(activity).load(saved).centerCrop().into(iv);
+        TextView tvSt = makeText(saved.isEmpty() ? "إرفاق صورة من المعرض (اختياري)" : "الصورة الحالية محفوظة ✓", 11.5f, false, saved.isEmpty() ? secondaryTextColor() : accentGreenTextColor());
+        MaterialButton btn = actionBtn("اختر صورة من المعرض", "#0F6E56", "#FFFFFF");
+        btn.setOnClickListener(v -> {
+            pendingDynImgInput = etImage; pendingDynImgPreview = iv; pendingDynImgStatus = tvSt;
+            pendingDynPickBtn = btn; pendingDynDlgHolder = dlgHolder; pendingDynFallbackUrl = etImage.getText().toString().trim();
+            callbacks.onRequestImagePick();
+        });
+        row.addView(iv); row.addView(btn);
+        TextView tvToggle = makeText("إدخال رابط مباشر (اختياري)", 11f, false, secondaryTextColor());
+        tvToggle.setPadding(0, dp(2), 0, dp(6));
+        tvToggle.setOnClickListener(v -> {
+            boolean show = etImage.getVisibility() != View.VISIBLE;
+            etImage.setVisibility(show ? View.VISIBLE : View.GONE);
+            tvToggle.setText(show ? "إخفاء خانة الرابط" : "إدخال رابط مباشر (اختياري)");
+        });
+        form.addView(row); form.addView(tvSt); form.addView(tvToggle); form.addView(etImage);
+    }
+
+    private String compressDynImageToBase64(Uri uri, int maxDim, int quality) {
+        try {
+            android.graphics.BitmapFactory.Options b = new android.graphics.BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            try (java.io.InputStream in = activity.getContentResolver().openInputStream(uri)) { if (in == null) return null; android.graphics.BitmapFactory.decodeStream(in, null, b); }
+            if (b.outWidth <= 0 || b.outHeight <= 0) return null;
+            int s = 1; while ((b.outWidth / s) > maxDim * 2 || (b.outHeight / s) > maxDim * 2) s *= 2;
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inSampleSize = s;
+            android.graphics.Bitmap orig;
+            try (java.io.InputStream in = activity.getContentResolver().openInputStream(uri)) { if (in == null) return null; orig = android.graphics.BitmapFactory.decodeStream(in, null, o); }
+            if (orig == null) return null;
+            int w = orig.getWidth(), h = orig.getHeight();
+            android.graphics.Bitmap sc = orig;
+            if (w > maxDim || h > maxDim) { float r = Math.min((float) maxDim / w, (float) maxDim / h); sc = android.graphics.Bitmap.createScaledBitmap(orig, Math.max(1, Math.round(w * r)), Math.max(1, Math.round(h * r)), true); }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            sc.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out);
+            if (sc != orig) sc.recycle(); orig.recycle();
+            return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Throwable e) { return null; }
+    }
 
     public ShabramantDynamicHelper(@NonNull AppCompatActivity activity,
                                    @NonNull String backendUrl,
@@ -1158,7 +1273,10 @@ public class ShabramantDynamicHelper {
         form.addView(etLocation);
         form.addView(tvGpsStatus);
         form.addView(btnCaptureGps);
+        EditText etReportImg = makeInput("رابط صورة https:// (اختياري)");
+        final AlertDialog[] dlgRef = new AlertDialog[1];
         form.addView(etPhone);
+        attachImageUploadPicker(form, etReportImg, dlgRef, "");
         form.addView(note);
 
         AlertDialog dlg = new AlertDialog.Builder(activity)
@@ -1167,8 +1285,10 @@ public class ShabramantDynamicHelper {
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("إرسال البلاغ", null)
                 .create();
+        dlgRef[0] = dlg;
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع الصورة أولاً"); return; }
             String details = etDetails.getText().toString().trim();
             if (details.isEmpty()) {
                 etDetails.setError("اكتب تفاصيل البلاغ أولاً");
@@ -1190,6 +1310,8 @@ public class ShabramantDynamicHelper {
             String phoneText = etPhone.getText().toString().trim();
             if (!locText.isEmpty()) putSafe(payload, "location", locText);
             if (!phoneText.isEmpty()) putSafe(payload, "phone", phoneText);
+            String rImg = etReportImg.getText().toString().trim();
+            if (!rImg.isEmpty()) putSafe(payload, "imageUrl", rImg);
             if (capturedLoc[0] != null) {
                 putSafe(payload, "lat", capturedLoc[0].getLatitude());
                 putSafe(payload, "lng", capturedLoc[0].getLongitude());
@@ -1397,7 +1519,8 @@ public class ShabramantDynamicHelper {
         form.addView(etLoc);
         form.addView(etPhone);
         if (etPrice != null) form.addView(etPrice);
-        if (etImage != null) form.addView(etImage);
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        if (etImage != null) attachImageUploadPicker(form, etImage, dlgRef, "");
 
         AlertDialog dlg = new AlertDialog.Builder(activity)
                 .setTitle("إضافة في: " + section.label)
@@ -1405,8 +1528,10 @@ public class ShabramantDynamicHelper {
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("إرسال", null)
                 .create();
+        dlgRef[0] = dlg;
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع الصورة أولاً"); return; }
             String t = etTitle.getText().toString().trim();
             String b = etBody.getText().toString().trim();
             String blood = etBlood == null ? "" : etBlood.getText().toString().trim();
@@ -2260,7 +2385,8 @@ public class ShabramantDynamicHelper {
         form.addView(etUnit);
         form.addView(spCat);
         form.addView(etNotes);
-        form.addView(etImage);
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        attachImageUploadPicker(form, etImage, dlgRef, existing != null ? existing.imageUrl : "");
         form.addView(etOrder);
         form.addView(cbActive);
 
@@ -2270,8 +2396,10 @@ public class ShabramantDynamicHelper {
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("حفظ", null)
                 .create();
+        dlgRef[0] = dlg;
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع الصورة أولاً"); return; }
             String itemName = etItem.getText().toString().trim();
             if (itemName.isEmpty()) {
                 etItem.setError("اسم الصنف مطلوب");
@@ -2599,7 +2727,8 @@ public class ShabramantDynamicHelper {
             form.addView(btnUseMyLoc);
         }
         form.addView(etPhone);
-        if (etImage != null) form.addView(etImage);
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        if (etImage != null) attachImageUploadPicker(form, etImage, dlgRef, existing != null ? existing.imageUrl : "");
         form.addView(etExpires);
         form.addView(etOrder);
         form.addView(spStatus);
@@ -2613,8 +2742,10 @@ public class ShabramantDynamicHelper {
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("حفظ", null)
                 .create();
+        dlgRef[0] = dlg;
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع الصورة أولاً"); return; }
             String title = etTitle.getText().toString().trim();
             String body = etBody.getText().toString().trim();
             String blood = etBlood == null ? "" : etBlood.getText().toString().trim();

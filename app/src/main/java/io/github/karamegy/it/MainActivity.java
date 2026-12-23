@@ -273,6 +273,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri == null) return;
+                if (dynamicHelper != null && dynamicHelper.handlePickedImage(uri)) {
+                    return;
+                }
                 if (ownerAdminHelper != null) {
                     ownerAdminHelper.onImagePicked(uri);
                 }
@@ -467,6 +470,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         if (binding == null || isFinishing() || isDestroyed()) return;
                         applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
                     }
+                    @Override public void onRequestImagePick() { imagePickerLauncher.launch("image/*"); }
                 });
     }
 
@@ -593,6 +597,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                     @Override
                     public void launchImagePicker() {
+                        if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
                         imagePickerLauncher.launch("image/*");
                     }
 
