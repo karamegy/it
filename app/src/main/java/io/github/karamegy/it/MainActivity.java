@@ -1517,6 +1517,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             ShabramantModelsAndUtils.dialNumber(this, "125");
         });
         updateGasEmergencyChip();
+        preventDrawerCloseOnHorizontalScroll(binding.hsvSuperFeatures);
+        preventDrawerCloseOnHorizontalScroll(binding.cardEmergencyStrip);
+    }
+
+    private void preventDrawerCloseOnHorizontalScroll(View view) {
+        if (view == null) return;
+        view.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN
+                    || action == android.view.MotionEvent.ACTION_MOVE) {
+                binding.drawerLayout.requestDisallowInterceptTouchEvent(true);
+            } else if (action == android.view.MotionEvent.ACTION_UP) {
+                binding.drawerLayout.requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                preventDrawerCloseOnHorizontalScroll(vg.getChildAt(i));
+            }
+        }
     }
 
     private void updateGasEmergencyChip() {
