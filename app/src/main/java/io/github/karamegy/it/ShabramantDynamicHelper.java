@@ -517,7 +517,7 @@ public class ShabramantDynamicHelper {
             HorizontalScrollView hs = new HorizontalScrollView(activity); hs.setHorizontalScrollBarEnabled(false);
             LinearLayout row = new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(0, dp(8), 0, 0);
             MaterialButton bAdv = actionBtn("أعلن عن نشاطك +", "#D97706", "#FFFFFF");
-            bAdv.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", false));
+            bAdv.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", isAdminUser));
             row.addView(bAdv);
             if (isAdminUser) {
                 MaterialButton bAdm = actionBtn("إدارة الإعلانات", "#0F6E56", "#FFFFFF");
@@ -564,7 +564,7 @@ public class ShabramantDynamicHelper {
         MaterialButton bp = actionBtn("عرض النشاط", "#D3E3FD", "#041E49");
         bp.setOnClickListener(v -> callbacks.onOpenAdBusinessByHint(ad.bestHeading(), ad.phone)); row.addView(bp);
         MaterialButton ba = actionBtn("أعلن هنا +", "#FEF3C7", "#92400E");
-        ba.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", false)); row.addView(ba);
+        ba.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", isAdminUser)); row.addView(ba);
         if (isAdminUser) { MaterialButton bm = actionBtn("إدارة", "#0F6E56", "#FFFFFF"); bm.setOnClickListener(v -> openAdminSponsoredAds()); row.addView(bm); }
         hs.addView(row); inner.addView(hs);
         card.addView(inner); container.addView(card, 0);
@@ -2780,6 +2780,11 @@ public class ShabramantDynamicHelper {
                     }
                 }
 
+                if (SECTION_ADS.equals(section) && (!"approved".equalsIgnoreCase(item.status) || !item.active)) {
+                    MaterialButton bPub = actionBtn("اعتماد ونشر ✓", "#DCFCE7", "#166534");
+                    bPub.setOnClickListener(v -> quickApproveSponsoredAd(item, holder[0]));
+                    row.addView(bPub);
+                }
                 MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
                 bEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
@@ -2804,6 +2809,28 @@ public class ShabramantDynamicHelper {
                 .setPositiveButton("إضافة عنصر", (d, w) -> showAdminSectionItemForm(section, sectionLabel, null))
                 .create();
         holder[0].show();
+    }
+
+    private void quickApproveSponsoredAd(SectionItem item, AlertDialog parent) {
+        JSONObject pl = new JSONObject();
+        putSafe(pl, "action", "admin_save_item"); putSafe(pl, "section", SECTION_ADS);
+        if (!item.id.isEmpty()) putSafe(pl, "item_id", item.id);
+        putSafe(pl, "title", item.title); putSafe(pl, "body", item.bestContent()); putSafe(pl, "details", item.bestContent());
+        putSafe(pl, "location", item.bestLocation()); putSafe(pl, "phone", item.phone);
+        if (!item.whatsapp.isEmpty()) putSafe(pl, "whatsapp", item.whatsapp);
+        if (!item.price.isEmpty()) putSafe(pl, "price", item.price);
+        if (!item.imageUrl.isEmpty()) putSafe(pl, "imageUrl", item.imageUrl);
+        putSafe(pl, "sortOrder", item.sortOrder); putSafe(pl, "status", "approved");
+        putSafe(pl, "active", true); putSafe(pl, "pinned", true);
+        postAction(pl, true, new JsonCallback() {
+            @Override public void onSuccess(@NonNull JSONObject j) {
+                if (parent != null) parent.dismiss();
+                toast("تم اعتماد ونشر الإعلان في الواجهة ✓");
+                loadSponsoredAds();
+                showAdminSectionItemsDialog(SECTION_ADS, "المساحة الإعلانية");
+            }
+            @Override public void onError(@NonNull String m) { toast(m); }
+        });
     }
 
     private void quickUpdateReportStatus(SectionItem item, String newStatus, boolean newActive, AlertDialog parent) {
@@ -2982,6 +3009,7 @@ public class ShabramantDynamicHelper {
             if (existing != null) {
                 if (!existing.type.isEmpty()) putSafe(payload, "type", existing.type);
                 if (!existing.whatsapp.isEmpty()) putSafe(payload, "whatsapp", existing.whatsapp);
+                if (!existing.price.isEmpty()) putSafe(payload, "price", existing.price);
             }
             if (etLat != null && etLng != null) {
                 String rawLat = etLat.getText().toString().trim();

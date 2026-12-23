@@ -217,7 +217,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private String gasEmergencyNumber = "";
     private JSONObject lastAssistantExtrasJson;
     private Location userLocation;
-    private com.google.android.gms.maps.model.Polyline activeRoutePolyline;
+    private com.google.android.gms.maps.model.Polyline activeRoutePolyline, activeRouteOutlinePolyline;
     private final List<LatLng> activeRoutePoints = new ArrayList<>();
     private LatLng activeRouteDest;
     private Runnable activeRouteExternalMaps;
@@ -1859,12 +1859,25 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void redrawActiveRoutePolyline() {
+        if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
         if (googleMap == null || activeRoutePoints.size() < 2) return;
+        boolean darkMap = Boolean.TRUE.equals(lastAppliedMapDarkMode) || googleMap.getMapType() == GoogleMap.MAP_TYPE_HYBRID;
+        int outlineColor = Color.parseColor(darkMap ? "#0B3B8C" : "#1557B0");
+        int coreColor = Color.parseColor(darkMap ? "#38BDF8" : "#4285F4");
+        activeRouteOutlinePolyline = googleMap.addPolyline(new com.google.android.gms.maps.model.PolylineOptions()
+                .addAll(activeRoutePoints)
+                .width(dp(9))
+                .color(outlineColor)
+                .geodesic(true)
+                .startCap(new com.google.android.gms.maps.model.RoundCap())
+                .endCap(new com.google.android.gms.maps.model.RoundCap())
+                .jointType(com.google.android.gms.maps.model.JointType.ROUND)
+                .zIndex(19f));
         activeRoutePolyline = googleMap.addPolyline(new com.google.android.gms.maps.model.PolylineOptions()
                 .addAll(activeRoutePoints)
                 .width(dp(5))
-                .color(Color.parseColor("#0F6E56"))
+                .color(coreColor)
                 .geodesic(true)
                 .startCap(new com.google.android.gms.maps.model.RoundCap())
                 .endCap(new com.google.android.gms.maps.model.RoundCap())
@@ -1910,6 +1923,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void clearInAppRoute() {
+        if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
         activeRoutePoints.clear();
         activeRouteDest = null;
@@ -2402,6 +2416,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
         lastAppliedMapDarkMode = shouldBeDark;
         googleMap.setMapColorScheme(shouldBeDark ? MapColorScheme.DARK : MapColorScheme.LIGHT);
+        redrawActiveRoutePolyline();
     }
 
     /**
