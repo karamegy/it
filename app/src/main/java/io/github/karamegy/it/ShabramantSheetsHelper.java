@@ -51,6 +51,7 @@ public class ShabramantSheetsHelper {
         void onEditBusiness(ServiceItem item);
         void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report);
         void onFocusMapLocation(@NonNull LatLng target, float zoom, float tilt, float bearing);
+        default void onShowInAppRoute(@NonNull LatLng target, @NonNull String label, @NonNull Runnable openExternalMaps) { openExternalMaps.run(); }
     }
 
     private final AppCompatActivity activity;
@@ -220,7 +221,7 @@ public class ShabramantSheetsHelper {
 
         if (item.position != null || !item.mapsUrl.isEmpty()) {
             MaterialButton btnDir = ShabramantModelsAndUtils.createActionButton(activity, "الاتجاهات", "#0F6E56", "#FFFFFF");
-            btnDir.setOnClickListener(v -> ShabramantModelsAndUtils.openDirections(activity, item));
+            btnDir.setOnClickListener(v -> { if (item.position != null) callbacks.onShowInAppRoute(item.position, item.name, () -> ShabramantModelsAndUtils.openDirections(activity, item)); else ShabramantModelsAndUtils.openDirections(activity, item); });
             actionsRow.addView(btnDir);
         }
 
@@ -352,7 +353,7 @@ public class ShabramantSheetsHelper {
 
         if (item.position != null || !item.mapsUrl.isEmpty()) {
             sb.btnProfileDirections.setVisibility(View.VISIBLE);
-            sb.btnProfileDirections.setOnClickListener(v -> ShabramantModelsAndUtils.openDirections(activity, item));
+            sb.btnProfileDirections.setOnClickListener(v -> { if (item.position != null) { sheetDialog.dismiss(); callbacks.onShowInAppRoute(item.position, item.name, () -> ShabramantModelsAndUtils.openDirections(activity, item)); } else { ShabramantModelsAndUtils.openDirections(activity, item); } });
         } else {
             sb.btnProfileDirections.setVisibility(View.GONE);
         }
@@ -626,7 +627,7 @@ public class ShabramantSheetsHelper {
 
         if (report.hasLocation()) {
             rb.btnReportDirections.setVisibility(View.VISIBLE);
-            rb.btnReportDirections.setOnClickListener(v -> ShabramantModelsAndUtils.openReportDirections(activity, report));
+            rb.btnReportDirections.setOnClickListener(v -> { sheetDialog.dismiss(); callbacks.onShowInAppRoute(new LatLng(report.lat, report.lng), "بلاغ: " + report.bestHeading(), () -> ShabramantModelsAndUtils.openReportDirections(activity, report)); });
         }
         if (!report.phone.isEmpty()) {
             rb.btnReportCall.setVisibility(View.VISIBLE);
