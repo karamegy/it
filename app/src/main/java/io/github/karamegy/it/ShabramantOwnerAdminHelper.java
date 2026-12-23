@@ -384,6 +384,9 @@ public class ShabramantOwnerAdminHelper {
                 MaterialButton btnPreview = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#E1F5EE", "#0F6E56");
                 btnPreview.setOnClickListener(v -> callbacks.onShowBusinessProfile(biz));
                 actions.addView(btnPreview);
+                MaterialButton btnPromote = ShabramantModelsAndUtils.createActionButton(activity, "إعلان ممول ★", "#FEF3C7", "#92400E");
+                btnPromote.setOnClickListener(v -> { if (holder[0] != null) holder[0].dismiss(); dynamicHelper.openAdFormForBusiness(biz.name, biz.phone, biz.whatsapp, biz.address, biz.coverUrl, false); });
+                actions.addView(btnPromote);
 
                 hs.addView(actions);
                 inner.addView(hs);
@@ -1315,6 +1318,9 @@ public class ShabramantOwnerAdminHelper {
             MaterialButton bView = ShabramantModelsAndUtils.createActionButton(activity, "معاينة", "#D3E3FD", "#041E49");
             bView.setOnClickListener(v -> callbacks.onShowBusinessProfile(item));
             row.addView(bView);
+            MaterialButton bAd = ShabramantModelsAndUtils.createActionButton(activity, "إعلان ★", "#FEF3C7", "#92400E");
+            bAd.setOnClickListener(v -> dynamicHelper.openAdFormForBusiness(item.name, item.phone, item.whatsapp, item.address, item.coverUrl, true));
+            row.addView(bAd);
 
             if (canDelete) {
                 MaterialButton bDelete = ShabramantModelsAndUtils.createActionButton(activity, "حذف", "#FEE2E2", "#7F1D1D");
@@ -1650,6 +1656,7 @@ public class ShabramantOwnerAdminHelper {
         int alCount = lastStatsJson != null ? lastStatsJson.optInt("activeAlertsCount", -1) : -1;
         int blCount = lastStatsJson != null ? lastStatsJson.optInt("bloodRequestsCount", -1) : -1;
 
+        box.addView(createAdminHubCard("المساحة الإعلانية وإعلانات الأنشطة ★", "نشر إعلانات ممولة بالصورة، مراجعة طلبات الإعلان، وتحديد تاريخ الانتهاء", "إدارة الإعلانات", "#FEF3C7", "#92400E", () -> dynamicHelper.openAdminSponsoredAds()));
         if (callbacks.hasAdminPermission("market")) {
             box.addView(createAdminHubCard(
                     "بورصة وأسعار اليوم" + (mpCount >= 0 ? " (" + mpCount + ")" : ""),

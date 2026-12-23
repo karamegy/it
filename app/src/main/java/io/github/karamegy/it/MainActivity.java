@@ -348,6 +348,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initReportCardControls();
         dynamicHelper.loadCachedConfigAndApply();
         dynamicHelper.loadCachedReportsAndApply();
+        dynamicHelper.loadCachedAdsAndApply();
         updateAccountUi();
         ensureUidAuth();
     }
@@ -477,6 +478,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
                     }
                     @Override public void onRequestImagePick() { imagePickerLauncher.launch("image/*"); }
+                    @Override public void onSponsoredAdsUpdated(@NonNull List<ShabramantDynamicHelper.SectionItem> ads) { if (binding != null && !isFinishing() && !isDestroyed()) applyLocalFiltersAndRender(); }
+                    @Override public void onOpenAdBusinessByHint(@NonNull String name, @NonNull String phone) { openAdBusinessByHint(name, phone); }
                 });
     }
 
@@ -1053,6 +1056,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         loadServicesByCategory(currentCategory);
         dynamicHelper.loadCityAlerts(false);
         dynamicHelper.loadCityReports(false);
+        dynamicHelper.loadSponsoredAds();
     }
 
     private void syncServerSession() {
@@ -1228,6 +1232,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             loadServicesByCategory(favoritesOnlyMode ? "all" : currentCategory);
             dynamicHelper.loadCityAlerts(false);
             dynamicHelper.loadCityReports(false);
+            dynamicHelper.loadSponsoredAds();
             if (isSignedInWithGoogle()) {
                 syncServerSession();
                 ownerAdminHelper.loadMyBusinesses(false);
@@ -1664,6 +1669,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sheetsHelper.addAnimatedServiceCard(binding.llServicesContainer, item, count * 35L);
         }
 
+        if (!favoritesOnlyMode && !showingAssistantResults && dynamicHelper != null) {
+            dynamicHelper.renderSponsoredAdBanner(binding.llServicesContainer, isAdminUser(auth.getCurrentUser()));
+        }
+
         // عرض بطاقات بورصة الأسعار ونتائج الأقسام الراجعة من Gemini بعد removeAllViews حتى لا تُحذف
         boolean hasExtrasRendered = false;
         if (showingAssistantResults && !favoritesOnlyMode && lastAssistantExtrasJson != null) {
@@ -1868,6 +1877,32 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         } catch (Exception e) {
             if (activeRouteDest != null) flyCameraTo(activeRouteDest, 15.5f, 35f, 0f);
         }
+    }
+
+    private void openAdBusinessByHint(String name, String phone) {
+        String pDigits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+        String cleanName = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        ServiceItem match = findMatchingBiz(loadedServices, cleanName, pDigits);
+        if (match != null) { sheetsHelper.showBusinessProfileDialog(match); return; }
+        db.collection("services").whereEqualTo("status", "approved").limit(120).get().addOnSuccessListener(snap -> {
+            if (isFinishing() || isDestroyed()) return;
+            List<ServiceItem> all = new ArrayList<>();
+            for (QueryDocumentSnapshot d : snap) { ServiceItem it = ShabramantModelsAndUtils.parseBusinessDoc(d, "approved"); if (it != null) all.add(it); }
+            ServiceItem m2 = findMatchingBiz(all, cleanName, pDigits);
+            if (m2 != null) sheetsHelper.showBusinessProfileDialog(m2);
+            else if (!pDigits.isEmpty()) ShabramantModelsAndUtils.dialNumber(this, phone);
+            else toast("تواصل مع المعلن من أزرار الإعلان");
+        });
+    }
+
+    private ServiceItem findMatchingBiz(List<ServiceItem> list, String cleanName, String pDigits) {
+        ServiceItem byName = null;
+        for (ServiceItem it : list) {
+            String ip = it.phone.replaceAll("[^0-9]", "");
+            if (!pDigits.isEmpty() && !ip.isEmpty() && (ip.endsWith(pDigits) || pDigits.endsWith(ip))) return it;
+            if (!cleanName.isEmpty() && (it.name.toLowerCase(Locale.ROOT).contains(cleanName) || cleanName.contains(it.name.toLowerCase(Locale.ROOT)))) byName = it;
+        }
+        return byName;
     }
 
     private void clearInAppRoute() {

@@ -107,6 +107,8 @@ public class ShabramantDynamicHelper {
         default boolean hasAdminPermission(@NonNull String perm) { return isLocalAdmin(); }
         default void onAdminSessionUpdated(boolean isAdmin, boolean isSuperAdmin, @NonNull String role, @NonNull JSONObject permissions) {}
         default void onRequestImagePick() {}
+        default void onSponsoredAdsUpdated(@NonNull List<SectionItem> ads) {}
+        default void onOpenAdBusinessByHint(@NonNull String name, @NonNull String phone) {}
     }
 
     public interface JsonCallback {
@@ -327,6 +329,9 @@ public class ShabramantDynamicHelper {
     private static final String KEY_CONFIG_JSON = "cached_app_config_json";
     private static final String KEY_CONFIG_SAVED_MS = "cached_app_config_ms";
     private static final String KEY_REPORTS_JSON = "cached_city_reports_json";
+    private static final String SECTION_ADS = "sponsored_ads";
+    private static final String KEY_ADS_JSON = "cached_sponsored_ads_json";
+    private static final String AD_BANNER_TAG = "dyn_sponsored_ad_banner";
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{1,47}$");
@@ -362,6 +367,208 @@ public class ShabramantDynamicHelper {
     private boolean latestAlertLoaded = false;
     private boolean isAdminFromServer = false;
     private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
+    private final List<SectionItem> cachedApprovedAds = new ArrayList<>();
+    private int currentAdBannerIdx = 0;
+
+    public void loadCachedAdsAndApply() {
+        String raw = prefs.getString(KEY_ADS_JSON, "");
+        if (raw.isEmpty()) return;
+        try { applyApprovedAds(parseSectionItemsArray(new JSONArray(raw), SECTION_ADS)); } catch (JSONException ignored) {}
+    }
+
+    public void loadSponsoredAds() {
+        JSONObject pl = new JSONObject();
+        putSafe(pl, "action", "list_items"); putSafe(pl, "section", SECTION_ADS);
+        postAction(pl, false, new JsonCallback() {
+            @Override public void onSuccess(@NonNull JSONObject j) {
+                JSONArray arr = j.optJSONArray("items");
+                prefs.edit().putString(KEY_ADS_JSON, arr != null ? arr.toString() : "[]").apply();
+                applyApprovedAds(parseSectionItemsArray(arr, SECTION_ADS));
+            }
+            @Override public void onError(@NonNull String m) {}
+        });
+    }
+
+    private void applyApprovedAds(@NonNull List<SectionItem> raw) {
+        List<SectionItem> valid = new ArrayList<>();
+        for (SectionItem s : raw) { if (isPubliclyVisibleItem(s, true)) valid.add(s); }
+        Collections.sort(valid, (a, b) -> {
+            if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+            if (a.sortOrder != b.sortOrder) return Integer.compare(a.sortOrder, b.sortOrder);
+            return b.updatedAt.compareTo(a.updatedAt);
+        });
+        cachedApprovedAds.clear(); cachedApprovedAds.addAll(valid);
+        if (currentAdBannerIdx >= cachedApprovedAds.size()) currentAdBannerIdx = 0;
+        callbacks.onSponsoredAdsUpdated(new ArrayList<>(cachedApprovedAds));
+    }
+
+    private void ensureAdsSectionRegistered(@NonNull Runnable onReady) {
+        if (findCustomSection(SECTION_ADS) != null) { onReady.run(); return; }
+        JSONObject pl = new JSONObject();
+        putSafe(pl, "action", "admin_save_category"); putSafe(pl, "target", "sections");
+        putSafe(pl, "key", SECTION_ADS); putSafe(pl, "label", "إعلانات وعروض شبرامنت");
+        putSafe(pl, "sortOrder", 5); putSafe(pl, "active", true);
+        putSafe(pl, "description", "المساحة الإعلانية المميزة للأنشطة والعروض");
+        putSafe(pl, "publicRead", true); putSafe(pl, "allowUserSubmit", true);
+        putSafe(pl, "allowAnonSubmit", false); putSafe(pl, "autoApprove", false);
+        postAction(pl, true, new JsonCallback() {
+            @Override public void onSuccess(@NonNull JSONObject j) { refreshAppConfig(false); onReady.run(); }
+            @Override public void onError(@NonNull String m) { onReady.run(); }
+        });
+    }
+
+    public void openAdminSponsoredAds() {
+        ensureAdsSectionRegistered(() -> showAdminSectionItemsDialog(SECTION_ADS, "المساحة الإعلانية"));
+    }
+
+    public void openAdFormForBusiness(String bizName, String phone, String whatsapp, String address, String coverUrl, boolean asAdmin) {
+        if (!asAdmin && !isSignedInWithGoogle()) {
+            callbacks.onRequestGoogleSignIn(() -> openAdFormForBusiness(bizName, phone, whatsapp, address, coverUrl, false));
+            return;
+        }
+        Runnable open = () -> showSponsoredAdFormDialog(bizName, phone, whatsapp, address, coverUrl, asAdmin);
+        if (asAdmin) ensureAdsSectionRegistered(open); else open.run();
+    }
+
+    private void showSponsoredAdFormDialog(String bizName, String phone, String whatsapp, String address, String coverUrl, boolean asAdmin) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+        EditText etTitle = makeInput("اسم النشاط أو عنوان الإعلان *");
+        EditText etBody = makeInput("تفاصيل العرض الإعلاني *"); etBody.setMinLines(3);
+        EditText etPrice = makeInput("السعر أو الخصم (مثال: خصم 20% أو 150 جنيه)");
+        EditText etLoc = makeInput("العنوان في شبرامنت");
+        EditText etPhone = makeInput("رقم الهاتف / واتساب للتواصل *"); etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditText etExp = asAdmin ? makeInput("تاريخ انتهاء الإعلان (مثال: 2026-12-31)") : null;
+        CheckBox cbPin = asAdmin ? new CheckBox(activity) : null;
+        if (cbPin != null) { cbPin.setText("تثبيت في مقدمة الإعلانات"); cbPin.setChecked(true); }
+        EditText etImg = makeInput("رابط صورة الإعلان https://");
+        etTitle.setText(safeStr(bizName)); etLoc.setText(safeStr(address));
+        etPhone.setText(!safeStr(phone).isEmpty() ? safeStr(phone) : safeStr(whatsapp));
+        etImg.setText(safeStr(coverUrl));
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        form.addView(etTitle); form.addView(etBody); form.addView(etPrice); form.addView(etLoc); form.addView(etPhone);
+        if (etExp != null) form.addView(etExp);
+        if (cbPin != null) form.addView(cbPin);
+        attachImageUploadPicker(form, etImg, dlgRef, safeStr(coverUrl));
+        if (!asAdmin) form.addView(makeText("يُعرض الإعلان في واجهة التطبيق فور مراجعته وتفعيله من الإدارة.", 11.5f, false, secondaryTextColor()));
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(asAdmin ? "نشر إعلان ممول بالواجهة ★" : "طلب إعلان لنشاطك في شبرامنت ★")
+                .setView(scroll).setNegativeButton("إلغاء", null)
+                .setPositiveButton(asAdmin ? "نشر الإعلان الآن" : "إرسال طلب الإعلان", null).create();
+        dlgRef[0] = dlg; dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع صورة الإعلان أولاً"); return; }
+            String t = etTitle.getText().toString().trim(), b = etBody.getText().toString().trim(), p = etPhone.getText().toString().trim();
+            if (t.isEmpty()) { etTitle.setError("اكتب عنوان الإعلان أو اسم النشاط"); return; }
+            if (b.isEmpty()) { etBody.setError("اكتب تفاصيل العرض الإعلاني"); return; }
+            JSONObject pl = new JSONObject();
+            putSafe(pl, "action", asAdmin ? "admin_save_item" : "submit_item");
+            putSafe(pl, "section", SECTION_ADS);
+            putSafe(pl, "title", t); putSafe(pl, "body", b); putSafe(pl, "details", b);
+            putSafe(pl, "location", etLoc.getText().toString().trim());
+            putSafe(pl, "phone", p); putSafe(pl, "whatsapp", !safeStr(whatsapp).isEmpty() ? safeStr(whatsapp) : p);
+            String pr = etPrice.getText().toString().trim(); if (!pr.isEmpty()) putSafe(pl, "price", pr);
+            String im = etImg.getText().toString().trim(); if (!im.isEmpty()) putSafe(pl, "imageUrl", im);
+            if (asAdmin) {
+                putSafe(pl, "status", "approved"); putSafe(pl, "active", true);
+                putSafe(pl, "pinned", cbPin != null && cbPin.isChecked()); putSafe(pl, "sortOrder", 10);
+                String exp = etExp == null ? "" : normalizeExpiresAt(etExp.getText().toString().trim());
+                putSafe(pl, "expiresAt", exp.isEmpty() ? JSONObject.NULL : exp);
+            }
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(pl, true, new JsonCallback() {
+                @Override public void onSuccess(@NonNull JSONObject j) {
+                    dlg.dismiss();
+                    toast(asAdmin ? "تم نشر الإعلان في المساحة الإعلانية ✓" : "تم إرسال طلب الإعلان وسيتم مراجعته وتفعيله قريباً ✓");
+                    if (asAdmin) loadSponsoredAds();
+                }
+                @Override public void onError(@NonNull String msg) {
+                    if (!asAdmin) {
+                        putSafe(pl, "section", "city_reports"); putSafe(pl, "type", "طلب إعلان نشاط");
+                        postAction(pl, true, new JsonCallback() {
+                            @Override public void onSuccess(@NonNull JSONObject j2) { dlg.dismiss(); toast("تم إرسال طلب الإعلان للإدارة بنجاح ✓"); }
+                            @Override public void onError(@NonNull String m2) { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(m2); }
+                        });
+                    } else { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(msg); }
+                }
+            });
+        });
+    }
+
+    public void renderSponsoredAdBanner(@NonNull LinearLayout container, boolean isAdminUser) {
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            if (AD_BANNER_TAG.equals(container.getChildAt(i).getTag())) container.removeViewAt(i);
+        }
+        MaterialCardView card = createCard(10);
+        card.setTag(AD_BANNER_TAG);
+        card.setStrokeColor(Color.parseColor(isNightMode() ? "#F59E0B" : "#D97706"));
+        card.setStrokeWidth(dp(1));
+        LinearLayout inner = paddedVerticalLayout(12, 10);
+
+        if (cachedApprovedAds.isEmpty()) {
+            LinearLayout top = new LinearLayout(activity); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(createBadge("مساحة إعلانية ★", "#FEF3C7", "#92400E"));
+            TextView tvT = makeText("أعلن عن نشاطك أو عروضك هنا", 13.5f, true, primaryTextColor());
+            tvT.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(tvT); inner.addView(top);
+            inner.addView(makeText("اظهر في مقدمة شبرامنت لايف أمام جميع السكان مع صورة العرض والتواصل المباشر.", 12f, false, secondaryTextColor()));
+            HorizontalScrollView hs = new HorizontalScrollView(activity); hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(0, dp(8), 0, 0);
+            MaterialButton bAdv = actionBtn("أعلن عن نشاطك +", "#D97706", "#FFFFFF");
+            bAdv.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", false));
+            row.addView(bAdv);
+            if (isAdminUser) {
+                MaterialButton bAdm = actionBtn("إدارة الإعلانات", "#0F6E56", "#FFFFFF");
+                bAdm.setOnClickListener(v -> openAdminSponsoredAds());
+                row.addView(bAdm);
+            }
+            hs.addView(row); inner.addView(hs);
+            card.addView(inner); container.addView(card, 0);
+            return;
+        }
+
+        if (currentAdBannerIdx < 0 || currentAdBannerIdx >= cachedApprovedAds.size()) currentAdBannerIdx = 0;
+        SectionItem ad = cachedApprovedAds.get(currentAdBannerIdx);
+
+        if (!ad.imageUrl.isEmpty() && isAlive()) {
+            ImageView iv = new ImageView(activity);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(125));
+            ilp.bottomMargin = dp(8); iv.setLayoutParams(ilp); iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Glide.with(activity).load(ad.imageUrl).centerCrop().into(iv);
+            inner.addView(iv);
+        }
+
+        LinearLayout top = new LinearLayout(activity); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(createBadge("إعلان ممول ★", "#FEF3C7", "#92400E"));
+        if (!ad.formattedPrice().isEmpty()) top.addView(createBadge(ad.formattedPrice(), "#E1F5EE", "#0F6E56"));
+        View sp = new View(activity); sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f)); top.addView(sp);
+        if (cachedApprovedAds.size() > 1) {
+            TextView cnt = createBadge((currentAdBannerIdx + 1) + " / " + cachedApprovedAds.size() + " ›", isNightMode() ? "#242B35" : "#E5E7EB", isNightMode() ? "#E6EAF0" : "#1F2937");
+            cnt.setOnClickListener(v -> { currentAdBannerIdx = (currentAdBannerIdx + 1) % cachedApprovedAds.size(); renderSponsoredAdBanner(container, isAdminUser); });
+            top.addView(cnt);
+        }
+        inner.addView(top);
+
+        TextView tvH = makeText(ad.bestHeading(), 15f, true, primaryTextColor()); tvH.setPadding(0, dp(5), 0, 0); inner.addView(tvH);
+        String body = ad.bestContent();
+        if (!body.isEmpty()) { TextView tvB = makeText(body, 12.5f, false, secondaryTextColor()); tvB.setMaxLines(2); tvB.setEllipsize(TextUtils.TruncateAt.END); inner.addView(tvB); }
+        if (!ad.bestLocation().isEmpty()) inner.addView(makeText(ad.bestLocation(), 11.5f, false, accentGreenTextColor()));
+
+        HorizontalScrollView hs = new HorizontalScrollView(activity); hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(0, dp(8), 0, 0);
+        if (!ad.phone.isEmpty()) { MaterialButton bc = actionBtn("اتصال", "#E1F5EE", "#0F6E56"); bc.setOnClickListener(v -> dialNumber(ad.phone)); row.addView(bc); }
+        String wa = !ad.whatsapp.isEmpty() ? ad.whatsapp : ad.phone;
+        if (!wa.isEmpty()) { MaterialButton bw = actionBtn("واتساب", "#DCFCE7", "#166534"); bw.setOnClickListener(v -> openWhatsApp(wa, ad.bestHeading())); row.addView(bw); }
+        MaterialButton bp = actionBtn("عرض النشاط", "#D3E3FD", "#041E49");
+        bp.setOnClickListener(v -> callbacks.onOpenAdBusinessByHint(ad.bestHeading(), ad.phone)); row.addView(bp);
+        MaterialButton ba = actionBtn("أعلن هنا +", "#FEF3C7", "#92400E");
+        ba.setOnClickListener(v -> openAdFormForBusiness("", "", "", "", "", false)); row.addView(ba);
+        if (isAdminUser) { MaterialButton bm = actionBtn("إدارة", "#0F6E56", "#FFFFFF"); bm.setOnClickListener(v -> openAdminSponsoredAds()); row.addView(bm); }
+        hs.addView(row); inner.addView(hs);
+        card.addView(inner); container.addView(card, 0);
+    }
     private EditText pendingDynImgInput;
     private ImageView pendingDynImgPreview;
     private TextView pendingDynImgStatus;
@@ -2810,6 +3017,7 @@ public class ShabramantDynamicHelper {
                     toast("تم الحفظ بنجاح");
                     if (isAlert) loadCityAlerts(false);
                     if (isReport) loadCityReports(false);
+                    if (SECTION_ADS.equals(section)) loadSponsoredAds();
                     showAdminSectionItemsDialog(section, sectionLabel);
                 }
 
@@ -2839,6 +3047,7 @@ public class ShabramantDynamicHelper {
                             toast("تم الحذف");
                             if ("city_alerts".equals(section)) loadCityAlerts(false);
                             if ("city_reports".equals(section)) loadCityReports(false);
+                            if (SECTION_ADS.equals(section)) loadSponsoredAds();
                             showAdminSectionItemsDialog(section, sectionLabel);
                         }
 
