@@ -7,8 +7,8 @@ on:
 
 env:
   APP_PACKAGE: io.github.karamegy.it
-  VERSION_CODE: '8002'
-  VERSION_NAME: '8.0.0.2'
+  VERSION_CODE: '8001'
+  VERSION_NAME: '8.0.0.1'
   MIN_SDK: '24'
   COMPILE_SDK: '36'
   TARGET_SDK: '36'
@@ -29,25 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Detect or Install Android NDK (for Native Debug Symbols)
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          NDK_DIR=""
-          if [ -d "$SDK_ROOT/ndk" ]; then
-            NDK_DIR="$(ls -1 "$SDK_ROOT/ndk" 2>/dev/null | sort -V | tail -n1)"
-          fi
-          if [ -z "$NDK_DIR" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null 2>&1 || true
-            NDK_DIR="$(ls -1 "$SDK_ROOT/ndk" 2>/dev/null | sort -V | tail -n1)"
-          fi
-          if [ -n "$NDK_DIR" ]; then
-            echo "NDK_VERSION=$NDK_DIR" >> "$GITHUB_ENV"
-            echo "Using Android NDK: $NDK_DIR"
-          else
-            echo "::warning::لم يتم العثور على NDK مثبت، سيعتمد Gradle على الإعداد الافتراضي."
-          fi
 
       - name: Restore Release Keystore (Strict Secrets Only)
         env:
@@ -125,7 +106,7 @@ jobs:
           {
             echo "## شبرامنت لايف — v${VERSION_NAME} (${VERSION_CODE})"
             echo "- **Package:** \`${APP_PACKAGE}\`"
-            echo "- **SDK:** \`minSdk ${MIN_SDK}\` | \`compileSdk ${COMPILE_SDK}\` \vert{} \`targetSdk ${TARGET_SDK}\`"
+            echo "- **SDK:** \`minSdk ${MIN_SDK}\` | \`compileSdk ${COMPILE_SDK}\` | \`targetSdk ${TARGET_SDK}\`"
             echo "- **SHA-1 (لـ Firebase):** \`${SHA1}\`"
             echo "- **SHA-256 (لـ Firebase و assetlinks.json):** \`${SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -308,23 +289,6 @@ jobs:
           fi
           tail -n 15 build.log
 
-      - name: Verify ProGuard Mapping & Native Debug Symbols inside AAB
-        run: |
-          AAB_FILE="$(ls app/build/outputs/bundle/release/*.aab | head -n1)"
-          MAP_COUNT="$(unzip -l "$AAB_FILE" | grep -c "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map" || true)"
-          SYM_COUNT="$(unzip -l "$AAB_FILE" | grep -c "BUNDLE-METADATA/com.android.tools.build.debugsymbols/" || true)"
-
-          {
-            echo "### فحص الـ AAB قبل الرفع"
-            echo "- **الـ NDK المستخدم:** \`${NDK_VERSION:-default}\`"
-            echo "- **ملف إزالة التشويش (proguard.map):** \`${MAP_COUNT}\`"
-            echo "- **ملفات رموز التصحيح الأصلية (debugsymbols):** \`${SYM_COUNT}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          echo "ProGuard map entries: $MAP_COUNT"
-          echo "Native debug symbol entries: $SYM_COUNT"
-          unzip -l "$AAB_FILE" \vert{} grep -E "debugsymbols\vert{}\.so$" || true
-
       - name: Show Gradle Error Summary
         if: failure()
         run: |
@@ -357,13 +321,6 @@ jobs:
         with:
           name: shabramant-live-v${{ env.VERSION_NAME }}-aab
           path: app/build/outputs/bundle/release/*.aab
-
-      - name: Upload Native Debug Symbols (Backup ZIP)
-        uses: actions/upload-artifact@v4
-        with:
-          name: shabramant-live-v${{ env.VERSION_NAME }}-native-symbols
-          path: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
-          if-no-files-found: ignore
 
       - name: Cleanup sensitive files
         if: always()
