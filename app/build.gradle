@@ -6,9 +6,8 @@ plugins {
 def appMinSdk = (System.getenv("MIN_SDK") ?: "24").toInteger()
 def appCompileSdk = (System.getenv("COMPILE_SDK") ?: "36").toInteger()
 def appTargetSdk = (System.getenv("TARGET_SDK") ?: "36").toInteger()
-def appVersionCode = (System.getenv("VERSION_CODE") ?: "8002").toInteger()
-def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.2"
-def appNdkVersion = (System.getenv("NDK_VERSION") ?: "").trim()
+def appVersionCode = (System.getenv("VERSION_CODE") ?: "8000").toInteger()
+def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.0"
 
 def mapsApiKey = (project.findProperty("MAPS_API_KEY") ?: System.getenv("MAPS_API_KEY") ?: "").toString().trim()
 
@@ -21,10 +20,6 @@ def hasReleaseSigning = keystoreFilePath && keystorePass && keyAliasName && keyP
 android {
     namespace 'io.github.karamegy.it'
     compileSdk appCompileSdk
-
-    if (appNdkVersion) {
-        ndkVersion appNdkVersion
-    }
 
     defaultConfig {
         applicationId "io.github.karamegy.it"
@@ -56,12 +51,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            ndk {
-                debugSymbolLevel 'FULL'
-            }
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
