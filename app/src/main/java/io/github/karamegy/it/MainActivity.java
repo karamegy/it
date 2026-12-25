@@ -230,7 +230,31 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean liveNavActive = false;
     private boolean liveNavCameraFollow = true;
     private boolean liveNavArrivedAnnounced = false;
+    private boolean liveNavVoiceEnabled = true;
     private long lastRouteRecalcElapsedMs = 0L;
+    private final List<LatLng> liveNavRemainingPoints = new ArrayList<>();
+    private final List<RouteStep> activeRouteSteps = new ArrayList<>();
+    private int activeRouteStepIndex = 0;
+    private android.widget.LinearLayout navTurnBannerRow;
+    private TextView tvNavTurnArrow, tvNavTurnText;
+    private com.google.android.material.button.MaterialButton btnNavVoiceToggle;
+
+    private static final class RouteStep {
+        final LatLng location;
+        final String type;
+        final String instructionAr;
+        final String arrow;
+        int routePointIndex = -1;
+        boolean announcedFar = false;
+        boolean announcedNear = false;
+
+        RouteStep(LatLng location, String type, String instructionAr, String arrow) {
+            this.location = location;
+            this.type = type;
+            this.instructionAr = instructionAr;
+            this.arrow = arrow;
+        }
+    }
     private Runnable pendingLocationAction;
     private Runnable pendingPostLoginAction;
 
@@ -1817,6 +1841,64 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         container.setOrientation(android.widget.LinearLayout.VERTICAL);
         container.setPadding(dp(10), dp(8), dp(10), dp(8));
 
+        // شريط التوجيه النصي والصوتي للمنعطف القادم (يظهر أثناء التتبع الحي فقط بدون تغطية أزرار الخريطة)
+        navTurnBannerRow = new android.widget.LinearLayout(this);
+        navTurnBannerRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        navTurnBannerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        navTurnBannerRow.setPadding(dp(10), dp(6), dp(8), dp(6));
+        android.widget.LinearLayout.LayoutParams turnRowLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        turnRowLp.bottomMargin = dp(8);
+        navTurnBannerRow.setLayoutParams(turnRowLp);
+        android.graphics.drawable.GradientDrawable turnBg = new android.graphics.drawable.GradientDrawable();
+        turnBg.setColor(Color.parseColor("#0F6E56"));
+        turnBg.setCornerRadius(dp(12));
+        navTurnBannerRow.setBackground(turnBg);
+
+        tvNavTurnArrow = new TextView(this);
+        tvNavTurnArrow.setText("⬆️");
+        tvNavTurnArrow.setTextSize(18f);
+        tvNavTurnArrow.setTextColor(Color.WHITE);
+        android.widget.LinearLayout.LayoutParams arrowLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        arrowLp.setMarginEnd(dp(8));
+        tvNavTurnArrow.setLayoutParams(arrowLp);
+
+        tvNavTurnText = new TextView(this);
+        tvNavTurnText.setText("اتبع المسار الأزرق");
+        tvNavTurnText.setTextSize(12.5f);
+        tvNavTurnText.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvNavTurnText.setTextColor(Color.WHITE);
+        tvNavTurnText.setMaxLines(2);
+        tvNavTurnText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        android.widget.LinearLayout.LayoutParams turnTextLp = new android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        turnTextLp.setMarginEnd(dp(6));
+        tvNavTurnText.setLayoutParams(turnTextLp);
+
+        btnNavVoiceToggle = ShabramantModelsAndUtils.createActionButton(this, "🔊", "#14532D", "#FFFFFF");
+        btnNavVoiceToggle.setMinimumWidth(dp(34));
+        btnNavVoiceToggle.setMinWidth(dp(34));
+        btnNavVoiceToggle.setPadding(0, 0, 0, 0);
+        btnNavVoiceToggle.setInsetTop(0);
+        btnNavVoiceToggle.setInsetBottom(0);
+        btnNavVoiceToggle.setLayoutParams(new android.widget.LinearLayout.LayoutParams(dp(34), dp(32)));
+        btnNavVoiceToggle.setOnClickListener(v -> {
+            liveNavVoiceEnabled = !liveNavVoiceEnabled;
+            if (!liveNavVoiceEnabled && tts != null) {
+                tts.stop();
+            }
+            updateNavVoiceButtonUi();
+            toast(liveNavVoiceEnabled ? "تم تفعيل التوجيه الصوتي" : "تم كتم التوجيه الصوتي");
+        });
+
+        navTurnBannerRow.addView(tvNavTurnArrow);
+        navTurnBannerRow.addView(tvNavTurnText);
+        navTurnBannerRow.addView(btnNavVoiceToggle);
+        navTurnBannerRow.setVisibility(View.GONE);
+
         android.widget.LinearLayout topRow = new android.widget.LinearLayout(this);
         topRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -1877,11 +1959,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         btnRow.addView(btnRouteLiveNav);
         btnRow.addView(btnGm);
 
+        container.addView(navTurnBannerRow);
         container.addView(topRow);
         container.addView(btnRow);
         routeBannerCard.addView(container);
         routeBannerCard.setVisibility(View.GONE);
         ((android.widget.FrameLayout) mapChild).addView(routeBannerCard);
+    }
+
+    private void updateNavVoiceButtonUi() {
+        if (btnNavVoiceToggle == null) return;
+        btnNavVoiceToggle.setText(liveNavVoiceEnabled ? "🔊" : "🔇");
     }
 
     private void startInAppRoute(@NonNull LatLng dest, @NonNull String label, @NonNull Runnable openExternalMaps) {
@@ -1917,7 +2005,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             routeBannerCard.setVisibility(View.VISIBLE);
         }
         String url = String.format(Locale.US,
-                "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson",
+                "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&steps=true",
                 origin.longitude, origin.latitude, dest.longitude, dest.latitude);
         httpClient.newCall(new okhttp3.Request.Builder().url(url).get().build()).enqueue(new okhttp3.Callback() {
             @Override
@@ -1944,12 +2032,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                             JSONArray pt = coords.getJSONArray(i);
                             pts.add(new LatLng(pt.getDouble(1), pt.getDouble(0)));
                         }
+                        List<RouteStep> parsedSteps = parseOsrmRouteSteps(rt, pts);
                         if (pts.size() >= 2) {
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
                                 if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
                                 activeRoutePoints.clear();
                                 activeRoutePoints.addAll(pts);
+                                liveNavRemainingPoints.clear();
+                                activeRouteSteps.clear();
+                                activeRouteSteps.addAll(parsedSteps);
+                                activeRouteStepIndex = 0;
                                 redrawActiveRoutePolyline();
                                 if (!silentRecalc && !liveNavActive) {
                                     fitRouteBounds(pts);
@@ -1958,6 +2051,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                                         tvRouteMeta.setText((fromGps ? "من موقعك • " : "من شبرامنت • ")
                                                 + ShabramantModelsAndUtils.formatDistance((float) distM)
                                                 + " • ~" + mins + " د");
+                                    }
+                                } else if (liveNavActive) {
+                                    Location curLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
+                                    if (curLoc != null) {
+                                        int idx = findNearestRoutePointIndex(curLoc);
+                                        updateTrimmedRoutePolyline(curLoc, idx);
+                                        updateLiveNavTurnGuidance(curLoc, idx, false);
+                                    } else {
+                                        showInitialTurnBanner();
                                     }
                                 }
                             });
@@ -1972,12 +2074,149 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
     }
 
+    private List<RouteStep> parseOsrmRouteSteps(@NonNull JSONObject routeObj, @NonNull List<LatLng> routePts) {
+        List<RouteStep> stepsOut = new ArrayList<>();
+        JSONArray legs = routeObj.optJSONArray("legs");
+        if (legs == null || routePts.isEmpty()) return stepsOut;
+
+        int searchFrom = 0;
+        float[] tmp = new float[1];
+
+        for (int li = 0; li < legs.length(); li++) {
+            JSONObject leg = legs.optJSONObject(li);
+            if (leg == null) continue;
+            JSONArray steps = leg.optJSONArray("steps");
+            if (steps == null) continue;
+
+            for (int si = 0; si < steps.length(); si++) {
+                JSONObject stepObj = steps.optJSONObject(si);
+                if (stepObj == null) continue;
+                JSONObject maneuver = stepObj.optJSONObject("maneuver");
+                if (maneuver == null) continue;
+
+                String type = maneuver.optString("type", "").trim().toLowerCase(Locale.ROOT);
+                String modifier = maneuver.optString("modifier", "").trim().toLowerCase(Locale.ROOT);
+                int exitNum = maneuver.optInt("exit", 0);
+                String street = stepObj.optString("name", "").trim();
+                if ("null".equalsIgnoreCase(street)) street = "";
+
+                if ("depart".equals(type)) continue;
+                if (("new name".equals(type) || "continue".equals(type))
+                        && (modifier.isEmpty() || "straight".equals(modifier))) {
+                    continue;
+                }
+
+                JSONArray locArr = maneuver.optJSONArray("location");
+                if (locArr == null || locArr.length() < 2) continue;
+                LatLng stepLatLng = new LatLng(locArr.optDouble(1), locArr.optDouble(0));
+
+                String[] formatted = buildArabicStepInstruction(type, modifier, street, exitNum);
+                RouteStep rs = new RouteStep(stepLatLng, type, formatted[1], formatted[0]);
+
+                int bestIdx = searchFrom;
+                float bestDist = Float.MAX_VALUE;
+                boolean foundClose = false;
+                for (int pi = searchFrom; pi < routePts.size(); pi++) {
+                    LatLng rp = routePts.get(pi);
+                    Location.distanceBetween(stepLatLng.latitude, stepLatLng.longitude, rp.latitude, rp.longitude, tmp);
+                    if (tmp[0] < bestDist) {
+                        bestDist = tmp[0];
+                        bestIdx = pi;
+                        if (bestDist <= 30f) foundClose = true;
+                    } else if (foundClose && tmp[0] > 70f) {
+                        break;
+                    }
+                }
+                rs.routePointIndex = bestIdx;
+                searchFrom = bestIdx;
+                stepsOut.add(rs);
+            }
+        }
+        return stepsOut;
+    }
+
+    private String[] buildArabicStepInstruction(@NonNull String type, @NonNull String modifier,
+                                                @NonNull String street, int exitNum) {
+        String arrow = "⬆️";
+        String base = "استمر للأمام";
+
+        if ("arrive".equals(type)) {
+            return new String[]{"🏁", activeRouteLabel.isEmpty() ? "الوصول إلى وجهتك" : ("الوصول إلى " + activeRouteLabel)};
+        } else if ("roundabout".equals(type) || "rotary".equals(type) || "roundabout turn".equals(type)) {
+            arrow = "🔄";
+            base = exitNum > 0 ? ("ادخل الدوار واخرج من المخرج رقم " + exitNum) : "ادخل الدوار";
+        } else if ("exit roundabout".equals(type) || "exit rotary".equals(type)) {
+            arrow = "↗️";
+            base = "اخرج من الدوار";
+        } else if ("fork".equals(type)) {
+            if (modifier.contains("left")) {
+                arrow = "↖️";
+                base = "الزم اليسار عند التفرع";
+            } else {
+                arrow = "↗️";
+                base = "الزم اليمين عند التفرع";
+            }
+        } else if ("off ramp".equals(type)) {
+            if (modifier.contains("left")) {
+                arrow = "↖️";
+                base = "اسلك المخرج يساراً";
+            } else {
+                arrow = "↗️";
+                base = "اسلك المخرج يميناً";
+            }
+        } else if ("merge".equals(type)) {
+            arrow = "⬆️";
+            base = "اندمج في الطريق";
+        } else {
+            switch (modifier) {
+                case "uturn":
+                    arrow = "↩️";
+                    base = "اعمل دوران للخلف";
+                    break;
+                case "sharp right":
+                    arrow = "➡️";
+                    base = "انعطف يميناً بحدة";
+                    break;
+                case "right":
+                    arrow = "➡️";
+                    base = "اتجه يميناً";
+                    break;
+                case "slight right":
+                    arrow = "↗️";
+                    base = "الزم اليمين قليلاً";
+                    break;
+                case "sharp left":
+                    arrow = "⬅️";
+                    base = "انعطف يساراً بحدة";
+                    break;
+                case "left":
+                    arrow = "⬅️";
+                    base = "اتجه يساراً";
+                    break;
+                case "slight left":
+                    arrow = "↖️";
+                    base = "الزم اليسار قليلاً";
+                    break;
+                default:
+                    arrow = "⬆️";
+                    base = "استمر للأمام";
+                    break;
+            }
+        }
+
+        String text = street.isEmpty() ? base : (base + " إلى " + street);
+        return new String[]{arrow, text};
+    }
+
     private void drawFallbackDirectRoute(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest) {
         if (isFinishing() || isDestroyed()) return;
         if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
         activeRoutePoints.clear();
         activeRoutePoints.add(origin);
         activeRoutePoints.add(dest);
+        liveNavRemainingPoints.clear();
+        activeRouteSteps.clear();
+        activeRouteStepIndex = 0;
         redrawActiveRoutePolyline();
         if (!liveNavActive) {
             fitRouteBounds(activeRoutePoints);
@@ -2008,15 +2247,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         liveNavActive = true;
         liveNavCameraFollow = true;
         liveNavArrivedAnnounced = false;
+        activeRouteStepIndex = 0;
+        for (RouteStep rs : activeRouteSteps) {
+            rs.announcedFar = false;
+            rs.announcedNear = false;
+        }
         lastRouteRecalcElapsedMs = SystemClock.elapsedRealtime();
         binding.motionRoot.transitionToStart();
         try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {}
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateLiveNavButtonUi();
+        updateNavVoiceButtonUi();
+        if (navTurnBannerRow != null) {
+            navTurnBannerRow.setVisibility(View.VISIBLE);
+        }
+        showInitialTurnBanner();
         startLiveNavLocationUpdates();
 
         Location initLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
         if (initLoc != null) {
+            int idx = findNearestRoutePointIndex(initLoc);
+            updateTrimmedRoutePolyline(initLoc, idx);
+            updateLiveNavTurnGuidance(initLoc, idx, false);
             updateLiveNavCamera(initLoc);
         } else if (fusedLocationClient != null) {
             try {
@@ -2029,9 +2281,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         }
         toast("بدأ التتبع الحي داخل الخريطة");
-        if (ttsReady && tts != null && !activeRouteLabel.isEmpty()) {
+        if (liveNavVoiceEnabled && ttsReady && tts != null && !activeRouteLabel.isEmpty()) {
             tts.speak("بدأ التتبع الحي إلى " + activeRouteLabel,
                     TextToSpeech.QUEUE_FLUSH, null, "shabramant_nav_start");
+        }
+    }
+
+    private void showInitialTurnBanner() {
+        if (tvNavTurnArrow == null || tvNavTurnText == null) return;
+        if (!activeRouteSteps.isEmpty() && activeRouteStepIndex < activeRouteSteps.size()) {
+            RouteStep step = activeRouteSteps.get(activeRouteStepIndex);
+            tvNavTurnArrow.setText(step.arrow);
+            tvNavTurnText.setText(step.instructionAr);
+        } else {
+            tvNavTurnArrow.setText("⬆️");
+            tvNavTurnText.setText(activeRouteLabel.isEmpty() ? "اتبع المسار الأزرق" : ("توجّه نحو " + activeRouteLabel));
         }
     }
 
@@ -2039,9 +2303,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         boolean wasActive = liveNavActive;
         liveNavActive = false;
         liveNavCameraFollow = true;
+        liveNavRemainingPoints.clear();
         stopLiveNavLocationUpdates();
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateLiveNavButtonUi();
+        if (navTurnBannerRow != null) {
+            navTurnBannerRow.setVisibility(View.GONE);
+        }
+        redrawActiveRoutePolyline();
         if (wasActive && resetCamera) {
             if (!activeRoutePoints.isEmpty()) fitRouteBounds(activeRoutePoints);
             toast("تم إيقاف التتبع الحي");
@@ -2112,6 +2381,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     nearestPt.latitude, nearestPt.longitude, tmp);
             distToRouteM = tmp[0];
 
+            // مسح الجزء المقطوع من الخط الأزرق خلف المستخدم بسلاسة وبدون وميض
+            updateTrimmedRoutePolyline(loc, nearestIdx);
+
             float sumM = distToRouteM;
             for (int i = nearestIdx; i < activeRoutePoints.size() - 1; i++) {
                 LatLng a = activeRoutePoints.get(i);
@@ -2121,6 +2393,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
             remainingM = sumM;
         }
+
+        // تحديث التوجيه النصي والصوتي للمنعطف القادم
+        updateLiveNavTurnGuidance(loc, nearestIdx, true);
 
         // إعادة حساب المسار تلقائياً عبر OSRM المجاني إذا ابتعد المستخدم أكثر من 70 متراً عن الخط
         long nowElapsed = SystemClock.elapsedRealtime();
@@ -2146,11 +2421,107 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             String destName = activeRouteLabel.isEmpty() ? "وجهتك" : activeRouteLabel;
             if (tvRouteMeta != null) tvRouteMeta.setText("لقد وصلت إلى وجهتك ✓");
             toast("لقد وصلت إلى " + destName + " ✓");
-            if (ttsReady && tts != null) {
+            if (liveNavVoiceEnabled && ttsReady && tts != null) {
                 tts.speak("لقد وصلت إلى " + destName,
                         TextToSpeech.QUEUE_FLUSH, null, "shabramant_arrived");
             }
             stopLiveNavigation(false);
+        }
+    }
+
+    private void updateTrimmedRoutePolyline(@NonNull Location loc, int nearestIdx) {
+        if (nearestIdx < 0 || activeRoutePoints.size() < 2) return;
+        int startVertex = nearestIdx;
+        if (nearestIdx + 1 < activeRoutePoints.size()) {
+            LatLng curPt = activeRoutePoints.get(nearestIdx);
+            LatLng nextPt = activeRoutePoints.get(nearestIdx + 1);
+            float[] dUserNext = new float[1];
+            float[] dSeg = new float[1];
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), nextPt.latitude, nextPt.longitude, dUserNext);
+            Location.distanceBetween(curPt.latitude, curPt.longitude, nextPt.latitude, nextPt.longitude, dSeg);
+            if (dUserNext[0] < dSeg[0]) {
+                startVertex = nearestIdx + 1;
+            }
+        }
+        liveNavRemainingPoints.clear();
+        liveNavRemainingPoints.add(new LatLng(loc.getLatitude(), loc.getLongitude()));
+        for (int i = startVertex; i < activeRoutePoints.size(); i++) {
+            liveNavRemainingPoints.add(activeRoutePoints.get(i));
+        }
+        if (liveNavRemainingPoints.size() >= 2) {
+            if (activeRouteOutlinePolyline != null && activeRoutePolyline != null) {
+                activeRouteOutlinePolyline.setPoints(liveNavRemainingPoints);
+                activeRoutePolyline.setPoints(liveNavRemainingPoints);
+            } else {
+                redrawActiveRoutePolyline();
+            }
+        }
+    }
+
+    private void updateLiveNavTurnGuidance(@NonNull Location loc, int nearestIdx, boolean allowVoice) {
+        if (tvNavTurnArrow == null || tvNavTurnText == null) return;
+        if (activeRouteSteps.isEmpty()) {
+            showInitialTurnBanner();
+            return;
+        }
+
+        float[] tmp = new float[1];
+        // تخطي المنعطفات التي عبرها المستخدم بالفعل مع الإبقاء على خطوة الوصول الأخيرة
+        while (activeRouteStepIndex < activeRouteSteps.size() - 1) {
+            RouteStep curStep = activeRouteSteps.get(activeRouteStepIndex);
+            boolean passedByIndex = nearestIdx >= 0 && curStep.routePointIndex >= 0
+                    && nearestIdx > curStep.routePointIndex;
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
+                    curStep.location.latitude, curStep.location.longitude, tmp);
+            boolean passedClose = curStep.announcedNear && tmp[0] < 22f;
+            if (passedByIndex || passedClose) {
+                activeRouteStepIndex++;
+            } else {
+                break;
+            }
+        }
+
+        if (activeRouteStepIndex >= activeRouteSteps.size()) return;
+        RouteStep step = activeRouteSteps.get(activeRouteStepIndex);
+
+        // حساب المسافة الفعلية على المسار حتى المنعطف القادم
+        float distToStepM;
+        if (nearestIdx >= 0 && step.routePointIndex >= nearestIdx && step.routePointIndex < activeRoutePoints.size()) {
+            LatLng p0 = activeRoutePoints.get(nearestIdx);
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p0.latitude, p0.longitude, tmp);
+            float sum = tmp[0];
+            for (int i = nearestIdx; i < step.routePointIndex; i++) {
+                LatLng a = activeRoutePoints.get(i);
+                LatLng b = activeRoutePoints.get(i + 1);
+                Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, tmp);
+                sum += tmp[0];
+            }
+            distToStepM = sum;
+        } else {
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
+                    step.location.latitude, step.location.longitude, tmp);
+            distToStepM = tmp[0];
+        }
+
+        tvNavTurnArrow.setText(step.arrow);
+        String distLabel = distToStepM <= 25f
+                ? "الآن"
+                : ("بعد " + ShabramantModelsAndUtils.formatDistance(distToStepM));
+        tvNavTurnText.setText(distLabel + " • " + step.instructionAr);
+
+        if (!allowVoice || !liveNavVoiceEnabled || !ttsReady || tts == null) return;
+        if ("arrive".equals(step.type)) return;
+
+        if (!step.announcedNear && distToStepM <= 60f && distToStepM > 10f) {
+            step.announcedNear = true;
+            step.announcedFar = true;
+            tts.speak("الآن، " + step.instructionAr,
+                    TextToSpeech.QUEUE_FLUSH, null, "shabramant_turn_near");
+        } else if (!step.announcedFar && distToStepM <= 220f && distToStepM > 70f) {
+            step.announcedFar = true;
+            int roundedM = Math.max(50, Math.round(distToStepM / 50f) * 50);
+            tts.speak("بعد " + roundedM + " متر، " + step.instructionAr,
+                    TextToSpeech.QUEUE_FLUSH, null, "shabramant_turn_far");
         }
     }
 
@@ -2198,12 +2569,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void redrawActiveRoutePolyline() {
         if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
-        if (googleMap == null || activeRoutePoints.size() < 2) return;
+        List<LatLng> drawPts = (liveNavActive && liveNavRemainingPoints.size() >= 2)
+                ? liveNavRemainingPoints : activeRoutePoints;
+        if (googleMap == null || drawPts.size() < 2) return;
         boolean darkMap = Boolean.TRUE.equals(lastAppliedMapDarkMode) || googleMap.getMapType() == GoogleMap.MAP_TYPE_HYBRID;
         int outlineColor = Color.parseColor(darkMap ? "#0B3B8C" : "#1557B0");
         int coreColor = Color.parseColor(darkMap ? "#38BDF8" : "#4285F4");
         activeRouteOutlinePolyline = googleMap.addPolyline(new com.google.android.gms.maps.model.PolylineOptions()
-                .addAll(activeRoutePoints)
+                .addAll(drawPts)
                 .width(dp(9))
                 .color(outlineColor)
                 .geodesic(true)
@@ -2212,7 +2585,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .jointType(com.google.android.gms.maps.model.JointType.ROUND)
                 .zIndex(19f));
         activeRoutePolyline = googleMap.addPolyline(new com.google.android.gms.maps.model.PolylineOptions()
-                .addAll(activeRoutePoints)
+                .addAll(drawPts)
                 .width(dp(5))
                 .color(coreColor)
                 .geodesic(true)
@@ -2321,6 +2694,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
         activeRoutePoints.clear();
+        liveNavRemainingPoints.clear();
+        activeRouteSteps.clear();
+        activeRouteStepIndex = 0;
         activeRouteDest = null;
         activeRouteLabel = "";
         if (routeBannerCard != null) routeBannerCard.setVisibility(View.GONE);
