@@ -1883,6 +1883,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         info.setLayoutParams(infoLp);
 
         tvRouteTitle = new TextView(this);
+        tvRouteTitle.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
         tvRouteTitle.setTextSize(13f);
         tvRouteTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         tvRouteTitle.setMaxLines(1);
@@ -1890,6 +1893,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         tvRouteTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(this));
 
         tvRouteMeta = new TextView(this);
+        tvRouteMeta.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
         tvRouteMeta.setTextSize(11.5f);
         tvRouteMeta.setMaxLines(1);
         tvRouteMeta.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2043,6 +2049,37 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         routeBannerCard.setElevation(dp(8));
         routeBannerCard.setTranslationZ(dp(8));
         routeBannerCard.bringToFront();
+        forceLayoutRouteBanner();
+        routeBannerCard.post(this::forceLayoutRouteBanner);
+    }
+
+    private void forceLayoutRouteBanner() {
+        if (routeBannerCard == null || routeBannerCard.getVisibility() != View.VISIBLE) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (routeBannerCard.getChildCount() > 0) {
+            routeBannerCard.getChildAt(0).requestLayout();
+        }
+        routeBannerCard.requestLayout();
+        if (routeBannerCard.getParent() instanceof View) {
+            View parent = (View) routeBannerCard.getParent();
+            parent.requestLayout();
+            int pw = parent.getWidth();
+            int ph = parent.getHeight();
+            if (pw > 0 && ph > 0 && (routeBannerCard.getWidth() == 0 || routeBannerCard.getHeight() == 0)) {
+                int margin = dp(10);
+                int availW = Math.max(0, pw - margin * 2);
+                routeBannerCard.measure(
+                        View.MeasureSpec.makeMeasureSpec(availW, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.AT_MOST));
+                int mw = routeBannerCard.getMeasuredWidth();
+                int mh = routeBannerCard.getMeasuredHeight();
+                if (mw > 0 && mh > 0) {
+                    int bottom = ph - margin;
+                    int top = Math.max(margin, bottom - mh);
+                    routeBannerCard.layout(margin, top, margin + mw, bottom);
+                }
+            }
+        }
         routeBannerCard.invalidate();
     }
 
@@ -2050,7 +2087,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (googleMap == null) { openExternalMaps.run(); return; }
         stopLiveNavigation(false);
         liveNavArrivedAnnounced = false;
-        binding.motionRoot.transitionToStart();
+        if (binding.motionRoot.getCurrentState() != R.id.start || binding.motionRoot.getProgress() > 0.01f) {
+            binding.motionRoot.transitionToStart();
+        }
         Runnable run = () -> {
             if (isFinishing() || isDestroyed()) return;
             Location loc = getBestFreshUserLocation();
@@ -2395,7 +2434,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             rs.announcedNear = false;
         }
         lastRouteRecalcElapsedMs = SystemClock.elapsedRealtime();
-        binding.motionRoot.transitionToStart();
+        if (binding.motionRoot.getCurrentState() != R.id.start || binding.motionRoot.getProgress() > 0.01f) {
+            binding.motionRoot.transitionToStart();
+        }
         try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {}
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateLiveNavButtonUi();
