@@ -223,6 +223,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private Runnable activeRouteExternalMaps;
     private com.google.android.material.card.MaterialCardView routeBannerCard;
     private TextView tvRouteTitle, tvRouteMeta;
+    private String activeRouteLabel = "";
+    private com.google.android.material.button.MaterialButton btnRouteLiveNav;
+    private com.google.android.gms.location.FusedLocationProviderClient fusedLocationClient;
+    private com.google.android.gms.location.LocationCallback liveNavLocationCallback;
+    private boolean liveNavActive = false;
+    private boolean liveNavCameraFollow = true;
+    private boolean liveNavArrivedAnnounced = false;
+    private long lastRouteRecalcElapsedMs = 0L;
     private Runnable pendingLocationAction;
     private Runnable pendingPostLoginAction;
 
@@ -1192,6 +1200,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
 
+        map.setOnCameraMoveStartedListener(reason -> {
+            if (liveNavActive && reason == GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE) {
+                liveNavCameraFollow = false;
+            }
+        });
+
         flyCameraTo(SHABRAMANT_CENTER, 14.8f, 45f, 15f);
         if (!displayedServices.isEmpty() || !approvedReports.isEmpty()) {
             renderMarkersOnly(displayedServices);
@@ -1300,6 +1314,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 toast("الخريطة غير جاهزة حالياً");
                 return;
             }
+            if (liveNavActive) {
+                liveNavCameraFollow = false;
+            }
             binding.motionRoot.transitionToStart();
             flyCameraTo(SHABRAMANT_CENTER, 14.8f, 45f, 15f);
             toast("العودة لمركز شبرامنت");
@@ -1312,12 +1329,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             googleMap.setMyLocationEnabled(true);
         } catch (SecurityException ignored) {
         }
-        Location loc = getLastKnownUserLocation();
+        Location freshLoc = getLastKnownUserLocation();
+        Location loc = freshLoc != null ? freshLoc : userLocation;
         if (loc != null) {
             userLocation = loc;
             binding.motionRoot.transitionToStart();
-            flyCameraTo(new LatLng(loc.getLatitude(), loc.getLongitude()), 16.5f, 45f, 0f);
-            toast("تم التمركز على موقعك الحالي");
+            if (liveNavActive) {
+                liveNavCameraFollow = true;
+                updateLiveNavCamera(loc);
+                toast("تمت إعادة تثبيت الكاميرا على موقعك");
+            } else {
+                flyCameraTo(new LatLng(loc.getLatitude(), loc.getLongitude()), 16.5f, 45f, 0f);
+                toast("تم التمركز على موقعك الحالي");
+            }
         } else {
             toast("تعذر قراءة الموقع الآن — تأكد من تشغيل GPS");
         }
@@ -1779,69 +1803,132 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (!(mapChild instanceof android.widget.FrameLayout)) return;
         routeBannerCard = new com.google.android.material.card.MaterialCardView(this);
         android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM);
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM);
         flp.setMargins(dp(10), 0, dp(10), dp(10));
         routeBannerCard.setLayoutParams(flp);
         routeBannerCard.setRadius(dp(16));
         routeBannerCard.setCardElevation(dp(4));
         routeBannerCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ShabramantModelsAndUtils.applyCardTheme(this, routeBannerCard);
-        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        android.widget.LinearLayout container = new android.widget.LinearLayout(this);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        container.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        android.widget.LinearLayout topRow = new android.widget.LinearLayout(this);
+        topRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
         android.widget.LinearLayout info = new android.widget.LinearLayout(this);
         info.setOrientation(android.widget.LinearLayout.VERTICAL);
-        info.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        android.widget.LinearLayout.LayoutParams infoLp = new android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        infoLp.setMarginEnd(dp(8));
+        info.setLayoutParams(infoLp);
+
         tvRouteTitle = new TextView(this);
-        tvRouteTitle.setTextSize(13f); tvRouteTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        tvRouteTitle.setMaxLines(1); tvRouteTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvRouteTitle.setTextSize(13f);
+        tvRouteTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvRouteTitle.setMaxLines(1);
+        tvRouteTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tvRouteTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(this));
+
         tvRouteMeta = new TextView(this);
-        tvRouteMeta.setTextSize(11.5f); tvRouteMeta.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(this));
-        info.addView(tvRouteTitle); info.addView(tvRouteMeta);
-        com.google.android.material.button.MaterialButton btnGm = ShabramantModelsAndUtils.createActionButton(this, "خرائط جوجل", "#0F6E56", "#FFFFFF");
-        btnGm.setOnClickListener(v -> { if (activeRouteExternalMaps != null) activeRouteExternalMaps.run(); });
-        com.google.android.material.button.MaterialButton btnX = ShabramantModelsAndUtils.createActionButton(this, "✕", "#FEE2E2", "#991B1B");
-        btnX.setMinimumWidth(dp(36)); btnX.setMinWidth(dp(36)); btnX.setPadding(dp(8), 0, dp(8), 0);
-        android.widget.LinearLayout.LayoutParams xlp = new android.widget.LinearLayout.LayoutParams(dp(36), dp(36));
-        btnX.setLayoutParams(xlp);
+        tvRouteMeta.setTextSize(11.5f);
+        tvRouteMeta.setMaxLines(1);
+        tvRouteMeta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvRouteMeta.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(this));
+
+        info.addView(tvRouteTitle);
+        info.addView(tvRouteMeta);
+
+        com.google.android.material.button.MaterialButton btnX =
+                ShabramantModelsAndUtils.createActionButton(this, "✕", "#FEE2E2", "#991B1B");
+        btnX.setMinimumWidth(dp(34));
+        btnX.setMinWidth(dp(34));
+        btnX.setPadding(0, 0, 0, 0);
+        btnX.setInsetTop(0);
+        btnX.setInsetBottom(0);
+        btnX.setLayoutParams(new android.widget.LinearLayout.LayoutParams(dp(34), dp(34)));
         btnX.setOnClickListener(v -> clearInAppRoute());
-        row.addView(info); row.addView(btnGm); row.addView(btnX);
-        routeBannerCard.addView(row);
+
+        topRow.addView(info);
+        topRow.addView(btnX);
+
+        android.widget.LinearLayout btnRow = new android.widget.LinearLayout(this);
+        btnRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(8), 0, 0);
+
+        btnRouteLiveNav = ShabramantModelsAndUtils.createActionButton(this, "ابدأ هنا ▶", "#1A73E8", "#FFFFFF");
+        android.widget.LinearLayout.LayoutParams navLp = new android.widget.LinearLayout.LayoutParams(0, dp(36), 1f);
+        navLp.setMarginEnd(dp(6));
+        btnRouteLiveNav.setLayoutParams(navLp);
+        btnRouteLiveNav.setOnClickListener(v -> toggleLiveNavigation());
+
+        com.google.android.material.button.MaterialButton btnGm =
+                ShabramantModelsAndUtils.createActionButton(this, "خرائط جوجل", "#0F6E56", "#FFFFFF");
+        btnGm.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, dp(36), 1f));
+        btnGm.setOnClickListener(v -> {
+            if (activeRouteExternalMaps != null) activeRouteExternalMaps.run();
+        });
+
+        btnRow.addView(btnRouteLiveNav);
+        btnRow.addView(btnGm);
+
+        container.addView(topRow);
+        container.addView(btnRow);
+        routeBannerCard.addView(container);
         routeBannerCard.setVisibility(View.GONE);
         ((android.widget.FrameLayout) mapChild).addView(routeBannerCard);
     }
 
     private void startInAppRoute(@NonNull LatLng dest, @NonNull String label, @NonNull Runnable openExternalMaps) {
         if (googleMap == null) { openExternalMaps.run(); return; }
+        stopLiveNavigation(false);
         binding.motionRoot.transitionToStart();
         Runnable run = () -> {
             if (isFinishing() || isDestroyed()) return;
             Location loc = getLastKnownUserLocation();
             if (loc != null) userLocation = loc;
-            if (hasLocationPermission()) { try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {} }
-            fetchAndDrawRoute(loc != null ? new LatLng(loc.getLatitude(), loc.getLongitude()) : SHABRAMANT_CENTER, loc != null, dest, label, openExternalMaps);
+            if (hasLocationPermission()) {
+                try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {}
+            }
+            fetchAndDrawRoute(
+                    loc != null ? new LatLng(loc.getLatitude(), loc.getLongitude()) : SHABRAMANT_CENTER,
+                    loc != null, dest, label, openExternalMaps, false);
         };
         if (!hasLocationPermission()) { requestLocationPermission(run); return; }
         run.run();
     }
 
-    private void fetchAndDrawRoute(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest, @NonNull String label, @NonNull Runnable openExternalMaps) {
+    private void fetchAndDrawRoute(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest,
+                                   @NonNull String label, Runnable openExternalMaps,
+                                   boolean silentRecalc) {
         ensureRouteBanner();
         activeRouteDest = dest;
+        activeRouteLabel = label;
         activeRouteExternalMaps = openExternalMaps;
-        if (routeBannerCard != null) {
+        if (!silentRecalc && routeBannerCard != null) {
             tvRouteTitle.setText("المسار إلى: " + label);
             tvRouteMeta.setText(fromGps ? "جاري حساب المسار من موقعك..." : "جاري حساب المسار من مركز شبرامنت...");
+            updateLiveNavButtonUi();
             routeBannerCard.setVisibility(View.VISIBLE);
         }
-        String url = String.format(Locale.US, "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson", origin.longitude, origin.latitude, dest.longitude, dest.latitude);
+        String url = String.format(Locale.US,
+                "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson",
+                origin.longitude, origin.latitude, dest.longitude, dest.latitude);
         httpClient.newCall(new okhttp3.Request.Builder().url(url).get().build()).enqueue(new okhttp3.Callback() {
-            @Override public void onFailure(@NonNull okhttp3.Call c, @NonNull java.io.IOException e) {
-                runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+            @Override
+            public void onFailure(@NonNull okhttp3.Call c, @NonNull java.io.IOException e) {
+                if (!silentRecalc) {
+                    runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+                }
             }
-            @Override public void onResponse(@NonNull okhttp3.Call c, @NonNull okhttp3.Response r) throws java.io.IOException {
+
+            @Override
+            public void onResponse(@NonNull okhttp3.Call c, @NonNull okhttp3.Response r) throws java.io.IOException {
                 String body = "";
                 try (okhttp3.ResponseBody rb = r.body()) { if (rb != null) body = rb.string(); }
                 try {
@@ -1860,29 +1947,252 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         if (pts.size() >= 2) {
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
-                                activeRoutePoints.clear(); activeRoutePoints.addAll(pts);
+                                if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
+                                activeRoutePoints.clear();
+                                activeRoutePoints.addAll(pts);
                                 redrawActiveRoutePolyline();
-                                fitRouteBounds(pts);
-                                long mins = Math.max(1L, Math.round(durS / 60.0));
-                                if (tvRouteMeta != null) tvRouteMeta.setText((fromGps ? "من موقعك • " : "من شبرامنت • ") + ShabramantModelsAndUtils.formatDistance((float) distM) + " • ~" + mins + " د");
+                                if (!silentRecalc && !liveNavActive) {
+                                    fitRouteBounds(pts);
+                                    long mins = Math.max(1L, Math.round(durS / 60.0));
+                                    if (tvRouteMeta != null) {
+                                        tvRouteMeta.setText((fromGps ? "من موقعك • " : "من شبرامنت • ")
+                                                + ShabramantModelsAndUtils.formatDistance((float) distM)
+                                                + " • ~" + mins + " د");
+                                    }
+                                }
                             });
                             return;
                         }
                     }
                 } catch (Exception ignored) {}
-                runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+                if (!silentRecalc) {
+                    runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+                }
             }
         });
     }
 
     private void drawFallbackDirectRoute(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest) {
         if (isFinishing() || isDestroyed()) return;
-        activeRoutePoints.clear(); activeRoutePoints.add(origin); activeRoutePoints.add(dest);
+        if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
+        activeRoutePoints.clear();
+        activeRoutePoints.add(origin);
+        activeRoutePoints.add(dest);
         redrawActiveRoutePolyline();
-        fitRouteBounds(activeRoutePoints);
+        if (!liveNavActive) {
+            fitRouteBounds(activeRoutePoints);
+            float[] res = new float[1];
+            Location.distanceBetween(origin.latitude, origin.longitude, dest.latitude, dest.longitude, res);
+            if (tvRouteMeta != null) {
+                tvRouteMeta.setText((fromGps ? "من موقعك • " : "من شبرامنت • ")
+                        + ShabramantModelsAndUtils.formatDistance(res[0]) + " (مسار مباشر)");
+            }
+        }
+    }
+
+    private void toggleLiveNavigation() {
+        if (liveNavActive) {
+            stopLiveNavigation(true);
+            return;
+        }
+        if (googleMap == null || activeRouteDest == null) return;
+        if (!hasLocationPermission()) {
+            requestLocationPermission(this::startLiveNavigation);
+            return;
+        }
+        startLiveNavigation();
+    }
+
+    private void startLiveNavigation() {
+        if (googleMap == null || activeRouteDest == null || !hasLocationPermission()) return;
+        liveNavActive = true;
+        liveNavCameraFollow = true;
+        liveNavArrivedAnnounced = false;
+        lastRouteRecalcElapsedMs = SystemClock.elapsedRealtime();
+        binding.motionRoot.transitionToStart();
+        try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {}
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        updateLiveNavButtonUi();
+        startLiveNavLocationUpdates();
+
+        Location initLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
+        if (initLoc != null) {
+            updateLiveNavCamera(initLoc);
+        } else if (fusedLocationClient != null) {
+            try {
+                fusedLocationClient.getLastLocation().addOnSuccessListener(this, lastLoc -> {
+                    if (lastLoc != null && liveNavActive && !isFinishing() && !isDestroyed()) {
+                        onLiveNavLocationUpdate(lastLoc);
+                    }
+                });
+            } catch (SecurityException ignored) {
+            }
+        }
+        toast("بدأ التتبع الحي داخل الخريطة");
+        if (ttsReady && tts != null && !activeRouteLabel.isEmpty()) {
+            tts.speak("بدأ التتبع الحي إلى " + activeRouteLabel,
+                    TextToSpeech.QUEUE_FLUSH, null, "shabramant_nav_start");
+        }
+    }
+
+    private void stopLiveNavigation(boolean resetCamera) {
+        boolean wasActive = liveNavActive;
+        liveNavActive = false;
+        liveNavCameraFollow = true;
+        stopLiveNavLocationUpdates();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        updateLiveNavButtonUi();
+        if (wasActive && resetCamera) {
+            if (!activeRoutePoints.isEmpty()) fitRouteBounds(activeRoutePoints);
+            toast("تم إيقاف التتبع الحي");
+        }
+    }
+
+    private void updateLiveNavButtonUi() {
+        if (btnRouteLiveNav == null) return;
+        if (liveNavActive) {
+            btnRouteLiveNav.setText("إيقاف التتبع ■");
+            btnRouteLiveNav.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#DC2626")));
+        } else {
+            btnRouteLiveNav.setText("ابدأ هنا ▶");
+            btnRouteLiveNav.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#1A73E8")));
+        }
+        btnRouteLiveNav.setTextColor(Color.WHITE);
+    }
+
+    private void startLiveNavLocationUpdates() {
+        if (!hasLocationPermission()) return;
+        if (fusedLocationClient == null) {
+            fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this);
+        }
+        if (liveNavLocationCallback == null) {
+            liveNavLocationCallback = new com.google.android.gms.location.LocationCallback() {
+                @Override
+                public void onLocationResult(@NonNull com.google.android.gms.location.LocationResult result) {
+                    Location loc = result.getLastLocation();
+                    if (loc != null) onLiveNavLocationUpdate(loc);
+                }
+            };
+        }
+        com.google.android.gms.location.LocationRequest req =
+                new com.google.android.gms.location.LocationRequest.Builder(
+                        com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 2000L)
+                        .setMinUpdateIntervalMillis(1000L)
+                        .setMinUpdateDistanceMeters(3f)
+                        .build();
+        try {
+            fusedLocationClient.removeLocationUpdates(liveNavLocationCallback);
+            fusedLocationClient.requestLocationUpdates(req, liveNavLocationCallback, Looper.getMainLooper());
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    private void stopLiveNavLocationUpdates() {
+        if (fusedLocationClient != null && liveNavLocationCallback != null) {
+            fusedLocationClient.removeLocationUpdates(liveNavLocationCallback);
+        }
+    }
+
+    private void onLiveNavLocationUpdate(@NonNull Location loc) {
+        if (!liveNavActive || activeRouteDest == null || isFinishing() || isDestroyed()) return;
+        userLocation = loc;
+
+        float[] directRes = new float[1];
+        Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
+                activeRouteDest.latitude, activeRouteDest.longitude, directRes);
+        float directDistM = directRes[0];
+
+        int nearestIdx = findNearestRoutePointIndex(loc);
+        float distToRouteM = Float.MAX_VALUE;
+        float remainingM = directDistM;
+        if (nearestIdx >= 0 && activeRoutePoints.size() >= 2) {
+            float[] tmp = new float[1];
+            LatLng nearestPt = activeRoutePoints.get(nearestIdx);
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
+                    nearestPt.latitude, nearestPt.longitude, tmp);
+            distToRouteM = tmp[0];
+
+            float sumM = distToRouteM;
+            for (int i = nearestIdx; i < activeRoutePoints.size() - 1; i++) {
+                LatLng a = activeRoutePoints.get(i);
+                LatLng b = activeRoutePoints.get(i + 1);
+                Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, tmp);
+                sumM += tmp[0];
+            }
+            remainingM = sumM;
+        }
+
+        // إعادة حساب المسار تلقائياً عبر OSRM المجاني إذا ابتعد المستخدم أكثر من 70 متراً عن الخط
+        long nowElapsed = SystemClock.elapsedRealtime();
+        if (distToRouteM > 70f && directDistM > 40f && (nowElapsed - lastRouteRecalcElapsedMs) > 15000L) {
+            lastRouteRecalcElapsedMs = nowElapsed;
+            fetchAndDrawRoute(new LatLng(loc.getLatitude(), loc.getLongitude()), true,
+                    activeRouteDest, activeRouteLabel, activeRouteExternalMaps, true);
+        }
+
+        float speedMs = (loc.hasSpeed() && loc.getSpeed() >= 1.2f) ? loc.getSpeed() : 6.0f;
+        long etaMin = Math.max(1L, Math.round((remainingM / speedMs) / 60.0));
+        if (tvRouteMeta != null) {
+            tvRouteMeta.setText("تتبع حي • متبقي "
+                    + ShabramantModelsAndUtils.formatDistance(remainingM) + " • ~" + etaMin + " د");
+        }
+
+        if (liveNavCameraFollow) {
+            updateLiveNavCamera(loc);
+        }
+
+        if (directDistM <= 25f && !liveNavArrivedAnnounced) {
+            liveNavArrivedAnnounced = true;
+            String destName = activeRouteLabel.isEmpty() ? "وجهتك" : activeRouteLabel;
+            if (tvRouteMeta != null) tvRouteMeta.setText("لقد وصلت إلى وجهتك ✓");
+            toast("لقد وصلت إلى " + destName + " ✓");
+            if (ttsReady && tts != null) {
+                tts.speak("لقد وصلت إلى " + destName,
+                        TextToSpeech.QUEUE_FLUSH, null, "shabramant_arrived");
+            }
+            stopLiveNavigation(false);
+        }
+    }
+
+    private int findNearestRoutePointIndex(@NonNull Location loc) {
+        if (activeRoutePoints.isEmpty()) return -1;
+        int bestIdx = 0;
+        float bestDist = Float.MAX_VALUE;
         float[] res = new float[1];
-        Location.distanceBetween(origin.latitude, origin.longitude, dest.latitude, dest.longitude, res);
-        if (tvRouteMeta != null) tvRouteMeta.setText((fromGps ? "من موقعك • " : "من شبرامنت • ") + ShabramantModelsAndUtils.formatDistance(res[0]) + " (مسار مباشر)");
+        for (int i = 0; i < activeRoutePoints.size(); i++) {
+            LatLng p = activeRoutePoints.get(i);
+            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p.latitude, p.longitude, res);
+            if (res[0] < bestDist) {
+                bestDist = res[0];
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private void updateLiveNavCamera(@NonNull Location loc) {
+        if (googleMap == null) return;
+        float bearing = googleMap.getCameraPosition().bearing;
+        if (loc.hasBearing() && loc.getSpeed() > 0.8f) {
+            bearing = loc.getBearing();
+        } else {
+            int idx = findNearestRoutePointIndex(loc);
+            if (idx >= 0 && idx + 1 < activeRoutePoints.size()) {
+                LatLng nextPt = activeRoutePoints.get(Math.min(idx + 2, activeRoutePoints.size() - 1));
+                Location targetLoc = new Location("route");
+                targetLoc.setLatitude(nextPt.latitude);
+                targetLoc.setLongitude(nextPt.longitude);
+                bearing = loc.bearingTo(targetLoc);
+                if (bearing < 0f) bearing += 360f;
+            }
+        }
+        CameraPosition navPos = new CameraPosition.Builder()
+                .target(new LatLng(loc.getLatitude(), loc.getLongitude()))
+                .zoom(18f)
+                .tilt(50f)
+                .bearing(bearing)
+                .build();
+        googleMap.animateCamera(CameraUpdateFactory.newCameraPosition(navPos), 750, null);
     }
 
     private void redrawActiveRoutePolyline() {
@@ -2007,10 +2317,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void clearInAppRoute() {
+        stopLiveNavigation(false);
         if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
         activeRoutePoints.clear();
         activeRouteDest = null;
+        activeRouteLabel = "";
         if (routeBannerCard != null) routeBannerCard.setVisibility(View.GONE);
     }
 
@@ -2565,11 +2877,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
         startSmartMapThemeMonitoring();
         if (dynamicHelper != null) dynamicHelper.resumeAdAutoRotate();
+        if (liveNavActive) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            startLiveNavLocationUpdates();
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        stopLiveNavLocationUpdates();
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (dynamicHelper != null) dynamicHelper.stopAdAutoRotate();
         stopSmartMapThemeMonitoring();
         if (binding != null) {
@@ -2579,6 +2897,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     @Override
     protected void onDestroy() {
+        stopLiveNavigation(false);
         if (dynamicHelper != null) dynamicHelper.stopAdAutoRotate();
         stopSmartMapThemeMonitoring();
         super.onDestroy();
