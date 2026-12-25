@@ -333,6 +333,12 @@ public class ShabramantDynamicHelper {
     private static final String SECTION_ADS = "sponsored_ads";
     private static final String KEY_ADS_JSON = "cached_sponsored_ads_json";
     private static final String AD_BANNER_TAG = "dyn_sponsored_ad_banner";
+    private static final String SECTION_REPORT_TYPES = "report_types";
+    private static final String KEY_REPORT_TYPES_JSON = "cached_report_types_json";
+    private static final String[] DEFAULT_REPORT_TYPES = {
+            "انقطاع مياه", "انقطاع كهرباء", "صرف صحي", "مشكلة طريق",
+            "قمامة ونظافة", "إنارة شوارع", "أخرى"
+    };
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{1,47}$");
@@ -342,7 +348,7 @@ public class ShabramantDynamicHelper {
     private static final Pattern THOUSANDS_PATTERN = Pattern.compile("^\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?$");
     private static final Pattern RANGE_REST_PATTERN = Pattern.compile("^(?:[-–—]|إلى|الى|الي)\\s*\\d");
 
-    private static final String[] LEGACY_SECTION_KEYS = {"city_alerts", "blood_requests", "city_reports"};
+    private static final String[] LEGACY_SECTION_KEYS = {"city_alerts", "blood_requests", "city_reports", SECTION_REPORT_TYPES};
     private static final String[] EXTRA_CARD_TAGS = {"dyn_extra_market_card", "dyn_extra_sections_card"};
 
     private static final String[][] CORE_EMERGENCY = {
@@ -368,6 +374,7 @@ public class ShabramantDynamicHelper {
     private boolean latestAlertLoaded = false;
     private boolean isAdminFromServer = false;
     private final List<SectionItem> cachedApprovedReports = new ArrayList<>();
+    private final List<SectionItem> cachedReportTypeItems = new ArrayList<>();
     private final List<SectionItem> cachedApprovedAds = new ArrayList<>();
     public List<SectionItem> getApprovedAds() { return new ArrayList<>(cachedApprovedAds); }
     private int currentAdBannerIdx = 0;
@@ -782,6 +789,7 @@ public class ShabramantDynamicHelper {
                             .putLong(KEY_CONFIG_SAVED_MS, System.currentTimeMillis())
                             .apply();
                     applyConfigToHost();
+                    loadReportTypes();
                     if (showToastOnDone) toast("تم تحديث إعدادات وأقسام التطبيق");
                 }
             }
@@ -1019,6 +1027,7 @@ public class ShabramantDynamicHelper {
     // ==================== 3.5) البلاغات المعتمدة فوق الخريطة وعلى الدبابيس (city_reports) ====================
 
     public void loadCachedReportsAndApply() {
+        loadCachedReportTypesAndApply();
         String raw = prefs.getString(KEY_REPORTS_JSON, "");
         if (raw.isEmpty()) return;
         try {
@@ -1032,7 +1041,368 @@ public class ShabramantDynamicHelper {
         return new ArrayList<>(cachedApprovedReports);
     }
 
+    public void loadCachedReportTypesAndApply() {
+        String raw = prefs.getString(KEY_REPORT_TYPES_JSON, "");
+        if (raw.isEmpty()) return;
+        try {
+            applyReportTypeItems(parseSectionItemsArray(new JSONArray(raw), SECTION_REPORT_TYPES));
+        } catch (JSONException ignored) {
+        }
+    }
+
+    public void loadReportTypes() {
+        JSONObject pl = new JSONObject();
+        putSafe(pl, "action", "list_items");
+        putSafe(pl, "section", SECTION_REPORT_TYPES);
+        postAction(pl, false, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject j) {
+                JSONArray arr = j.optJSONArray("items");
+                prefs.edit().putString(KEY_REPORT_TYPES_JSON, arr != null ? arr.toString() : "[]").apply();
+                applyReportTypeItems(parseSectionItemsArray(arr, SECTION_REPORT_TYPES));
+            }
+
+            @Override
+            public void onError(@NonNull String m) {
+            }
+        });
+    }
+
+    private void applyReportTypeItems(@NonNull List<SectionItem> raw) {
+        cachedReportTypeItems.clear();
+        for (SectionItem item : raw) {
+            if (isPubliclyVisibleItem(item, true) && !safeStr(item.title).isEmpty()) {
+                cachedReportTypeItems.add(item);
+            }
+        }
+    }
+
+    public String[] getReportTypes(String preserveType) {
+        Map<String, Integer> orderMap = new LinkedHashMap<>();
+        for (int i = 0; i < DEFAULT_REPORT_TYPES.length; i++) {
+            String def = DEFAULT_REPORT_TYPES[i];
+            int ord = "أخرى".equals(def) ? 999 : ((i + 1) * 10);
+            orderMap.put(def, ord);
+        }
+
+        Set<String> hiddenTitles = new LinkedHashSet<>();
+        for (SectionItem item : cachedReportTypeItems) {
+            String lbl = safeStr(item.title);
+            if (lbl.isEmpty()) continue;
+            if ("hidden".equalsIgnoreCase(safeStr(item.type))) {
+                hiddenTitles.add(lbl);
+            } else {
+                hiddenTitles.remove(lbl);
+                orderMap.put(lbl, item.sortOrder);
+            }
+        }
+
+        for (String h : hiddenTitles) {
+            orderMap.remove(h);
+        }
+
+        List<Map.Entry<String, Integer>> entries = new ArrayList<>(orderMap.entrySet());
+        Collections.sort(entries, (a, b) -> Integer.compare(a.getValue(), b.getValue()));
+
+        List<String> result = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : entries) {
+            result.add(e.getKey());
+        }
+
+        String cleanPreserve = safeStr(preserveType);
+        if (!cleanPreserve.isEmpty() && !result.contains(cleanPreserve)) {
+            int otherIdx = result.indexOf("أخرى");
+            if (otherIdx >= 0) result.add(otherIdx, cleanPreserve);
+            else result.add(cleanPreserve);
+        }
+        if (result.isEmpty()) {
+            result.add("أخرى");
+        }
+        return result.toArray(new String[0]);
+    }
+
+    private void ensureReportTypesSectionRegistered(@NonNull Runnable onReady) {
+        if (findCustomSection(SECTION_REPORT_TYPES) != null) {
+            onReady.run();
+            return;
+        }
+        JSONObject pl = new JSONObject();
+        putSafe(pl, "action", "admin_save_category");
+        putSafe(pl, "target", "sections");
+        putSafe(pl, "key", SECTION_REPORT_TYPES);
+        putSafe(pl, "label", "أنواع وتصنيفات البلاغات");
+        putSafe(pl, "sortOrder", 35);
+        putSafe(pl, "active", true);
+        putSafe(pl, "description", "التحكم في أنواع بلاغات المواطنين (مياه، كهرباء، طرق...)");
+        putSafe(pl, "publicRead", true);
+        putSafe(pl, "allowUserSubmit", false);
+        putSafe(pl, "allowAnonSubmit", false);
+        putSafe(pl, "autoApprove", true);
+        postAction(pl, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject j) {
+                refreshAppConfig(false);
+                onReady.run();
+            }
+
+            @Override
+            public void onError(@NonNull String m) {
+                onReady.run();
+            }
+        });
+    }
+
+    public void openAdminReportTypes() {
+        if (!hasPermission("config") && !hasPermission("reports")) {
+            toast("صلاحية إدارة أنواع البلاغات غير مفعّلة لحسابك");
+            return;
+        }
+        ensureReportTypesSectionRegistered(this::showAdminReportTypesDialog);
+    }
+
+    private void showAdminReportTypesDialog() {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_list_items");
+        putSafe(payload, "section", SECTION_REPORT_TYPES);
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                JSONArray arr = json.optJSONArray("items");
+                List<SectionItem> items = parseSectionItemsArray(arr, SECTION_REPORT_TYPES);
+                prefs.edit().putString(KEY_REPORT_TYPES_JSON, arr != null ? arr.toString() : "[]").apply();
+                applyReportTypeItems(items);
+                renderAdminReportTypesDialog(items);
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                renderAdminReportTypesDialog(new ArrayList<>(cachedReportTypeItems));
+            }
+        });
+    }
+
+    private void renderAdminReportTypesDialog(@NonNull List<SectionItem> serverItems) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        scroll.addView(box);
+        AlertDialog[] holder = new AlertDialog[1];
+
+        box.addView(makeText("أضف أنواع بلاغات جديدة (مثل: انقطاع غاز، انقطاع إنترنت، كسر ماسورة) أو أخفِ وعدّل الترتيب، لتظهر فوراً في نموذج البلاغ للمواطنين وفي لوحة الإدارة.",
+                12f, false, secondaryTextColor()));
+
+        Map<String, SectionItem> serverByTitle = new LinkedHashMap<>();
+        List<SectionItem> sortedServer = new ArrayList<>(serverItems);
+        Collections.sort(sortedServer, (a, b) -> Integer.compare(a.sortOrder, b.sortOrder));
+        for (SectionItem it : sortedServer) {
+            String t = safeStr(it.title);
+            if (!t.isEmpty()) serverByTitle.put(t, it);
+        }
+
+        if (!sortedServer.isEmpty()) {
+            TextView tvCustomHdr = makeText("الأنواع المضافة / المعدّلة (" + sortedServer.size() + ")",
+                    13.5f, true, accentGreenTextColor());
+            tvCustomHdr.setPadding(0, dp(10), 0, dp(6));
+            box.addView(tvCustomHdr);
+
+            for (SectionItem item : sortedServer) {
+                boolean isHidden = "hidden".equalsIgnoreCase(safeStr(item.type)) || !item.active;
+                MaterialCardView card = createCard(8);
+                LinearLayout inner = paddedVerticalLayout(12, 8);
+
+                LinearLayout top = new LinearLayout(activity);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                TextView tvName = makeText(item.bestHeading(), 14f, true, primaryTextColor());
+                tvName.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                top.addView(tvName);
+                top.addView(createBadge(isHidden ? "مخفي" : "ظاهر ✓",
+                        isHidden ? "#FEE2E2" : "#DCFCE7",
+                        isHidden ? "#991B1B" : "#166534"));
+                inner.addView(top);
+                inner.addView(makeText("الترتيب: " + item.sortOrder, 11.5f, false, secondaryTextColor()));
+
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(6), 0, 0);
+
+                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                bEdit.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminReportTypeFormDialog(item, null);
+                });
+                row.addView(bEdit);
+
+                MaterialButton bToggle = actionBtn(isHidden ? "إظهار" : "إخفاء",
+                        isHidden ? "#DCFCE7" : "#FEF3C7",
+                        isHidden ? "#166534" : "#92400E");
+                bToggle.setOnClickListener(v -> quickSaveReportType(item.id, item.bestHeading(),
+                        item.sortOrder, isHidden, holder[0]));
+                row.addView(bToggle);
+
+                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                bDel.setOnClickListener(v -> deleteReportTypeItem(item.id, item.bestHeading(), holder[0]));
+                row.addView(bDel);
+
+                inner.addView(row);
+                card.addView(inner);
+                box.addView(card);
+            }
+        }
+
+        List<String> uncustomizedDefaults = new ArrayList<>();
+        for (String def : DEFAULT_REPORT_TYPES) {
+            if (!serverByTitle.containsKey(def)) {
+                uncustomizedDefaults.add(def);
+            }
+        }
+        if (!uncustomizedDefaults.isEmpty()) {
+            TextView tvDefHdr = makeText("الأنواع الافتراضية الأساسية (" + uncustomizedDefaults.size() + ")",
+                    13.5f, true, primaryTextColor());
+            tvDefHdr.setPadding(0, dp(10), 0, dp(6));
+            box.addView(tvDefHdr);
+
+            for (int i = 0; i < DEFAULT_REPORT_TYPES.length; i++) {
+                String def = DEFAULT_REPORT_TYPES[i];
+                if (serverByTitle.containsKey(def)) continue;
+                int defOrder = "أخرى".equals(def) ? 999 : ((i + 1) * 10);
+
+                MaterialCardView card = createCard(8);
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+                LinearLayout col = new LinearLayout(activity);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                col.addView(makeText(def, 14f, true, primaryTextColor()));
+                col.addView(makeText("افتراضي • ترتيب: " + defOrder, 11.5f, false, secondaryTextColor()));
+                row.addView(col);
+
+                MaterialButton bHide = actionBtn("إخفاء", "#FEF3C7", "#92400E");
+                bHide.setOnClickListener(v -> quickSaveReportType("", def, defOrder, false, holder[0]));
+                row.addView(bHide);
+
+                card.addView(row);
+                box.addView(card);
+            }
+        }
+
+        holder[0] = new AlertDialog.Builder(activity)
+                .setTitle("إدارة أنواع وتصنيفات البلاغات")
+                .setView(scroll)
+                .setNegativeButton("إغلاق", null)
+                .setPositiveButton("+ إضافة نوع جديد", (d, w) -> showAdminReportTypeFormDialog(null, null))
+                .create();
+        holder[0].show();
+    }
+
+    private void showAdminReportTypeFormDialog(SectionItem existing, String presetTitle) {
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        EditText etTitle = makeInput("اسم نوع البلاغ * (مثال: انقطاع غاز أو كسر ماسورة)");
+        EditText etOrder = makeInput("ترتيب الظهور (مثال: 15 أو 70 قبل أخرى)");
+        etOrder.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        CheckBox cbVisible = new CheckBox(activity);
+        cbVisible.setText("ظاهر للمواطنين وفي لوحة الإدارة");
+
+        if (existing != null) {
+            etTitle.setText(existing.bestHeading());
+            etOrder.setText(String.valueOf(existing.sortOrder));
+            boolean isHidden = "hidden".equalsIgnoreCase(safeStr(existing.type)) || !existing.active;
+            cbVisible.setChecked(!isHidden);
+        } else {
+            if (presetTitle != null) etTitle.setText(presetTitle);
+            etOrder.setText("70");
+            cbVisible.setChecked(true);
+        }
+
+        form.addView(etTitle);
+        form.addView(etOrder);
+        form.addView(cbVisible);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle(existing == null ? "إضافة نوع بلاغ جديد" : "تعديل نوع البلاغ")
+                .setView(scroll)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String lbl = etTitle.getText().toString().trim();
+            if (lbl.isEmpty()) {
+                etTitle.setError("اكتب اسم نوع البلاغ");
+                return;
+            }
+            int order = parseIntSafe(etOrder.getText().toString(), 70);
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            quickSaveReportType(existing != null ? existing.id : "", lbl, order, cbVisible.isChecked(), dlg);
+        });
+    }
+
+    private void quickSaveReportType(String itemId, String title, int sortOrder, boolean visible, AlertDialog parent) {
+        JSONObject payload = new JSONObject();
+        putSafe(payload, "action", "admin_save_item");
+        putSafe(payload, "section", SECTION_REPORT_TYPES);
+        if (itemId != null && !itemId.isEmpty()) putSafe(payload, "item_id", itemId);
+        putSafe(payload, "title", title);
+        putSafe(payload, "type", visible ? "custom" : "hidden");
+        putSafe(payload, "sortOrder", sortOrder);
+        putSafe(payload, "status", "approved");
+        putSafe(payload, "active", true);
+
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                if (parent != null) parent.dismiss();
+                toast(visible ? "تم حفظ نوع البلاغ ✓" : "تم إخفاء نوع البلاغ ✓");
+                loadReportTypes();
+                showAdminReportTypesDialog();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                if (parent != null && parent.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+                    parent.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }
+                toast(message);
+            }
+        });
+    }
+
+    private void deleteReportTypeItem(String id, String title, AlertDialog parent) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف: " + title)
+                .setMessage("هل تريد حذف هذا التصنيف؟ (إذا كان من الأنواع الافتراضية فسيعود لحالته الافتراضية)")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (d, w) -> {
+                    JSONObject payload = new JSONObject();
+                    putSafe(payload, "action", "admin_delete_item");
+                    putSafe(payload, "section", SECTION_REPORT_TYPES);
+                    putSafe(payload, "item_id", id);
+                    postAction(payload, true, new JsonCallback() {
+                        @Override
+                        public void onSuccess(@NonNull JSONObject json) {
+                            if (parent != null) parent.dismiss();
+                            toast("تم الحذف ✓");
+                            loadReportTypes();
+                            showAdminReportTypesDialog();
+                        }
+
+                        @Override
+                        public void onError(@NonNull String message) {
+                            toast(message);
+                        }
+                    });
+                })
+                .show();
+    }
+
     public void loadCityReports(boolean showDialogAfter) {
+        loadReportTypes();
         JSONObject payload = new JSONObject();
         putSafe(payload, "action", "list_items");
         putSafe(payload, "section", "city_reports");
@@ -1480,7 +1850,9 @@ public class ShabramantDynamicHelper {
         LinearLayout form = paddedVerticalLayout(20, 12);
         scroll.addView(form);
 
-        String[] reportTypes = {"انقطاع مياه", "انقطاع كهرباء", "صرف صحي", "مشكلة طريق", "قمامة ونظافة", "إنارة شوارع", "أخرى"};
+        String[] reportTypes = getReportTypes(null);
+        TextView tvTypeLbl = makeText("نوع البلاغ / القسم *", 12f, true, accentGreenTextColor());
+        tvTypeLbl.setPadding(0, 0, 0, dp(2));
         Spinner spType = new Spinner(activity);
         spType.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, reportTypes));
 
@@ -1519,6 +1891,7 @@ public class ShabramantDynamicHelper {
         TextView note = makeText("يظهر البلاغ للمستخدمين فوق الخريطة وعلى الدبابيس فور اعتماده من الإدارة.", 11.5f, false, secondaryTextColor());
         note.setPadding(0, dp(2), 0, dp(4));
 
+        form.addView(tvTypeLbl);
         form.addView(spType);
         form.addView(etTitle);
         form.addView(etDetails);
@@ -2101,6 +2474,10 @@ public class ShabramantDynamicHelper {
         if (hasPermission("reports")) {
             labels.add("مراجعة بلاغات المواطنين (city_reports)");
             actions.add(() -> showAdminSectionItemsDialog("city_reports", "بلاغات المواطنين"));
+        }
+        if (hasPermission("config") || hasPermission("reports")) {
+            labels.add("إدارة أنواع وتصنيفات البلاغات (مياه، كهرباء...)");
+            actions.add(this::openAdminReportTypes);
         }
         if (hasPermission("sections")) {
             labels.add("إدارة عناصر قسم مخصص آخر");
@@ -2929,7 +3306,13 @@ public class ShabramantDynamicHelper {
         boolean isBlood = "blood_requests".equals(section);
         boolean isReport = "city_reports".equals(section);
 
-        EditText etTitle = makeInput(isAlert ? "رسالة التنبيه العاجل *" : "العنوان");
+        String[] reportTypes = isReport ? getReportTypes(existing != null ? existing.type : null) : new String[0];
+        Spinner spReportType = isReport ? new Spinner(activity) : null;
+        if (spReportType != null) {
+            spReportType.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, reportTypes));
+        }
+
+        EditText etTitle = makeInput(isAlert ? "رسالة التنبيه العاجل *" : (isReport ? "عنوان مختصر للبلاغ (أو يُستخدم النوع)" : "العنوان"));
         EditText etBlood = isBlood ? makeInput("فصيلة الدم * (مثل O+)") : null;
         EditText etBody = makeInput("التفاصيل / المحتوى");
         etBody.setMinLines(2);
@@ -2967,6 +3350,9 @@ public class ShabramantDynamicHelper {
         cbPinned.setChecked(existing != null && existing.pinned);
 
         if (existing != null) {
+            if (spReportType != null && !existing.type.isEmpty()) {
+                spReportType.setSelection(findCategoryIndex(reportTypes, existing.type));
+            }
             etTitle.setText(isAlert ? (!existing.message.isEmpty() ? existing.message : existing.title) : existing.title);
             if (etBlood != null) etBlood.setText(existing.bloodType);
             etBody.setText(existing.bestContent());
@@ -2985,6 +3371,12 @@ public class ShabramantDynamicHelper {
             etOrder.setText("100");
         }
 
+        if (spReportType != null) {
+            TextView tvRepTypeLbl = makeText("نوع البلاغ / القسم *", 12f, true, accentGreenTextColor());
+            tvRepTypeLbl.setPadding(0, 0, 0, dp(2));
+            form.addView(tvRepTypeLbl);
+            form.addView(spReportType);
+        }
         if (etBlood != null) form.addView(etBlood);
         form.addView(etTitle);
         form.addView(etBody);
@@ -3025,9 +3417,15 @@ public class ShabramantDynamicHelper {
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (activeDynamicUploads > 0) { toast("انتظر اكتمال رفع الصورة أولاً"); return; }
+            String selectedRepType = (spReportType != null && reportTypes.length > 0)
+                    ? reportTypes[Math.max(0, Math.min(spReportType.getSelectedItemPosition(), reportTypes.length - 1))]
+                    : "";
             String title = etTitle.getText().toString().trim();
             String body = etBody.getText().toString().trim();
             String blood = etBlood == null ? "" : etBlood.getText().toString().trim();
+            if (isReport && title.isEmpty() && !selectedRepType.isEmpty()) {
+                title = selectedRepType;
+            }
             if (title.isEmpty() && body.isEmpty() && blood.isEmpty()) {
                 toast("أدخل العنوان أو المحتوى أولاً");
                 return;
@@ -3051,8 +3449,12 @@ public class ShabramantDynamicHelper {
             if (isReport) putSafe(payload, "body", body);
             putSafe(payload, "location", etLoc.getText().toString().trim());
             putSafe(payload, "phone", etPhone.getText().toString().trim());
+            if (isReport && !selectedRepType.isEmpty()) {
+                putSafe(payload, "type", selectedRepType);
+            } else if (existing != null && !existing.type.isEmpty()) {
+                putSafe(payload, "type", existing.type);
+            }
             if (existing != null) {
-                if (!existing.type.isEmpty()) putSafe(payload, "type", existing.type);
                 if (!existing.whatsapp.isEmpty()) putSafe(payload, "whatsapp", existing.whatsapp);
                 if (!existing.price.isEmpty()) putSafe(payload, "price", existing.price);
             }
@@ -3255,7 +3657,7 @@ public class ShabramantDynamicHelper {
     }
 
     private String requiredPermForSection(String section) {
-        if ("city_reports".equals(section)) return "reports";
+        if ("city_reports".equals(section) || SECTION_REPORT_TYPES.equals(section)) return "reports";
         if ("city_alerts".equals(section)) return "alerts";
         if ("blood_requests".equals(section)) return "blood";
         return "sections";
