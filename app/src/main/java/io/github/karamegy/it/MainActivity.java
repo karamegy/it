@@ -364,6 +364,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initCategoryMaps();
         initGoogleSignIn();
         initMap();
+        ensureRouteBanner();
         initSmartMapThemeController();
         initTts();
         initHeaderButtons();
@@ -1823,8 +1824,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void ensureRouteBanner() {
         if (routeBannerCard != null || binding == null) return;
-        View mapChild = binding.mapCard.getChildAt(0);
-        if (!(mapChild instanceof android.widget.FrameLayout)) return;
+        android.widget.FrameLayout mapOverlayHost = null;
+        for (int i = 0; i < binding.mapCard.getChildCount(); i++) {
+            View child = binding.mapCard.getChildAt(i);
+            if (child instanceof android.widget.FrameLayout) {
+                mapOverlayHost = (android.widget.FrameLayout) child;
+                break;
+            }
+        }
+        if (mapOverlayHost == null) {
+            mapOverlayHost = binding.mapCard;
+        }
+
         routeBannerCard = new com.google.android.material.card.MaterialCardView(this);
         android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1833,12 +1844,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         flp.setMargins(dp(10), 0, dp(10), dp(10));
         routeBannerCard.setLayoutParams(flp);
         routeBannerCard.setRadius(dp(16));
-        routeBannerCard.setCardElevation(dp(4));
+        routeBannerCard.setCardElevation(dp(8));
+        routeBannerCard.setElevation(dp(8));
+        routeBannerCard.setTranslationZ(dp(8));
+        routeBannerCard.setClickable(true);
+        routeBannerCard.setFocusable(true);
         routeBannerCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         ShabramantModelsAndUtils.applyCardTheme(this, routeBannerCard);
 
         android.widget.LinearLayout container = new android.widget.LinearLayout(this);
         container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        container.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
         container.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         // شريط التوجيه النصي والصوتي للمنعطف القادم (يظهر أثناء التتبع الحي فقط بدون تغطية أزرار الخريطة)
@@ -1881,6 +1899,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         btnNavVoiceToggle = ShabramantModelsAndUtils.createActionButton(this, "🔊", "#14532D", "#FFFFFF");
         btnNavVoiceToggle.setMinimumWidth(dp(34));
         btnNavVoiceToggle.setMinWidth(dp(34));
+        btnNavVoiceToggle.setMinimumHeight(0);
+        btnNavVoiceToggle.setMinHeight(0);
         btnNavVoiceToggle.setPadding(0, 0, 0, 0);
         btnNavVoiceToggle.setInsetTop(0);
         btnNavVoiceToggle.setInsetBottom(0);
@@ -1902,6 +1922,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         android.widget.LinearLayout topRow = new android.widget.LinearLayout(this);
         topRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        topRow.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
 
         android.widget.LinearLayout info = new android.widget.LinearLayout(this);
         info.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -1930,6 +1953,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 ShabramantModelsAndUtils.createActionButton(this, "✕", "#FEE2E2", "#991B1B");
         btnX.setMinimumWidth(dp(34));
         btnX.setMinWidth(dp(34));
+        btnX.setMinimumHeight(0);
+        btnX.setMinHeight(0);
         btnX.setPadding(0, 0, 0, 0);
         btnX.setInsetTop(0);
         btnX.setInsetBottom(0);
@@ -1941,6 +1966,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         android.widget.LinearLayout btnRow = new android.widget.LinearLayout(this);
         btnRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        btnRow.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
         btnRow.setPadding(0, dp(8), 0, 0);
 
         btnRouteLiveNav = ShabramantModelsAndUtils.createActionButton(this, "ابدأ هنا ▶", "#1A73E8", "#FFFFFF");
@@ -1964,7 +1992,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         container.addView(btnRow);
         routeBannerCard.addView(container);
         routeBannerCard.setVisibility(View.GONE);
-        ((android.widget.FrameLayout) mapChild).addView(routeBannerCard);
+        mapOverlayHost.addView(routeBannerCard);
+    }
+
+    private void showRouteBannerCard() {
+        ensureRouteBanner();
+        if (routeBannerCard == null) return;
+        routeBannerCard.setVisibility(View.VISIBLE);
+        routeBannerCard.setElevation(dp(8));
+        routeBannerCard.setTranslationZ(dp(8));
+        routeBannerCard.bringToFront();
+        routeBannerCard.requestLayout();
+        routeBannerCard.invalidate();
+        if (routeBannerCard.getParent() instanceof View) {
+            ((View) routeBannerCard.getParent()).requestLayout();
+        }
     }
 
     private void updateNavVoiceButtonUi() {
@@ -2002,7 +2044,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             tvRouteTitle.setText("المسار إلى: " + label);
             tvRouteMeta.setText(fromGps ? "جاري حساب المسار من موقعك..." : "جاري حساب المسار من مركز شبرامنت...");
             updateLiveNavButtonUi();
-            routeBannerCard.setVisibility(View.VISIBLE);
+            showRouteBannerCard();
+            routeBannerCard.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed() && activeRouteDest != null) {
+                    showRouteBannerCard();
+                }
+            }, 350L);
         }
         String url = String.format(Locale.US,
                 "https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&steps=true",
@@ -2044,6 +2091,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                                 activeRouteSteps.addAll(parsedSteps);
                                 activeRouteStepIndex = 0;
                                 redrawActiveRoutePolyline();
+                                showRouteBannerCard();
                                 if (!silentRecalc && !liveNavActive) {
                                     fitRouteBounds(pts);
                                     long mins = Math.max(1L, Math.round(durS / 60.0));
@@ -2218,6 +2266,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         activeRouteSteps.clear();
         activeRouteStepIndex = 0;
         redrawActiveRoutePolyline();
+        showRouteBannerCard();
         if (!liveNavActive) {
             fitRouteBounds(activeRoutePoints);
             float[] res = new float[1];
@@ -2262,6 +2311,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             navTurnBannerRow.setVisibility(View.VISIBLE);
         }
         showInitialTurnBanner();
+        showRouteBannerCard();
         startLiveNavLocationUpdates();
 
         Location initLoc = userLocation != null ? userLocation : getLastKnownUserLocation();
@@ -2593,6 +2643,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .endCap(new com.google.android.gms.maps.model.RoundCap())
                 .jointType(com.google.android.gms.maps.model.JointType.ROUND)
                 .zIndex(20f));
+        if (activeRouteDest != null && routeBannerCard != null && routeBannerCard.getVisibility() != View.VISIBLE) {
+            showRouteBannerCard();
+        }
     }
 
     private void fitRouteBounds(@NonNull List<LatLng> pts) {
