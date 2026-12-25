@@ -217,8 +217,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private String gasEmergencyNumber = "";
     private JSONObject lastAssistantExtrasJson;
     private Location userLocation;
-    private com.google.android.gms.maps.model.Polyline activeRoutePolyline, activeRouteOutlinePolyline;
+    private com.google.android.gms.maps.model.Polyline activeRoutePolyline, activeRouteOutlinePolyline, activeRouteTailPolyline;
     private final List<LatLng> activeRoutePoints = new ArrayList<>();
+    private int activeRouteRequestSeq = 0;
+    private int offRouteConsecutiveCount = 0;
     private LatLng activeRouteDest;
     private Runnable activeRouteExternalMaps;
     private com.google.android.material.card.MaterialCardView routeBannerCard;
@@ -256,6 +258,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             this.type = type;
             this.instructionAr = instructionAr;
             this.arrow = arrow;
+        }
+    }
+
+    private static final class RouteProjection {
+        final int segmentIndex;
+        final LatLng snappedPoint;
+        final float distanceMeters;
+
+        RouteProjection(int segmentIndex, LatLng snappedPoint, float distanceMeters) {
+            this.segmentIndex = segmentIndex;
+            this.snappedPoint = snappedPoint;
+            this.distanceMeters = distanceMeters;
         }
     }
     private Runnable pendingLocationAction;
@@ -1357,22 +1371,47 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             googleMap.setMyLocationEnabled(true);
         } catch (SecurityException ignored) {
         }
-        Location freshLoc = getLastKnownUserLocation();
-        Location loc = freshLoc != null ? freshLoc : userLocation;
+        Location loc = getBestFreshUserLocation();
         if (loc != null) {
-            userLocation = loc;
-            binding.motionRoot.transitionToStart();
-            if (liveNavActive) {
-                liveNavCameraFollow = true;
-                updateLiveNavCamera(loc);
-                toast("تمت إعادة تثبيت الكاميرا على موقعك");
-            } else {
-                flyCameraTo(new LatLng(loc.getLatitude(), loc.getLongitude()), 16.5f, 45f, 0f);
-                toast("تم التمركز على موقعك الحالي");
-            }
-        } else {
+            focusCameraOnLocation(loc);
+            return;
+        }
+        try {
+            ensureFusedLocationClient().getLastLocation().addOnSuccessListener(this, fusedLoc -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (fusedLoc != null) {
+                    focusCameraOnLocation(fusedLoc);
+                } else {
+                    toast("تعذر قراءة الموقع الآن — تأكد من تشغيل GPS");
+                }
+            }).addOnFailureListener(this, e -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    toast("تعذر قراءة الموقع الآن — تأكد من تشغيل GPS");
+                }
+            });
+        } catch (SecurityException ignored) {
             toast("تعذر قراءة الموقع الآن — تأكد من تشغيل GPS");
         }
+    }
+
+    private void focusCameraOnLocation(@NonNull Location loc) {
+        userLocation = loc;
+        binding.motionRoot.transitionToStart();
+        if (liveNavActive) {
+            liveNavCameraFollow = true;
+            updateLiveNavCamera(loc);
+            toast("تمت إعادة تثبيت الكاميرا على موقعك");
+        } else {
+            flyCameraTo(new LatLng(loc.getLatitude(), loc.getLongitude()), 16.5f, 45f, 0f);
+            toast("تم التمركز على موقعك الحالي");
+        }
+    }
+
+    private com.google.android.gms.location.FusedLocationProviderClient ensureFusedLocationClient() {
+        if (fusedLocationClient == null) {
+            fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this);
+        }
+        return fusedLocationClient;
     }
 
     // 3) فلاتر الأقسام الديناميكية + أقسام المجتمع
@@ -2026,7 +2065,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         activeRouteShortLocalMode = !activeRouteShortLocalMode;
         updateRouteModeToggleUi();
         toast(activeRouteShortLocalMode
-                ? "تم التبديل إلى: أقصر مسار داخلي"
+                ? "تم التبديل إلى: مسار المشي (الأقصر)"
                 : "تم التبديل إلى: مسار السيارة");
         Location loc = getBestFreshUserLocation();
         LatLng origin = loc != null ? new LatLng(loc.getLatitude(), loc.getLongitude()) : SHABRAMANT_CENTER;
@@ -2034,11 +2073,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private Location getBestFreshUserLocation() {
-        Location last = getLastKnownUserLocation();
-        if (userLocation != null && last != null) {
-            return userLocation.getTime() >= last.getTime() ? userLocation : last;
-        }
-        return last != null ? last : userLocation;
+        return chooseBetterLocation(userLocation, getLastKnownUserLocation());
     }
 
     private void showRouteBannerCard() {
@@ -2087,25 +2122,83 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (googleMap == null) { openExternalMaps.run(); return; }
         stopLiveNavigation(false);
         liveNavArrivedAnnounced = false;
+        activeRouteShortLocalMode = false;
         if (binding.motionRoot.getCurrentState() != R.id.start || binding.motionRoot.getProgress() > 0.01f) {
             binding.motionRoot.transitionToStart();
         }
         Runnable run = () -> {
             if (isFinishing() || isDestroyed()) return;
-            Location loc = getBestFreshUserLocation();
-            if (loc != null) userLocation = loc;
             if (hasLocationPermission()) {
                 try { googleMap.setMyLocationEnabled(true); } catch (SecurityException ignored) {}
             }
-            LatLng origin = loc != null ? new LatLng(loc.getLatitude(), loc.getLongitude()) : SHABRAMANT_CENTER;
-            float[] directRes = new float[1];
-            Location.distanceBetween(origin.latitude, origin.longitude, dest.latitude, dest.longitude, directRes);
-            // للمشاوير القصيرة داخل شبرامنت (≤ 1.5 كم) نستخدم أقصر مسار محلي لتفادي لفّات الاتجاه الواحد الخاطئة في OSM
-            activeRouteShortLocalMode = directRes[0] <= 1500f;
-            fetchAndDrawRoute(origin, loc != null, dest, label, openExternalMaps, false);
+            ensureRouteBanner();
+            activeRouteDest = dest;
+            activeRouteLabel = label;
+            activeRouteExternalMaps = openExternalMaps;
+            final int startSeq = ++activeRouteRequestSeq;
+            if (routeBannerCard != null) {
+                lastPreviewRouteMeta = "جاري تحديد موقعك بدقة وحساب المسار...";
+                tvRouteTitle.setText("المسار إلى: " + label);
+                tvRouteMeta.setText(lastPreviewRouteMeta);
+                updateLiveNavButtonUi();
+                showRouteBannerCard();
+                routeBannerCard.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && activeRouteDest != null) {
+                        showRouteBannerCard();
+                    }
+                }, 350L);
+            }
+            Location cached = getBestFreshUserLocation();
+            boolean isVeryFresh = cached != null
+                    && (System.currentTimeMillis() - cached.getTime()) <= 15_000L
+                    && (!cached.hasAccuracy() || cached.getAccuracy() <= 25f);
+            if (isVeryFresh) {
+                userLocation = cached;
+                fetchAndDrawRoute(new LatLng(cached.getLatitude(), cached.getLongitude()), true, dest, label, openExternalMaps, false);
+                return;
+            }
+            fetchFreshLocationThenRoute(dest, label, openExternalMaps, startSeq);
         };
         if (!hasLocationPermission()) { requestLocationPermission(run); return; }
         run.run();
+    }
+
+    private void fetchFreshLocationThenRoute(@NonNull LatLng dest, @NonNull String label,
+                                             @NonNull Runnable openExternalMaps, int startSeq) {
+        final boolean[] dispatched = {false};
+        final com.google.android.gms.tasks.CancellationTokenSource cts =
+                new com.google.android.gms.tasks.CancellationTokenSource();
+        final Runnable dispatchBest = () -> {
+            if (dispatched[0]) return;
+            dispatched[0] = true;
+            cts.cancel();
+            if (isFinishing() || isDestroyed() || startSeq != activeRouteRequestSeq) return;
+            Location loc = getBestFreshUserLocation();
+            if (loc != null) userLocation = loc;
+            LatLng origin = loc != null ? new LatLng(loc.getLatitude(), loc.getLongitude()) : SHABRAMANT_CENTER;
+            fetchAndDrawRoute(origin, loc != null, dest, label, openExternalMaps, false);
+        };
+        mapThemeHandler.postDelayed(dispatchBest, 2500L);
+        try {
+            ensureFusedLocationClient()
+                    .getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, cts.getToken())
+                    .addOnSuccessListener(this, freshLoc -> {
+                        if (dispatched[0]) return;
+                        mapThemeHandler.removeCallbacks(dispatchBest);
+                        if (freshLoc != null && (!freshLoc.hasAccuracy() || freshLoc.getAccuracy() <= 60f)) {
+                            userLocation = freshLoc;
+                        }
+                        dispatchBest.run();
+                    })
+                    .addOnFailureListener(this, e -> {
+                        if (dispatched[0]) return;
+                        mapThemeHandler.removeCallbacks(dispatchBest);
+                        dispatchBest.run();
+                    });
+        } catch (SecurityException e) {
+            mapThemeHandler.removeCallbacks(dispatchBest);
+            dispatchBest.run();
+        }
     }
 
     private void fetchAndDrawRoute(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest,
@@ -2116,9 +2209,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         activeRouteLabel = label;
         activeRouteExternalMaps = openExternalMaps;
         final boolean shortLocal = activeRouteShortLocalMode;
+        final int reqSeq = ++activeRouteRequestSeq;
 
         if (!silentRecalc && routeBannerCard != null) {
-            lastPreviewRouteMeta = fromGps ? "جاري حساب أقصر مسار من موقعك..." : "جاري حساب المسار من مركز شبرامنت...";
+            lastPreviewRouteMeta = fromGps ? "جاري حساب أدق مسار من موقعك..." : "جاري حساب المسار من مركز شبرامنت...";
             tvRouteTitle.setText("المسار إلى: " + label);
             tvRouteMeta.setText(lastPreviewRouteMeta);
             updateLiveNavButtonUi();
@@ -2130,6 +2224,48 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }, 350L);
         }
 
+        // الأولوية لمحرك Google Routes API عبر Worker السيرفر لتطابق 100% مع شوارع وحواري خرائط جوجل، مع بديل OSRM تلقائي
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "compute_route");
+            payload.put("origin_lat", origin.latitude);
+            payload.put("origin_lng", origin.longitude);
+            payload.put("dest_lat", dest.latitude);
+            payload.put("dest_lng", dest.longitude);
+            payload.put("mode", shortLocal ? "WALK" : "DRIVE");
+        } catch (JSONException e) {
+            fetchRouteViaOsrmFallback(origin, fromGps, dest, shortLocal, silentRecalc, reqSeq);
+            return;
+        }
+
+        sendBackendRequest(payload, false, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                if (isFinishing() || isDestroyed() || reqSeq != activeRouteRequestSeq) return;
+                if (json != null && json.optBoolean("ok", false)) {
+                    String encoded = json.optString("encoded_polyline", "").trim();
+                    List<LatLng> pts = decodeGooglePolyline(encoded);
+                    if (pts.size() >= 2) {
+                        double distM = json.optDouble("distance_m", 0);
+                        double durS = json.optDouble("duration_s", 0);
+                        List<RouteStep> parsedSteps = parseGoogleRouteSteps(json.optJSONArray("steps"), pts);
+                        applyComputedRouteOnUi(pts, parsedSteps, distM, durS, fromGps, dest, shortLocal, silentRecalc, reqSeq);
+                        return;
+                    }
+                }
+                fetchRouteViaOsrmFallback(origin, fromGps, dest, shortLocal, silentRecalc, reqSeq);
+            }
+
+            @Override
+            public void onError(String message) {
+                if (isFinishing() || isDestroyed() || reqSeq != activeRouteRequestSeq) return;
+                fetchRouteViaOsrmFallback(origin, fromGps, dest, shortLocal, silentRecalc, reqSeq);
+            }
+        });
+    }
+
+    private void fetchRouteViaOsrmFallback(@NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest,
+                                           boolean shortLocal, boolean silentRecalc, int reqSeq) {
         String primaryUrl;
         String fallbackUrl;
         if (shortLocal) {
@@ -2147,13 +2283,174 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     "https://routing.openstreetmap.de/routed-car/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&steps=true&alternatives=true",
                     origin.longitude, origin.latitude, dest.longitude, dest.latitude);
         }
+        executeOsrmRouteRequest(primaryUrl, fallbackUrl, origin, fromGps, dest, shortLocal, silentRecalc, reqSeq);
+    }
 
-        executeOsrmRouteRequest(primaryUrl, fallbackUrl, origin, fromGps, dest, shortLocal, silentRecalc);
+    private void applyComputedRouteOnUi(@NonNull List<LatLng> pts, @NonNull List<RouteStep> parsedSteps,
+                                        double distM, double durS, boolean fromGps, @NonNull LatLng dest,
+                                        boolean shortLocal, boolean silentRecalc, int reqSeq) {
+        if (isFinishing() || isDestroyed()) return;
+        if (reqSeq != activeRouteRequestSeq) return;
+        if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
+        activeRoutePoints.clear();
+        activeRoutePoints.addAll(pts);
+        liveNavRemainingPoints.clear();
+        activeRouteSteps.clear();
+        activeRouteSteps.addAll(parsedSteps);
+        activeRouteStepIndex = 0;
+        offRouteConsecutiveCount = 0;
+        long mins = Math.max(1L, Math.round(durS / 60.0));
+        String modeTag = shortLocal ? " • مشي" : " • سيارة";
+        lastPreviewRouteMeta = (fromGps ? "من موقعك • " : "من شبرامنت • ")
+                + ShabramantModelsAndUtils.formatDistance((float) distM)
+                + " • ~" + mins + " د" + modeTag;
+        redrawActiveRoutePolyline();
+        showRouteBannerCard();
+        if (!silentRecalc && !liveNavActive) {
+            fitRouteBounds(pts);
+            if (tvRouteMeta != null) {
+                tvRouteMeta.setText(lastPreviewRouteMeta);
+            }
+        } else if (liveNavActive) {
+            Location curLoc = getBestFreshUserLocation();
+            if (curLoc != null) {
+                RouteProjection proj = findNearestRouteProjection(curLoc);
+                updateTrimmedRoutePolyline(curLoc, proj);
+                updateLiveNavTurnGuidance(curLoc, proj, false);
+            } else {
+                showInitialTurnBanner();
+            }
+        }
+    }
+
+    private List<LatLng> decodeGooglePolyline(String encoded) {
+        List<LatLng> poly = new ArrayList<>();
+        if (encoded == null || encoded.isEmpty()) return poly;
+        int index = 0, len = encoded.length();
+        int lat = 0, lng = 0;
+        while (index < len) {
+            int b, shift = 0, result = 0;
+            do {
+                if (index >= len) return poly;
+                b = encoded.charAt(index++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+            } while (b >= 0x20);
+            int dlat = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            lat += dlat;
+
+            shift = 0;
+            result = 0;
+            do {
+                if (index >= len) return poly;
+                b = encoded.charAt(index++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+            } while (b >= 0x20);
+            int dlng = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            lng += dlng;
+
+            poly.add(new LatLng(lat / 1e5, lng / 1e5));
+        }
+        return poly;
+    }
+
+    private List<RouteStep> parseGoogleRouteSteps(JSONArray stepsArr, @NonNull List<LatLng> routePts) {
+        List<RouteStep> stepsOut = new ArrayList<>();
+        if (stepsArr == null || routePts.isEmpty()) return stepsOut;
+
+        int searchFrom = 0;
+        float[] tmp = new float[1];
+
+        for (int i = 0; i < stepsArr.length(); i++) {
+            JSONObject st = stepsArr.optJSONObject(i);
+            if (st == null || st.isNull("lat") || st.isNull("lng")) continue;
+            double sLat = st.optDouble("lat", Double.NaN);
+            double sLng = st.optDouble("lng", Double.NaN);
+            if (!ShabramantModelsAndUtils.isFiniteCompat(sLat) || !ShabramantModelsAndUtils.isFiniteCompat(sLng)) continue;
+
+            String maneuver = st.optString("maneuver", "").trim().toUpperCase(Locale.ROOT);
+            String rawAr = st.optString("instruction_ar", "").trim();
+            boolean isArrive = "ARRIVE".equals(maneuver);
+            String arrow = resolveGoogleManeuverArrow(maneuver);
+            String text = isArrive
+                    ? (activeRouteLabel.isEmpty() ? "الوصول إلى وجهتك" : ("الوصول إلى " + activeRouteLabel))
+                    : (!rawAr.isEmpty() ? rawAr : resolveGoogleManeuverFallbackAr(maneuver));
+            String stepType = isArrive ? "arrive" : maneuver.toLowerCase(Locale.ROOT);
+
+            LatLng stepLatLng = new LatLng(sLat, sLng);
+            RouteStep rs = new RouteStep(stepLatLng, stepType, text, arrow);
+
+            if (isArrive) {
+                rs.routePointIndex = routePts.size() - 1;
+            } else {
+                int bestIdx = searchFrom;
+                float bestDist = Float.MAX_VALUE;
+                boolean foundClose = false;
+                for (int pi = searchFrom; pi < routePts.size(); pi++) {
+                    LatLng rp = routePts.get(pi);
+                    Location.distanceBetween(stepLatLng.latitude, stepLatLng.longitude, rp.latitude, rp.longitude, tmp);
+                    if (tmp[0] < bestDist) {
+                        bestDist = tmp[0];
+                        bestIdx = pi;
+                        if (bestDist <= 25f) foundClose = true;
+                    } else if (foundClose && tmp[0] > 60f) {
+                        break;
+                    }
+                }
+                rs.routePointIndex = bestIdx;
+                searchFrom = bestIdx;
+            }
+            stepsOut.add(rs);
+        }
+        return stepsOut;
+    }
+
+    private String resolveGoogleManeuverArrow(@NonNull String maneuver) {
+        switch (maneuver) {
+            case "ARRIVE": return "🏁";
+            case "TURN_SHARP_RIGHT":
+            case "TURN_RIGHT": return "➡️";
+            case "TURN_SLIGHT_RIGHT":
+            case "RAMP_RIGHT":
+            case "FORK_RIGHT": return "↗️";
+            case "TURN_SHARP_LEFT":
+            case "TURN_LEFT": return "⬅️";
+            case "TURN_SLIGHT_LEFT":
+            case "RAMP_LEFT":
+            case "FORK_LEFT": return "↖️";
+            case "UTURN_LEFT":
+            case "UTURN_RIGHT": return "↩️";
+            case "ROUNDABOUT_LEFT":
+            case "ROUNDABOUT_RIGHT": return "🔄";
+            default: return "⬆️";
+        }
+    }
+
+    private String resolveGoogleManeuverFallbackAr(@NonNull String maneuver) {
+        switch (maneuver) {
+            case "TURN_SHARP_RIGHT": return "انعطف يميناً بحدة";
+            case "TURN_RIGHT": return "اتجه يميناً";
+            case "TURN_SLIGHT_RIGHT": return "الزم اليمين قليلاً";
+            case "RAMP_RIGHT": return "اسلك المخرج يميناً";
+            case "FORK_RIGHT": return "الزم اليمين عند التفرع";
+            case "TURN_SHARP_LEFT": return "انعطف يساراً بحدة";
+            case "TURN_LEFT": return "اتجه يساراً";
+            case "TURN_SLIGHT_LEFT": return "الزم اليسار قليلاً";
+            case "RAMP_LEFT": return "اسلك المخرج يساراً";
+            case "FORK_LEFT": return "الزم اليسار عند التفرع";
+            case "UTURN_LEFT":
+            case "UTURN_RIGHT": return "اعمل دوران للخلف";
+            case "ROUNDABOUT_LEFT":
+            case "ROUNDABOUT_RIGHT": return "ادخل الدوار";
+            case "MERGE": return "اندمج في الطريق";
+            default: return "استمر للأمام";
+        }
     }
 
     private void executeOsrmRouteRequest(@NonNull String url, String fallbackUrl,
                                          @NonNull LatLng origin, boolean fromGps, @NonNull LatLng dest,
-                                         boolean shortLocal, boolean silentRecalc) {
+                                         boolean shortLocal, boolean silentRecalc, int reqSeq) {
         okhttp3.Request req = new okhttp3.Request.Builder()
                 .url(url)
                 .header("User-Agent", "ShabramantLive/1.0 (Android)")
@@ -2163,9 +2460,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             @Override
             public void onFailure(@NonNull okhttp3.Call c, @NonNull java.io.IOException e) {
                 if (fallbackUrl != null) {
-                    executeOsrmRouteRequest(fallbackUrl, null, origin, fromGps, dest, false, silentRecalc);
+                    executeOsrmRouteRequest(fallbackUrl, null, origin, fromGps, dest, false, silentRecalc, reqSeq);
                 } else if (!silentRecalc) {
-                    runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+                    runOnUiThread(() -> {
+                        if (reqSeq == activeRouteRequestSeq) drawFallbackDirectRoute(origin, fromGps, dest);
+                    });
                 }
             }
 
@@ -2189,38 +2488,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                             }
                             List<RouteStep> parsedSteps = parseOsrmRouteSteps(bestRt, pts);
                             if (pts.size() >= 2) {
-                                runOnUiThread(() -> {
-                                    if (isFinishing() || isDestroyed()) return;
-                                    if (activeRouteDest == null || !activeRouteDest.equals(dest)) return;
-                                    activeRoutePoints.clear();
-                                    activeRoutePoints.addAll(pts);
-                                    liveNavRemainingPoints.clear();
-                                    activeRouteSteps.clear();
-                                    activeRouteSteps.addAll(parsedSteps);
-                                    activeRouteStepIndex = 0;
-                                    long mins = Math.max(1L, Math.round(durS / 60.0));
-                                    String modeTag = shortLocal ? " • أقصر مسار" : " • سيارة";
-                                    lastPreviewRouteMeta = (fromGps ? "من موقعك • " : "من شبرامنت • ")
-                                            + ShabramantModelsAndUtils.formatDistance((float) distM)
-                                            + " • ~" + mins + " د" + modeTag;
-                                    redrawActiveRoutePolyline();
-                                    showRouteBannerCard();
-                                    if (!silentRecalc && !liveNavActive) {
-                                        fitRouteBounds(pts);
-                                        if (tvRouteMeta != null) {
-                                            tvRouteMeta.setText(lastPreviewRouteMeta);
-                                        }
-                                    } else if (liveNavActive) {
-                                        Location curLoc = getBestFreshUserLocation();
-                                        if (curLoc != null) {
-                                            int idx = findNearestRoutePointIndex(curLoc);
-                                            updateTrimmedRoutePolyline(curLoc, idx);
-                                            updateLiveNavTurnGuidance(curLoc, idx, false);
-                                        } else {
-                                            showInitialTurnBanner();
-                                        }
-                                    }
-                                });
+                                runOnUiThread(() -> applyComputedRouteOnUi(
+                                        pts, parsedSteps, distM, durS, fromGps, dest, shortLocal, silentRecalc, reqSeq));
                                 return;
                             }
                         }
@@ -2228,9 +2497,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 } catch (Exception ignored) {}
 
                 if (fallbackUrl != null) {
-                    executeOsrmRouteRequest(fallbackUrl, null, origin, fromGps, dest, false, silentRecalc);
+                    executeOsrmRouteRequest(fallbackUrl, null, origin, fromGps, dest, false, silentRecalc, reqSeq);
                 } else if (!silentRecalc) {
-                    runOnUiThread(() -> drawFallbackDirectRoute(origin, fromGps, dest));
+                    runOnUiThread(() -> {
+                        if (reqSeq == activeRouteRequestSeq) drawFallbackDirectRoute(origin, fromGps, dest);
+                    });
                 }
             }
         });
@@ -2444,11 +2715,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         showRouteBannerCard();
         startLiveNavLocationUpdates();
 
+        offRouteConsecutiveCount = 0;
         Location initLoc = getBestFreshUserLocation();
         if (initLoc != null) {
-            int idx = findNearestRoutePointIndex(initLoc);
-            updateTrimmedRoutePolyline(initLoc, idx);
-            updateLiveNavTurnGuidance(initLoc, idx, false);
+            RouteProjection initProj = findNearestRouteProjection(initLoc);
+            updateTrimmedRoutePolyline(initLoc, initProj);
+            updateLiveNavTurnGuidance(initLoc, initProj, false);
             updateLiveNavCamera(initLoc);
         } else if (fusedLocationClient != null) {
             try {
@@ -2485,6 +2757,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         boolean wasActive = liveNavActive;
         liveNavActive = false;
         liveNavCameraFollow = true;
+        offRouteConsecutiveCount = 0;
         liveNavRemainingPoints.clear();
         stopLiveNavLocationUpdates();
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -2547,6 +2820,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void onLiveNavLocationUpdate(@NonNull Location loc) {
         if (!liveNavActive || activeRouteDest == null || isFinishing() || isDestroyed()) return;
+        // تجاهل قفزات GPS الضعيفة التي تشوه الموقع على الطريق
+        if (loc.hasAccuracy() && loc.getAccuracy() > 45f) return;
         userLocation = loc;
 
         float[] directRes = new float[1];
@@ -2554,21 +2829,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 activeRouteDest.latitude, activeRouteDest.longitude, directRes);
         float directDistM = directRes[0];
 
-        int nearestIdx = findNearestRoutePointIndex(loc);
-        float distToRouteM = Float.MAX_VALUE;
+        RouteProjection proj = findNearestRouteProjection(loc);
+        float distToRouteM = proj != null ? proj.distanceMeters : Float.MAX_VALUE;
         float remainingM = directDistM;
-        if (nearestIdx >= 0 && activeRoutePoints.size() >= 2) {
-            float[] tmp = new float[1];
-            LatLng nearestPt = activeRoutePoints.get(nearestIdx);
-            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
-                    nearestPt.latitude, nearestPt.longitude, tmp);
-            distToRouteM = tmp[0];
-
+        if (proj != null && activeRoutePoints.size() >= 2) {
             // مسح الجزء المقطوع من الخط الأزرق خلف المستخدم بسلاسة وبدون وميض
-            updateTrimmedRoutePolyline(loc, nearestIdx);
+            updateTrimmedRoutePolyline(loc, proj);
 
-            float sumM = distToRouteM;
-            for (int i = nearestIdx; i < activeRoutePoints.size() - 1; i++) {
+            float[] tmp = new float[1];
+            LatLng nextVertex = activeRoutePoints.get(proj.segmentIndex + 1);
+            Location.distanceBetween(proj.snappedPoint.latitude, proj.snappedPoint.longitude,
+                    nextVertex.latitude, nextVertex.longitude, tmp);
+            float sumM = tmp[0] + (distToRouteM > 35f ? distToRouteM : 0f);
+            for (int i = proj.segmentIndex + 1; i < activeRoutePoints.size() - 1; i++) {
                 LatLng a = activeRoutePoints.get(i);
                 LatLng b = activeRoutePoints.get(i + 1);
                 Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, tmp);
@@ -2578,17 +2851,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
 
         // تحديث التوجيه النصي والصوتي للمنعطف القادم
-        updateLiveNavTurnGuidance(loc, nearestIdx, true);
+        updateLiveNavTurnGuidance(loc, proj, true);
 
-        // إعادة حساب المسار تلقائياً عبر OSRM المجاني إذا ابتعد المستخدم أكثر من 70 متراً عن الخط
+        // إعادة حساب المسار تلقائياً فقط بعد قراءتين متتاليتين مؤكدتين خارج المسار
+        if (distToRouteM > 55f && directDistM > 35f && (!loc.hasAccuracy() || loc.getAccuracy() <= 30f)) {
+            offRouteConsecutiveCount++;
+        } else if (distToRouteM <= 40f) {
+            offRouteConsecutiveCount = 0;
+        }
         long nowElapsed = SystemClock.elapsedRealtime();
-        if (distToRouteM > 70f && directDistM > 40f && (nowElapsed - lastRouteRecalcElapsedMs) > 15000L) {
+        if (offRouteConsecutiveCount >= 2 && (nowElapsed - lastRouteRecalcElapsedMs) > 12000L) {
+            offRouteConsecutiveCount = 0;
             lastRouteRecalcElapsedMs = nowElapsed;
             fetchAndDrawRoute(new LatLng(loc.getLatitude(), loc.getLongitude()), true,
                     activeRouteDest, activeRouteLabel, activeRouteExternalMaps, true);
         }
 
-        float fallbackSpeed = activeRouteShortLocalMode ? 1.4f : 6.0f;
+        float fallbackSpeed = activeRouteShortLocalMode ? 1.4f : 7.5f;
         float speedMs = (loc.hasSpeed() && loc.getSpeed() >= 1.2f) ? loc.getSpeed() : fallbackSpeed;
         long etaMin = Math.max(1L, Math.round((remainingM / speedMs) / 60.0));
         String distText = ShabramantModelsAndUtils.formatDistance(remainingM);
@@ -2614,23 +2893,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private void updateTrimmedRoutePolyline(@NonNull Location loc, int nearestIdx) {
-        if (nearestIdx < 0 || activeRoutePoints.size() < 2) return;
-        int startVertex = nearestIdx;
-        if (nearestIdx + 1 < activeRoutePoints.size()) {
-            LatLng curPt = activeRoutePoints.get(nearestIdx);
-            LatLng nextPt = activeRoutePoints.get(nearestIdx + 1);
-            float[] dUserNext = new float[1];
-            float[] dSeg = new float[1];
-            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), nextPt.latitude, nextPt.longitude, dUserNext);
-            Location.distanceBetween(curPt.latitude, curPt.longitude, nextPt.latitude, nextPt.longitude, dSeg);
-            if (dUserNext[0] < dSeg[0]) {
-                startVertex = nearestIdx + 1;
-            }
-        }
+    private void updateTrimmedRoutePolyline(@NonNull Location loc, RouteProjection proj) {
+        if (proj == null || activeRoutePoints.size() < 2) return;
+        LatLng startPt = proj.distanceMeters <= 35f
+                ? proj.snappedPoint
+                : new LatLng(loc.getLatitude(), loc.getLongitude());
         liveNavRemainingPoints.clear();
-        liveNavRemainingPoints.add(new LatLng(loc.getLatitude(), loc.getLongitude()));
-        for (int i = startVertex; i < activeRoutePoints.size(); i++) {
+        liveNavRemainingPoints.add(startPt);
+        for (int i = proj.segmentIndex + 1; i < activeRoutePoints.size(); i++) {
             liveNavRemainingPoints.add(activeRoutePoints.get(i));
         }
         if (liveNavRemainingPoints.size() >= 2) {
@@ -2643,23 +2913,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private void updateLiveNavTurnGuidance(@NonNull Location loc, int nearestIdx, boolean allowVoice) {
+    private void updateLiveNavTurnGuidance(@NonNull Location loc, RouteProjection proj, boolean allowVoice) {
         if (tvRouteTitle == null) return;
         if (activeRouteSteps.isEmpty()) {
             showInitialTurnBanner();
             return;
         }
 
+        int currentSegIdx = proj != null ? proj.segmentIndex : -1;
         float[] tmp = new float[1];
         // تخطي المنعطفات التي عبرها المستخدم بالفعل مع الإبقاء على خطوة الوصول الأخيرة
         while (activeRouteStepIndex < activeRouteSteps.size() - 1) {
             RouteStep curStep = activeRouteSteps.get(activeRouteStepIndex);
-            boolean passedByIndex = nearestIdx >= 0 && curStep.routePointIndex >= 0
-                    && nearestIdx > curStep.routePointIndex;
+            boolean passedByIndex = currentSegIdx >= 0 && curStep.routePointIndex >= 0
+                    && currentSegIdx > curStep.routePointIndex;
+            boolean passedJustAfterVertex = false;
+            if (proj != null && currentSegIdx == curStep.routePointIndex) {
+                Location.distanceBetween(proj.snappedPoint.latitude, proj.snappedPoint.longitude,
+                        curStep.location.latitude, curStep.location.longitude, tmp);
+                passedJustAfterVertex = tmp[0] > 12f;
+            }
             Location.distanceBetween(loc.getLatitude(), loc.getLongitude(),
                     curStep.location.latitude, curStep.location.longitude, tmp);
-            boolean passedClose = curStep.announcedNear && tmp[0] < 22f;
-            if (passedByIndex || passedClose) {
+            boolean passedClose = curStep.announcedNear && tmp[0] < 20f;
+            if (passedByIndex || passedJustAfterVertex || passedClose) {
                 activeRouteStepIndex++;
             } else {
                 break;
@@ -2669,13 +2946,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (activeRouteStepIndex >= activeRouteSteps.size()) return;
         RouteStep step = activeRouteSteps.get(activeRouteStepIndex);
 
-        // حساب المسافة الفعلية على المسار حتى المنعطف القادم
+        // حساب المسافة الفعلية على المسار حتى المنعطف القادم بدقة القطع المستقيمة
         float distToStepM;
-        if (nearestIdx >= 0 && step.routePointIndex >= nearestIdx && step.routePointIndex < activeRoutePoints.size()) {
-            LatLng p0 = activeRoutePoints.get(nearestIdx);
-            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p0.latitude, p0.longitude, tmp);
+        if (proj != null && step.routePointIndex > currentSegIdx && step.routePointIndex < activeRoutePoints.size()) {
+            LatLng nextVertex = activeRoutePoints.get(currentSegIdx + 1);
+            Location.distanceBetween(proj.snappedPoint.latitude, proj.snappedPoint.longitude,
+                    nextVertex.latitude, nextVertex.longitude, tmp);
             float sum = tmp[0];
-            for (int i = nearestIdx; i < step.routePointIndex; i++) {
+            for (int i = currentSegIdx + 1; i < step.routePointIndex; i++) {
                 LatLng a = activeRoutePoints.get(i);
                 LatLng b = activeRoutePoints.get(i + 1);
                 Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, tmp);
@@ -2710,40 +2988,65 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
-    private int findNearestRoutePointIndex(@NonNull Location loc) {
-        if (activeRoutePoints.isEmpty()) return -1;
-        int bestIdx = 0;
+    private RouteProjection findNearestRouteProjection(@NonNull Location loc) {
+        if (activeRoutePoints.size() < 2) return null;
+        int bestSeg = 0;
+        LatLng bestSnap = activeRoutePoints.get(0);
         float bestDist = Float.MAX_VALUE;
-        float[] res = new float[1];
-        for (int i = 0; i < activeRoutePoints.size(); i++) {
-            LatLng p = activeRoutePoints.get(i);
-            Location.distanceBetween(loc.getLatitude(), loc.getLongitude(), p.latitude, p.longitude, res);
-            if (res[0] < bestDist) {
-                bestDist = res[0];
-                bestIdx = i;
+        float[] tmp = new float[1];
+        double pLat = loc.getLatitude();
+        double pLng = loc.getLongitude();
+
+        for (int i = 0; i < activeRoutePoints.size() - 1; i++) {
+            LatLng a = activeRoutePoints.get(i);
+            LatLng b = activeRoutePoints.get(i + 1);
+            double latScale = 111320.0;
+            double lngScale = 111320.0 * Math.cos(Math.toRadians(a.latitude));
+            double abx = (b.longitude - a.longitude) * lngScale;
+            double aby = (b.latitude - a.latitude) * latScale;
+            double apx = (pLng - a.longitude) * lngScale;
+            double apy = (pLat - a.latitude) * latScale;
+            double abLenSq = abx * abx + aby * aby;
+            double t = abLenSq > 1e-6 ? ((apx * abx + apy * aby) / abLenSq) : 0.0;
+            if (t < 0.0) t = 0.0;
+            else if (t > 1.0) t = 1.0;
+
+            double projLat = a.latitude + t * (b.latitude - a.latitude);
+            double projLng = a.longitude + t * (b.longitude - a.longitude);
+            Location.distanceBetween(pLat, pLng, projLat, projLng, tmp);
+            if (tmp[0] < bestDist) {
+                bestDist = tmp[0];
+                bestSeg = i;
+                bestSnap = new LatLng(projLat, projLng);
             }
         }
-        return bestIdx;
+        return new RouteProjection(bestSeg, bestSnap, bestDist);
     }
 
     private void updateLiveNavCamera(@NonNull Location loc) {
         if (googleMap == null) return;
+        RouteProjection proj = findNearestRouteProjection(loc);
+        LatLng camTarget = (proj != null && proj.distanceMeters <= 35f)
+                ? proj.snappedPoint
+                : new LatLng(loc.getLatitude(), loc.getLongitude());
         float bearing = googleMap.getCameraPosition().bearing;
         if (loc.hasBearing() && loc.getSpeed() > 0.8f) {
             bearing = loc.getBearing();
-        } else {
-            int idx = findNearestRoutePointIndex(loc);
-            if (idx >= 0 && idx + 1 < activeRoutePoints.size()) {
-                LatLng nextPt = activeRoutePoints.get(Math.min(idx + 2, activeRoutePoints.size() - 1));
-                Location targetLoc = new Location("route");
-                targetLoc.setLatitude(nextPt.latitude);
-                targetLoc.setLongitude(nextPt.longitude);
-                bearing = loc.bearingTo(targetLoc);
+        } else if (proj != null && proj.segmentIndex + 1 < activeRoutePoints.size()) {
+            LatLng nextPt = activeRoutePoints.get(Math.min(proj.segmentIndex + 1, activeRoutePoints.size() - 1));
+            Location fromLoc = new Location("route");
+            fromLoc.setLatitude(camTarget.latitude);
+            fromLoc.setLongitude(camTarget.longitude);
+            Location targetLoc = new Location("route");
+            targetLoc.setLatitude(nextPt.latitude);
+            targetLoc.setLongitude(nextPt.longitude);
+            if (fromLoc.distanceTo(targetLoc) > 2f) {
+                bearing = fromLoc.bearingTo(targetLoc);
                 if (bearing < 0f) bearing += 360f;
             }
         }
         CameraPosition navPos = new CameraPosition.Builder()
-                .target(new LatLng(loc.getLatitude(), loc.getLongitude()))
+                .target(camTarget)
                 .zoom(18f)
                 .tilt(50f)
                 .bearing(bearing)
@@ -2754,6 +3057,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void redrawActiveRoutePolyline() {
         if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
+        if (activeRouteTailPolyline != null) { activeRouteTailPolyline.remove(); activeRouteTailPolyline = null; }
         List<LatLng> drawPts = (liveNavActive && liveNavRemainingPoints.size() >= 2)
                 ? liveNavRemainingPoints : activeRoutePoints;
         if (googleMap == null || drawPts.size() < 2) return;
@@ -2778,6 +3082,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 .endCap(new com.google.android.gms.maps.model.RoundCap())
                 .jointType(com.google.android.gms.maps.model.JointType.ROUND)
                 .zIndex(20f));
+        if (activeRouteDest != null && !drawPts.isEmpty()) {
+            LatLng lastRoutePt = drawPts.get(drawPts.size() - 1);
+            float[] gap = new float[1];
+            Location.distanceBetween(
+                    lastRoutePt.latitude, lastRoutePt.longitude,
+                    activeRouteDest.latitude, activeRouteDest.longitude, gap);
+            if (gap[0] > 15f) {
+                activeRouteTailPolyline = googleMap.addPolyline(new com.google.android.gms.maps.model.PolylineOptions()
+                        .add(lastRoutePt, activeRouteDest)
+                        .width(dp(4))
+                        .color(Color.parseColor(darkMap ? "#F87171" : "#EF4444"))
+                        .pattern(java.util.Arrays.asList(
+                                new com.google.android.gms.maps.model.Dot(),
+                                new com.google.android.gms.maps.model.Gap(dp(6))))
+                        .zIndex(21f));
+            }
+        }
         if (activeRouteDest != null && routeBannerCard != null && routeBannerCard.getVisibility() != View.VISIBLE) {
             showRouteBannerCard();
         }
@@ -2878,9 +3199,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     private void clearInAppRoute() {
+        activeRouteRequestSeq++;
         stopLiveNavigation(false);
         if (activeRouteOutlinePolyline != null) { activeRouteOutlinePolyline.remove(); activeRouteOutlinePolyline = null; }
         if (activeRoutePolyline != null) { activeRoutePolyline.remove(); activeRoutePolyline = null; }
+        if (activeRouteTailPolyline != null) { activeRouteTailPolyline.remove(); activeRouteTailPolyline = null; }
         activeRoutePoints.clear();
         liveNavRemainingPoints.clear();
         activeRouteSteps.clear();
@@ -3228,18 +3551,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (!hasLocationPermission()) return null;
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (lm == null) return null;
-        Location best = null;
         try {
             Location gps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             Location net = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-            if (gps != null && net != null) {
-                best = gps.getTime() >= net.getTime() ? gps : net;
-            } else {
-                best = gps != null ? gps : net;
-            }
+            return chooseBetterLocation(gps, net);
         } catch (SecurityException ignored) {
+            return null;
         }
-        return best;
+    }
+
+    private Location chooseBetterLocation(Location a, Location b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        long now = System.currentTimeMillis();
+        long ageA = Math.max(0L, now - a.getTime());
+        long ageB = Math.max(0L, now - b.getTime());
+        float accA = a.hasAccuracy() ? a.getAccuracy() : 200f;
+        float accB = b.hasAccuracy() ? b.getAccuracy() : 200f;
+        boolean aFresh = ageA <= 120_000L;
+        boolean bFresh = ageB <= 120_000L;
+        if (aFresh && !bFresh && accA <= 100f) return a;
+        if (bFresh && !aFresh && accB <= 100f) return b;
+        if (accA + 25f < accB && ageA <= 300_000L) return a;
+        if (accB + 25f < accA && ageB <= 300_000L) return b;
+        return a.getTime() >= b.getTime() ? a : b;
     }
 
     private float distanceMetersFromUser(LatLng target) {
