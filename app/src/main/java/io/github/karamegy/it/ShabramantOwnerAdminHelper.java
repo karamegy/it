@@ -1643,6 +1643,17 @@ public class ShabramantOwnerAdminHelper {
         btnAddRep.setOnClickListener(v -> dynamicHelper.openAdminSectionItemForm("city_reports", "بلاغات المواطنين", null));
         box.addView(btnAddRep);
 
+        if (callbacks.hasAdminPermission("config") || callbacks.hasAdminPermission("reports")) {
+            MaterialButton btnRepTypes = ShabramantModelsAndUtils.createActionButton(
+                    activity, "إدارة أنواع وتصنيفات البلاغات (مياه، كهرباء...)", "#DBEAFE", "#1E40AF");
+            LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+            rtLp.setMargins(0, 0, 0, dp(12));
+            btnRepTypes.setLayoutParams(rtLp);
+            btnRepTypes.setOnClickListener(v -> dynamicHelper.openAdminReportTypes());
+            box.addView(btnRepTypes);
+        }
+
         if (cachedAdminReports.isEmpty()) {
             TextView tv = new TextView(activity);
             tv.setText("لا توجد بلاغات مسجلة حالياً.");
@@ -1909,6 +1920,12 @@ public class ShabramantOwnerAdminHelper {
                 "إدارة تصنيفات البورصة مثل الأعلاف والحبوب والدواجن ومواد البناء",
                 "أقسام البورصة", "#E1F5EE", "#0F6E56",
                 () -> dynamicHelper.openAdminCategories("market")));
+
+        box.addView(createAdminHubCard(
+                "أنواع وتصنيفات البلاغات (مياه، كهرباء...)",
+                "إضافة أو تعديل أو إخفاء أنواع بلاغات المواطنين التي تظهر في نموذج البلاغ ولوحة الإدارة",
+                "أنواع البلاغات", "#DBEAFE", "#1E40AF",
+                () -> dynamicHelper.openAdminReportTypes()));
 
         box.addView(createAdminHubCard(
                 "أقسام المجتمع والمشاركات (Custom Sections)",
