@@ -7,8 +7,8 @@ on:
 
 env:
   APP_PACKAGE: io.github.karamegy.it
-  VERSION_CODE: '8007'
-  VERSION_NAME: '8.0.0.7'
+  VERSION_CODE: '8008'
+  VERSION_NAME: '8.0.0.8'
   MIN_SDK: '24'
   COMPILE_SDK: '36'
   TARGET_SDK: '36'

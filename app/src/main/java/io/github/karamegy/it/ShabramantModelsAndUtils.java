@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import org.json.JSONArray;
@@ -40,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -52,6 +54,8 @@ public final class ShabramantModelsAndUtils {
     public static final LatLng SHABRAMANT_CENTER = new LatLng(29.945, 31.186);
     public static final String KEY_FAVORITES = "favorite_service_ids";
     public static final String KEY_FAVORITE_PLACES_JSON = "favorite_places_json";
+    private static final String PRODUCT_IMAGES_PREFS = "shabramant_product_images_cache";
+    private static final String COL_PRODUCT_IMAGES = "service_product_images";
 
     private ShabramantModelsAndUtils() {
     }
@@ -60,11 +64,17 @@ public final class ShabramantModelsAndUtils {
         public final String name;
         public final String price;
         public final String unit;
+        public final String imageUrl;
 
         public ProductEntry(String name, String price, String unit) {
+            this(name, price, unit, "");
+        }
+
+        public ProductEntry(String name, String price, String unit, String imageUrl) {
             this.name = name == null ? "" : name.trim();
             this.price = price == null ? "" : price.trim();
             this.unit = unit == null ? "" : unit.trim();
+            this.imageUrl = imageUrl == null ? "" : imageUrl.trim();
         }
 
         public String formattedPriceTag() {
@@ -249,7 +259,11 @@ public final class ShabramantModelsAndUtils {
                     String pName = firstNonEmpty(optCleanString(o, "name"), optCleanString(o, "title"));
                     String pPrice = o.isNull("price") ? "" : formatPriceValue(o.opt("price"));
                     String pUnit = optCleanString(o, "unit");
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
+                    String pImg = firstNonEmpty(
+                            optCleanString(o, "imageUrl"),
+                            optCleanString(o, "image_url"),
+                            optCleanString(o, "image"));
+                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit, pImg));
                 } else if (entry instanceof String) {
                     addProductLine(list, (String) entry);
                 }
@@ -262,10 +276,14 @@ public final class ShabramantModelsAndUtils {
                     Object n = map.containsKey("name") ? map.get("name") : map.get("title");
                     Object p = map.get("price");
                     Object u = map.get("unit");
+                    Object imgObj = map.containsKey("imageUrl") ? map.get("imageUrl")
+                            : (map.containsKey("image_url") ? map.get("image_url") : map.get("image"));
                     String pName = n == null ? "" : String.valueOf(n).trim();
                     String pPrice = formatPriceValue(p);
                     String pUnit = u == null ? "" : String.valueOf(u).trim();
-                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit));
+                    String pImg = imgObj == null ? "" : String.valueOf(imgObj).trim();
+                    if ("null".equalsIgnoreCase(pImg)) pImg = "";
+                    if (!pName.isEmpty()) list.add(new ProductEntry(pName, pPrice, pUnit, pImg));
                 } else if (entry != null) {
                     addProductLine(list, String.valueOf(entry));
                 }
@@ -277,6 +295,123 @@ public final class ShabramantModelsAndUtils {
             }
         }
         return list;
+    }
+
+    public interface ProductImageMapCallback {
+        void onLoaded(@NonNull Map<String, String> imageMap);
+    }
+
+    public static String normalizeProductKey(String productName) {
+        return productName == null ? "" : productName.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public static void saveProductImagesLocally(@NonNull Context ctx,
+                                                @NonNull String serviceId,
+                                                @NonNull List<ProductEntry> items) {
+        if (serviceId.trim().isEmpty()) return;
+        JSONObject obj = new JSONObject();
+        for (ProductEntry p : items) {
+            String k = normalizeProductKey(p.name);
+            if (!k.isEmpty() && !p.imageUrl.isEmpty()) {
+                try { obj.put(k, p.imageUrl); } catch (JSONException ignored) {}
+            }
+        }
+        ctx.getApplicationContext()
+                .getSharedPreferences(PRODUCT_IMAGES_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString("svc_" + serviceId.trim(), obj.toString())
+                .apply();
+    }
+
+    public static Map<String, String> readLocalProductImages(@NonNull Context ctx, @NonNull String serviceId) {
+        Map<String, String> map = new HashMap<>();
+        if (serviceId.trim().isEmpty()) return map;
+        String raw = ctx.getApplicationContext()
+                .getSharedPreferences(PRODUCT_IMAGES_PREFS, Context.MODE_PRIVATE)
+                .getString("svc_" + serviceId.trim(), "");
+        if (raw.isEmpty()) return map;
+        try {
+            JSONObject obj = new JSONObject(raw);
+            JSONArray names = obj.names();
+            if (names != null) {
+                for (int i = 0; i < names.length(); i++) {
+                    String k = names.optString(i, "");
+                    String v = obj.optString(k, "").trim();
+                    if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
+    }
+
+    public static String resolveProductImageUrl(@NonNull ProductEntry p, Map<String, String> fallbackMap) {
+        if (p != null && !p.imageUrl.isEmpty()) return p.imageUrl;
+        if (p == null || fallbackMap == null || fallbackMap.isEmpty()) return "";
+        String url = fallbackMap.get(normalizeProductKey(p.name));
+        return url == null ? "" : url.trim();
+    }
+
+    public static void syncProductImagesToCloud(@NonNull Context ctx,
+                                                @NonNull String serviceId,
+                                                @NonNull List<ProductEntry> items) {
+        if (serviceId.trim().isEmpty()) return;
+        saveProductImagesLocally(ctx, serviceId, items);
+        Map<String, String> imgMap = new HashMap<>();
+        for (ProductEntry p : items) {
+            String k = normalizeProductKey(p.name);
+            if (!k.isEmpty() && !p.imageUrl.isEmpty()) {
+                imgMap.put(k, p.imageUrl);
+            }
+        }
+        try {
+            Map<String, Object> doc = new HashMap<>();
+            doc.put("images", imgMap);
+            doc.put("updatedAtMs", System.currentTimeMillis());
+            FirebaseFirestore.getInstance()
+                    .collection(COL_PRODUCT_IMAGES)
+                    .document(serviceId.trim())
+                    .set(doc);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void fetchProductImagesFromCloud(@NonNull Context ctx,
+                                                   @NonNull String serviceId,
+                                                   @NonNull ProductImageMapCallback cb) {
+        if (serviceId.trim().isEmpty()) return;
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection(COL_PRODUCT_IMAGES)
+                    .document(serviceId.trim())
+                    .get()
+                    .addOnSuccessListener(doc -> {
+                        if (doc == null || !doc.exists()) return;
+                        Object raw = doc.get("images");
+                        if (!(raw instanceof Map)) return;
+                        Map<?, ?> rawMap = (Map<?, ?>) raw;
+                        Map<String, String> parsed = new HashMap<>();
+                        JSONObject localJson = new JSONObject();
+                        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                            String k = entry.getKey() == null ? "" : String.valueOf(entry.getKey()).trim();
+                            String v = entry.getValue() == null ? "" : String.valueOf(entry.getValue()).trim();
+                            if (!k.isEmpty() && !v.isEmpty()) {
+                                parsed.put(k, v);
+                                try { localJson.put(k, v); } catch (JSONException ignored) {}
+                            }
+                        }
+                        ctx.getApplicationContext()
+                                .getSharedPreferences(PRODUCT_IMAGES_PREFS, Context.MODE_PRIVATE)
+                                .edit()
+                                .putString("svc_" + serviceId.trim(), localJson.toString())
+                                .apply();
+                        cb.onLoaded(parsed);
+                    })
+                    .addOnFailureListener(e -> {
+                        // استمرار صامت بالصور المحلية والمباشرة
+                    });
+        } catch (Throwable ignored) {
+        }
     }
 
     public static String formatPriceValue(Object p) {
@@ -360,6 +495,7 @@ public final class ShabramantModelsAndUtils {
                     pObj.put("name", p.name);
                     pObj.put("price", p.price);
                     pObj.put("unit", p.unit);
+                    if (!p.imageUrl.isEmpty()) pObj.put("imageUrl", p.imageUrl);
                     pArr.put(pObj);
                 }
                 obj.put("products", pArr);

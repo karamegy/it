@@ -627,6 +627,7 @@ public final class ShabramantCityHubHelper {
                     po.put("name", p.name);
                     po.put("price", p.price);
                     po.put("unit", p.unit);
+                    if (!p.imageUrl.isEmpty()) po.put("imageUrl", p.imageUrl);
                     pArr.put(po);
                 }
                 o.put("products", pArr);
@@ -670,7 +671,11 @@ public final class ShabramantCityHubHelper {
                     for (int j = 0; j < pArr.length(); j++) {
                         JSONObject po = pArr.optJSONObject(j);
                         if (po != null) {
-                            prods.add(new ProductEntry(po.optString("name"), po.optString("price"), po.optString("unit")));
+                            prods.add(new ProductEntry(
+                                    po.optString("name"),
+                                    po.optString("price"),
+                                    po.optString("unit"),
+                                    po.optString("imageUrl")));
                         }
                     }
                 }

@@ -50,10 +50,12 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class ShabramantOwnerAdminHelper {
 
@@ -151,15 +153,21 @@ public class ShabramantOwnerAdminHelper {
     private String pendingImageUploadType = "logo";
     private EditText pendingLogoUrlInput;
     private EditText pendingCoverUrlInput;
+    private EditText pendingProductUrlInput;
     private ImageView pendingLogoPreview;
     private ImageView pendingCoverPreview;
+    private ImageView pendingProductPreview;
     private TextView pendingLogoStatus;
     private TextView pendingCoverStatus;
+    private TextView pendingProductStatus;
     private MaterialButton pendingPickLogoBtn;
     private MaterialButton pendingPickCoverBtn;
+    private MaterialButton pendingPickProductBtn;
     private String pendingLogoSavedUrl = "";
     private String pendingCoverSavedUrl = "";
+    private String pendingProductSavedUrl = "";
     private AlertDialog activeBusinessFormDialog;
+    private AlertDialog activeSingleProductDialog;
     private int activeImageUploads = 0;
 
     // حالة لوحة الإدارة الاحترافية (BottomSheet)
@@ -194,12 +202,30 @@ public class ShabramantOwnerAdminHelper {
 
     public void onImagePicked(Uri uri) {
         if (uri == null) return;
-        boolean isLogo = "logo".equals(pendingImageUploadType);
-        EditText targetInput = isLogo ? pendingLogoUrlInput : pendingCoverUrlInput;
-        ImageView targetPreview = isLogo ? pendingLogoPreview : pendingCoverPreview;
-        TextView targetStatus = isLogo ? pendingLogoStatus : pendingCoverStatus;
-        MaterialButton pickBtn = isLogo ? pendingPickLogoBtn : pendingPickCoverBtn;
-        String fallbackUrl = isLogo ? pendingLogoSavedUrl : pendingCoverSavedUrl;
+        EditText targetInput;
+        ImageView targetPreview;
+        TextView targetStatus;
+        MaterialButton pickBtn;
+        String fallbackUrl;
+        if ("product".equals(pendingImageUploadType)) {
+            targetInput = pendingProductUrlInput;
+            targetPreview = pendingProductPreview;
+            targetStatus = pendingProductStatus;
+            pickBtn = pendingPickProductBtn;
+            fallbackUrl = pendingProductSavedUrl;
+        } else if ("logo".equals(pendingImageUploadType)) {
+            targetInput = pendingLogoUrlInput;
+            targetPreview = pendingLogoPreview;
+            targetStatus = pendingLogoStatus;
+            pickBtn = pendingPickLogoBtn;
+            fallbackUrl = pendingLogoSavedUrl;
+        } else {
+            targetInput = pendingCoverUrlInput;
+            targetPreview = pendingCoverPreview;
+            targetStatus = pendingCoverStatus;
+            pickBtn = pendingPickCoverBtn;
+            fallbackUrl = pendingCoverSavedUrl;
+        }
         if (targetInput == null || targetPreview == null) {
             toast("تم إعادة تحميل الشاشة — افتح التعديل واختر الصورة مرة أخرى");
             return;
@@ -487,7 +513,13 @@ public class ShabramantOwnerAdminHelper {
         if (biz == null || activity.isFinishing() || activity.isDestroyed()) return;
         boolean isBizAdmin = callbacks.hasAdminPermission("businesses");
         boolean canEdit = isBizAdmin || ("approved".equals(biz.status) && biz.verified) || "rejected".equals(biz.status);
-        final List<ProductEntry> items = new ArrayList<>(biz.products);
+        final Map<String, String> localImgMap = ShabramantModelsAndUtils.readLocalProductImages(activity, biz.id);
+        final List<ProductEntry> items = new ArrayList<>();
+        for (ProductEntry rawP : biz.products) {
+            String resolved = ShabramantModelsAndUtils.resolveProductImageUrl(rawP, localImgMap);
+            items.add(new ProductEntry(rawP.name, rawP.price, rawP.unit, resolved));
+        }
+        final Set<String> clearedPhotoKeys = new HashSet<>();
 
         ScrollView scroll = new ScrollView(activity);
         LinearLayout box = new LinearLayout(activity);
@@ -495,7 +527,7 @@ public class ShabramantOwnerAdminHelper {
         scroll.addView(box);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setText("أضف منتجاتك وأسعارك بشكل منظم لتظهر في بروفايلك العام ونتائج البحث الصوتي لـ Gemini.");
+        tvSub.setText("أضف منتجاتك وأسعارك وصورها بشكل منظم لتظهر في بروفايلك العام ونتائج البحث الصوتي لـ Gemini.");
         tvSub.setTextSize(12.5f); tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
         tvSub.setPadding(0, 0, 0, dp(10)); box.addView(tvSub);
 
@@ -522,7 +554,26 @@ public class ShabramantOwnerAdminHelper {
                 lp.bottomMargin = dp(8); c.setLayoutParams(lp); c.setRadius(dp(12)); c.setCardElevation(dp(1));
                 ShabramantModelsAndUtils.applyCardTheme(activity, c);
                 LinearLayout row = new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(8), dp(12), dp(8));
+                row.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+                if (!p.imageUrl.isEmpty()) {
+                    MaterialCardView thumbCard = new MaterialCardView(activity);
+                    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    tLp.setMarginEnd(dp(10));
+                    thumbCard.setLayoutParams(tLp);
+                    thumbCard.setRadius(dp(10));
+                    thumbCard.setCardElevation(0f);
+                    thumbCard.setStrokeWidth(dp(1));
+                    thumbCard.setStrokeColor(ShabramantModelsAndUtils.isNightMode(activity)
+                            ? Color.parseColor("#334155") : Color.parseColor("#CBD5E1"));
+                    ImageView ivThumb = new ImageView(activity);
+                    ivThumb.setLayoutParams(new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                    ivThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    Glide.with(activity).load(p.imageUrl).centerCrop().into(ivThumb);
+                    thumbCard.addView(ivThumb);
+                    row.addView(thumbCard);
+                }
 
                 LinearLayout col = new LinearLayout(activity); col.setOrientation(LinearLayout.VERTICAL);
                 col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -536,7 +587,14 @@ public class ShabramantOwnerAdminHelper {
                 row.addView(col);
                 if (canEdit) {
                     MaterialButton be = ShabramantModelsAndUtils.createActionButton(activity, "تعديل", "#D3E3FD", "#041E49");
-                    be.setOnClickListener(v -> showSingleProductDialog(p, updated -> { items.set(idx, updated); renderList[0].run(); })); row.addView(be);
+                    be.setOnClickListener(v -> showSingleProductDialog(p, updated -> {
+                        String key = ShabramantModelsAndUtils.normalizeProductKey(updated.name);
+                        if (updated.imageUrl.isEmpty()) clearedPhotoKeys.add(key);
+                        else clearedPhotoKeys.remove(key);
+                        items.set(idx, updated);
+                        renderList[0].run();
+                    }));
+                    row.addView(be);
                     MaterialButton bd = ShabramantModelsAndUtils.createActionButton(activity, "حذف", "#FEE2E2", "#991B1B");
                     bd.setOnClickListener(v -> { items.remove(idx); renderList[0].run(); }); row.addView(bd);
                 }
@@ -545,10 +603,16 @@ public class ShabramantOwnerAdminHelper {
         };
 
         if (canEdit) {
-            MaterialButton bAdd = ShabramantModelsAndUtils.createActionButton(activity, "+ إضافة منتج / سعر جديد", "#0F6E56", "#FFFFFF");
+            MaterialButton bAdd = ShabramantModelsAndUtils.createActionButton(activity, "+ إضافة منتج / سعر / صورة جديدة", "#0F6E56", "#FFFFFF");
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
             alp.bottomMargin = dp(10); bAdd.setLayoutParams(alp);
-            bAdd.setOnClickListener(v -> showSingleProductDialog(null, added -> { items.add(added); renderList[0].run(); }));
+            bAdd.setOnClickListener(v -> showSingleProductDialog(null, added -> {
+                String key = ShabramantModelsAndUtils.normalizeProductKey(added.name);
+                if (added.imageUrl.isEmpty()) clearedPhotoKeys.add(key);
+                else clearedPhotoKeys.remove(key);
+                items.add(added);
+                renderList[0].run();
+            }));
             box.addView(bAdd);
         }
         box.addView(listBox);
@@ -557,48 +621,246 @@ public class ShabramantOwnerAdminHelper {
         AlertDialog.Builder bld = new AlertDialog.Builder(activity)
                 .setTitle("منتجات وأسعار: " + biz.name)
                 .setView(scroll).setNegativeButton("إغلاق", null);
-        if (canEdit) bld.setPositiveButton("حفظ ونشر الأسعار ✓", null);
+        if (canEdit) bld.setPositiveButton("حفظ ونشر المنتجات ✓", null);
         AlertDialog dlg = bld.create(); dlg.show();
         if (canEdit && dlg.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> saveBusinessProducts(biz, items, dlg, isBizAdmin));
+        }
+        if (!biz.id.isEmpty()) {
+            ShabramantModelsAndUtils.fetchProductImagesFromCloud(activity, biz.id, cloudMap -> {
+                if (activity.isFinishing() || activity.isDestroyed() || !dlg.isShowing()) return;
+                boolean changed = false;
+                for (int i = 0; i < items.size(); i++) {
+                    ProductEntry cur = items.get(i);
+                    String k = ShabramantModelsAndUtils.normalizeProductKey(cur.name);
+                    if (cur.imageUrl.isEmpty() && !clearedPhotoKeys.contains(k)) {
+                        String cloudUrl = cloudMap.get(k);
+                        if (cloudUrl != null && !cloudUrl.trim().isEmpty()) {
+                            items.set(i, new ProductEntry(cur.name, cur.price, cur.unit, cloudUrl.trim()));
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) renderList[0].run();
+            });
         }
     }
 
     private interface ProductPickedCb { void onPicked(ProductEntry entry); }
 
     private void showSingleProductDialog(ProductEntry existing, ProductPickedCb cb) {
-        LinearLayout f = new LinearLayout(activity); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(20), dp(12), dp(20), dp(4));
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        ScrollView sv = new ScrollView(activity);
+        LinearLayout f = new LinearLayout(activity);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding(dp(20), dp(12), dp(20), dp(6));
+        sv.addView(f);
+
+        // بطاقة صورة المنتج (معرض الهاتف + رابط مباشر اختياري)
+        MaterialCardView photoCard = new MaterialCardView(activity);
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pcLp.bottomMargin = dp(12);
+        photoCard.setLayoutParams(pcLp);
+        photoCard.setRadius(dp(14));
+        photoCard.setCardElevation(0f);
+        ShabramantModelsAndUtils.applyCardTheme(activity, photoCard);
+
+        LinearLayout photoInner = new LinearLayout(activity);
+        photoInner.setOrientation(LinearLayout.VERTICAL);
+        photoInner.setPadding(dp(12), dp(10), dp(12), dp(10));
+        photoCard.addView(photoInner);
+
+        TextView tvPhotoLabel = new TextView(activity);
+        tvPhotoLabel.setText("صورة المنتج (اختياري)");
+        tvPhotoLabel.setTextSize(13f);
+        tvPhotoLabel.setTypeface(null, Typeface.BOLD);
+        tvPhotoLabel.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        tvPhotoLabel.setPadding(0, 0, 0, dp(8));
+        photoInner.addView(tvPhotoLabel);
+
+        LinearLayout photoRow = new LinearLayout(activity);
+        photoRow.setOrientation(LinearLayout.HORIZONTAL);
+        photoRow.setGravity(Gravity.CENTER_VERTICAL);
+        photoInner.addView(photoRow);
+
+        MaterialCardView previewCard = new MaterialCardView(activity);
+        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(dp(74), dp(74));
+        pvLp.setMarginEnd(dp(12));
+        previewCard.setLayoutParams(pvLp);
+        previewCard.setRadius(dp(12));
+        previewCard.setCardElevation(0f);
+        previewCard.setCardBackgroundColor(night ? Color.parseColor("#252E3C") : Color.parseColor("#F1F5F9"));
+        previewCard.setStrokeWidth(dp(1));
+        previewCard.setStrokeColor(night ? Color.parseColor("#3B4657") : Color.parseColor("#CBD5E1"));
+
+        ImageView ivPreview = new ImageView(activity);
+        ivPreview.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        ivPreview.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        ivPreview.setImageResource(R.drawable.ic_add_photo);
+        ivPreview.setColorFilter(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        previewCard.addView(ivPreview);
+        photoRow.addView(previewCard);
+
+        LinearLayout btnCol = new LinearLayout(activity);
+        btnCol.setOrientation(LinearLayout.VERTICAL);
+        btnCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        MaterialButton btnPick = ShabramantModelsAndUtils.createActionButton(
+                activity, "اختر صورة من المعرض", "#0F6E56", "#FFFFFF");
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+        pickLp.bottomMargin = dp(6);
+        btnPick.setLayoutParams(pickLp);
+        btnPick.setIconResource(R.drawable.ic_add_photo);
+        btnPick.setIconTint(ColorStateList.valueOf(Color.WHITE));
+        btnPick.setIconSize(dp(16));
+        btnPick.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        btnCol.addView(btnPick);
+
+        MaterialButton btnClear = ShabramantModelsAndUtils.createActionButton(
+                activity, "إزالة الصورة", "#FEE2E2", "#991B1B");
+        LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
+        btnClear.setLayoutParams(clrLp);
+        btnCol.addView(btnClear);
+
+        photoRow.addView(btnCol);
+
+        TextView tvPhotoStatus = new TextView(activity);
+        tvPhotoStatus.setText("تُضغط الصورة وتُرفع تلقائياً لتظهر في قائمة منتجات نشاطك.");
+        tvPhotoStatus.setTextSize(11.5f);
+        tvPhotoStatus.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvPhotoStatus.setPadding(0, dp(8), 0, dp(6));
+        photoInner.addView(tvPhotoStatus);
+
+        EditText etImgUrl = ShabramantModelsAndUtils.createInput(activity, "أو الصق رابط صورة مباشر https://... (اختياري)");
+        etImgUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        etImgUrl.setTextSize(12.5f);
+        photoInner.addView(etImgUrl);
+
+        f.addView(photoCard);
+
         EditText etN = ShabramantModelsAndUtils.createInput(activity, "اسم المنتج أو الخدمة * (مثال: علف تسمين 21%)");
         EditText etP = ShabramantModelsAndUtils.createInput(activity, "السعر (مثال: 580)");
         etP.setInputType(InputType.TYPE_CLASS_TEXT);
         EditText etU = ShabramantModelsAndUtils.createInput(activity, "الوحدة (مثال: جنيه / شكارة أو جنيه)");
-        if (existing != null) { etN.setText(existing.name); etP.setText(existing.price); etU.setText(existing.unit); }
+
+        Runnable refreshPreviewFromInput = () -> {
+            String u = etImgUrl.getText().toString().trim();
+            btnClear.setVisibility(u.isEmpty() ? View.GONE : View.VISIBLE);
+            if (!u.isEmpty() && (u.startsWith("http://") || u.startsWith("https://"))) {
+                ivPreview.clearColorFilter();
+                ivPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Glide.with(activity).load(u).centerCrop().into(ivPreview);
+            } else {
+                Glide.with(activity).clear(ivPreview);
+                ivPreview.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                ivPreview.setImageResource(R.drawable.ic_add_photo);
+                ivPreview.setColorFilter(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            }
+        };
+
+        if (existing != null) {
+            etN.setText(existing.name);
+            etP.setText(existing.price);
+            etU.setText(existing.unit);
+            etImgUrl.setText(existing.imageUrl);
+        }
+        refreshPreviewFromInput.run();
+
+        etImgUrl.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                refreshPreviewFromInput.run();
+            }
+        });
+
+        btnPick.setOnClickListener(v -> {
+            pendingImageUploadType = "product";
+            pendingProductUrlInput = etImgUrl;
+            pendingProductPreview = ivPreview;
+            pendingProductStatus = tvPhotoStatus;
+            pendingPickProductBtn = btnPick;
+            pendingProductSavedUrl = etImgUrl.getText().toString().trim();
+            ivPreview.clearColorFilter();
+            ivPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            callbacks.launchImagePicker();
+        });
+
+        btnClear.setOnClickListener(v -> {
+            pendingProductSavedUrl = "";
+            etImgUrl.setText("");
+            tvPhotoStatus.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            tvPhotoStatus.setText("تمت إزالة الصورة — اضغط تأكيد ثم حفظ لنشر التعديل.");
+            refreshPreviewFromInput.run();
+        });
+
         f.addView(etN); f.addView(etP); f.addView(etU);
         AlertDialog d = new AlertDialog.Builder(activity)
                 .setTitle(existing == null ? "إضافة منتج جديد" : "تعديل المنتج")
-                .setView(f).setNegativeButton("إلغاء", null).setPositiveButton("تأكيد", null).create();
+                .setView(sv).setNegativeButton("إلغاء", null).setPositiveButton("تأكيد", null).create();
+        activeSingleProductDialog = d;
+        d.setOnDismissListener(di -> {
+            if (activeSingleProductDialog == d) {
+                activeSingleProductDialog = null;
+                pendingProductUrlInput = null;
+                pendingProductPreview = null;
+                pendingProductStatus = null;
+                pendingPickProductBtn = null;
+            }
+        });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeImageUploads > 0) {
+                toast("انتظر اكتمال رفع صورة المنتج أولاً...");
+                return;
+            }
             String n = etN.getText().toString().trim();
             if (n.isEmpty()) { etN.setError("اكتب اسم المنتج"); return; }
             String pr = etP.getText().toString().trim();
             String un = etU.getText().toString().trim();
             if (!pr.isEmpty() && un.isEmpty()) un = "جنيه";
-            d.dismiss(); cb.onPicked(new ProductEntry(n, pr, un));
+            String imgUrl = etImgUrl.getText().toString().trim();
+            if (!imgUrl.isEmpty() && !imgUrl.startsWith("http://") && !imgUrl.startsWith("https://")) {
+                etImgUrl.setError("أدخل رابط صورة صحيح يبدأ بـ https:// أو اختر من المعرض");
+                return;
+            }
+            d.dismiss();
+            cb.onPicked(new ProductEntry(n, pr, un, imgUrl));
         });
     }
 
     private void saveBusinessProducts(ServiceItem biz, List<ProductEntry> items, AlertDialog dlg, boolean isBizAdmin) {
-        StringBuilder sb = new StringBuilder();
-        for (ProductEntry p : items) { if (sb.length() > 0) sb.append("\n"); sb.append(p.toDisplayLine()); }
+        JSONArray productsArr = new JSONArray();
         JSONObject payload = new JSONObject();
         try {
+            for (ProductEntry p : items) {
+                JSONArray one = dynamicHelper.parseProductsInputSafe(p.toDisplayLine());
+                JSONObject pObj;
+                if (one.length() > 0) {
+                    pObj = one.getJSONObject(0);
+                } else {
+                    pObj = new JSONObject();
+                    pObj.put("name", p.name);
+                    pObj.put("price", p.price.isEmpty() ? JSONObject.NULL : p.price);
+                    pObj.put("unit", p.unit);
+                    pObj.put("available", true);
+                }
+                if (!p.imageUrl.isEmpty()) {
+                    pObj.put("imageUrl", p.imageUrl);
+                    pObj.put("image_url", p.imageUrl);
+                }
+                productsArr.put(pObj);
+            }
             boolean isResub = "rejected".equals(biz.status) && !isBizAdmin;
             payload.put("action", isResub ? "resubmit_business" : "update_my_business");
             payload.put("service_id", biz.id); payload.put("name", biz.name); payload.put("category", biz.category);
             payload.put("phone", biz.phone); payload.put("whatsapp", biz.whatsapp); payload.put("address", biz.address);
             payload.put("description", biz.description); payload.put("hours", biz.workingHours);
-            payload.put("products", dynamicHelper.parseProductsInputSafe(sb.toString()));
+            payload.put("products", productsArr);
             payload.put("hasDelivery", biz.delivery); payload.put("isOpen", biz.isOpen != null ? biz.isOpen : true);
             payload.put("logoUrl", biz.logoUrl); payload.put("coverUrl", biz.coverUrl);
             if (biz.position != null) { payload.put("lat", biz.position.latitude); payload.put("lng", biz.position.longitude); }
@@ -606,8 +868,10 @@ public class ShabramantOwnerAdminHelper {
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         callbacks.sendBackendRequest(payload, true, new BackendCallback() {
             @Override public void onSuccess(JSONObject json) {
-                callbacks.captureAdminFlag(json); dlg.dismiss();
-                toast("تم حفظ وتحديث المنتجات والأسعار بنجاح ✓");
+                callbacks.captureAdminFlag(json);
+                ShabramantModelsAndUtils.syncProductImagesToCloud(activity, biz.id, items);
+                dlg.dismiss();
+                toast("تم حفظ وتحديث المنتجات والصور والأسعار بنجاح ✓");
                 loadMyBusinesses(false); callbacks.onReloadServices(); refreshAdminDashboardIfOpen();
             }
             @Override public void onError(String message) { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); toast(message); }
@@ -2771,7 +3035,7 @@ public class ShabramantOwnerAdminHelper {
         }
 
         new Thread(() -> {
-            int maxDim = "logo".equals(imageType) ? 512 : 1280;
+            int maxDim = "logo".equals(imageType) ? 512 : ("product".equals(imageType) ? 900 : 1280);
             String base64 = compressImageToBase64(uri, maxDim, 80);
             activity.runOnUiThread(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) {
@@ -2791,7 +3055,7 @@ public class ShabramantOwnerAdminHelper {
                 JSONObject payload = new JSONObject();
                 try {
                     payload.put("action", "upload_image");
-                    payload.put("image_type", imageType);
+                    payload.put("image_type", "logo".equals(imageType) ? "logo" : "cover");
                     payload.put("mime_type", "image/jpeg");
                     payload.put("image_base64", base64);
                 } catch (JSONException e) {
@@ -2826,17 +3090,23 @@ public class ShabramantOwnerAdminHelper {
                         if (targetInput != null) {
                             targetInput.setText(uploadedUrl);
                         }
-                        if ("logo".equals(imageType)) {
+                        if ("product".equals(imageType)) {
+                            pendingProductSavedUrl = uploadedUrl;
+                        } else if ("logo".equals(imageType)) {
                             pendingLogoSavedUrl = uploadedUrl;
                         } else {
                             pendingCoverSavedUrl = uploadedUrl;
                         }
                         if (targetPreview != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                            targetPreview.clearColorFilter();
+                            targetPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
                             Glide.with(activity).load(uploadedUrl).centerCrop().into(targetPreview);
                         }
                         if (targetStatus != null) {
                             targetStatus.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
-                            targetStatus.setText("تم رفع الصورة بنجاح ✓ — اضغط حفظ التعديلات");
+                            targetStatus.setText("product".equals(imageType)
+                                    ? "تم رفع صورة المنتج بنجاح ✓ — اضغط تأكيد ثم حفظ"
+                                    : "تم رفع الصورة بنجاح ✓ — اضغط حفظ التعديلات");
                         }
                     }
 
@@ -2867,15 +3137,27 @@ public class ShabramantOwnerAdminHelper {
             View posBtn = activeBusinessFormDialog.getButton(AlertDialog.BUTTON_POSITIVE);
             if (posBtn != null) posBtn.setEnabled(enabled);
         }
+        if (activeSingleProductDialog != null && activeSingleProductDialog.isShowing()) {
+            View posBtn = activeSingleProductDialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (posBtn != null) posBtn.setEnabled(enabled);
+        }
     }
 
     private void restorePreview(ImageView preview, String fallbackUrl) {
         if (preview == null || activity.isFinishing() || activity.isDestroyed()) return;
         if (fallbackUrl != null && !fallbackUrl.trim().isEmpty()) {
+            preview.clearColorFilter();
+            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
             Glide.with(activity).load(fallbackUrl.trim()).centerCrop().into(preview);
         } else {
             Glide.with(activity).clear(preview);
-            preview.setImageDrawable(null);
+            if (preview == pendingProductPreview) {
+                preview.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                preview.setImageResource(R.drawable.ic_add_photo);
+                preview.setColorFilter(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            } else {
+                preview.setImageDrawable(null);
+            }
         }
     }
 
