@@ -35,7 +35,7 @@
                 android:id="@+id/btn_open_drawer"
                 style="@style/GeminiIconButton"
                 android:contentDescription="فتح القائمة الجانبية للأقسام"
-                android:src="@android:drawable/ic_menu_sort_by_size" />
+                android:src="@drawable/ic_menu" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -69,19 +69,19 @@
                 android:id="@+id/btn_header_add"
                 style="@style/GeminiIconButton"
                 android:contentDescription="أضف محلك أو خدمتك"
-                android:src="@android:drawable/ic_menu_add" />
+                android:src="@drawable/ic_add_business" />
 
             <ImageButton
                 android:id="@+id/btn_header_alerts"
                 style="@style/GeminiIconButton"
                 android:contentDescription="التنبيهات والأخبار العاجلة"
-                android:src="@android:drawable/ic_popup_reminder" />
+                android:src="@drawable/ic_notifications" />
 
             <ImageButton
                 android:id="@+id/btn_header_sos"
                 style="@style/GeminiIconButton"
                 android:contentDescription="أرقام الطوارئ الفورية"
-                android:src="@android:drawable/ic_menu_call"
+                android:src="@drawable/ic_call"
                 app:tint="#DC2626" />
 
             <!-- زر حساب جوجل / صورة صاحب النشاط -->
@@ -214,7 +214,7 @@
                                     android:layout_height="19dp"
                                     android:layout_gravity="center"
                                     android:contentDescription="أيقونة حالة البلاغ"
-                                    android:src="@android:drawable/ic_dialog_alert"
+                                    android:src="@drawable/ic_report_alert"
                                     app:tint="#92400E" />
                             </com.google.android.material.card.MaterialCardView>
 
@@ -424,20 +424,20 @@
                                 style="@style/CityMapControlButton"
                                 android:layout_marginBottom="8dp"
                                 android:contentDescription="موقعي الحالي"
-                                android:src="@android:drawable/ic_menu_mylocation" />
+                                android:src="@drawable/ic_my_location" />
 
                             <ImageButton
                                 android:id="@+id/btn_map_layers"
                                 style="@style/CityMapControlButton"
                                 android:layout_marginBottom="8dp"
                                 android:contentDescription="تبديل عرض الخريطة والزحمة"
-                                android:src="@android:drawable/ic_menu_mapmode" />
+                                android:src="@drawable/ic_layers" />
 
                             <ImageButton
                                 android:id="@+id/btn_map_reset"
                                 style="@style/CityMapControlButton"
                                 android:contentDescription="العودة لمركز شبرامنت"
-                                android:src="@android:drawable/ic_menu_compass" />
+                                android:src="@drawable/ic_compass_home" />
                         </LinearLayout>
                     </FrameLayout>
                 </LinearLayout>
@@ -513,7 +513,7 @@
                             android:paddingEnd="6dp"
                             android:text="الأقسام"
                             android:textSize="12sp"
-                            app:icon="@android:drawable/ic_menu_sort_by_size"
+                            app:icon="@drawable/ic_menu"
                             app:iconSize="15dp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -548,7 +548,7 @@
                             app:boxBackgroundMode="none"
                             app:endIconMode="clear_text"
                             app:hintEnabled="false"
-                            app:startIconDrawable="@android:drawable/ic_menu_search">
+                            app:startIconDrawable="@drawable/ic_search">
 
                             <com.google.android.material.textfield.TextInputEditText
                                 android:id="@+id/et_search_services"
@@ -575,7 +575,7 @@
                             app:backgroundTint="?attr/colorPrimary"
                             app:cornerRadius="20dp"
                             app:elevation="0dp"
-                            app:icon="@android:drawable/ic_btn_speak_now"
+                            app:icon="@drawable/ic_mic"
                             app:iconPadding="4dp"
                             app:iconSize="18dp"
                             app:iconTint="?attr/colorOnPrimary" />
@@ -809,7 +809,35 @@
                                 android:layout_marginTop="6dp"
                                 android:text="تسجيل الخروج"
                                 android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_delete_account"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="طلب حذف الحساب والبيانات"
+                                android:textColor="#DC2626"
+                                android:textSize="12sp"
+                                app:icon="@drawable/ic_delete_account"
+                                app:iconGravity="textStart"
+                                app:iconPadding="6dp"
+                                app:iconSize="16dp"
+                                app:iconTint="#DC2626" />
                         </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_notif_prefs"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="تفضيلات الإشعارات والتنبيهات"
+                            android:textSize="12.5sp"
+                            app:icon="@drawable/ic_tune_notif"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="16dp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -1221,20 +1249,63 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="سياسة الخصوصية وحماية البيانات"
+                            android:text="الخصوصية والشروط والأذونات"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:layout_width="match_parent"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
+                            android:text="سياسة الخصوصية:"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
                             android:autoLink="web"
                             android:linksClickable="true"
                             android:text="https://karamegy.github.io/it/privacy.html"
                             android:textColorLink="?attr/colorPrimary"
                             android:textDirection="ltr"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="شروط الاستخدام:"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoLink="web"
+                            android:linksClickable="true"
+                            android:text="https://karamegy.github.io/it/terms.html"
+                            android:textColorLink="?attr/colorPrimary"
+                            android:textDirection="ltr"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="توضيح أذونات التطبيق:"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autoLink="web"
+                            android:linksClickable="true"
+                            android:text="https://karamegy.github.io/it/permissions.html"
+                            android:textColorLink="?attr/colorPrimary"
+                            android:textDirection="ltr"
+                            android:textSize="11.5sp" />
 
                         <TextView
                             android:layout_width="wrap_content"

@@ -427,6 +427,15 @@ public final class ShabramantModelsAndUtils {
         } else if (!item.mapsUrl.isEmpty()) {
             sb.append("الموقع: ").append(item.mapsUrl).append("\n");
         }
+        if (!item.id.isEmpty() && !item.id.startsWith("dir_") && !item.id.startsWith("ad_")) {
+            try {
+                String deepLink = "https://karamegy.github.io/it/share.html?id="
+                        + URLEncoder.encode(item.id, "UTF-8")
+                        + "&name=" + URLEncoder.encode(item.name, "UTF-8");
+                sb.append("افتح داخل التطبيق: ").append(deepLink).append("\n");
+            } catch (UnsupportedEncodingException ignored) {
+            }
+        }
         sb.append("\nعبر تطبيق ").append(safeAppName);
 
         Intent sendIntent = new Intent(Intent.ACTION_SEND);
@@ -450,6 +459,15 @@ public final class ShabramantModelsAndUtils {
         if (report.hasLocation()) {
             sb.append("الخريطة: https://maps.google.com/?q=")
                     .append(report.lat).append(",").append(report.lng).append("\n");
+        }
+        if (!report.id.isEmpty()) {
+            try {
+                String deepLink = "https://karamegy.github.io/it/share.html?report="
+                        + URLEncoder.encode(report.id, "UTF-8")
+                        + "&name=" + URLEncoder.encode(report.bestHeading(), "UTF-8");
+                sb.append("التفاصيل داخل التطبيق: ").append(deepLink).append("\n");
+            } catch (UnsupportedEncodingException ignored) {
+            }
         }
         sb.append("\nعبر تطبيق ").append(safeAppName);
 

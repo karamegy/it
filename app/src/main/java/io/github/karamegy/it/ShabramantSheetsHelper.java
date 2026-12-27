@@ -1,21 +1,27 @@
 package io.github.karamegy.it;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
+import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -28,15 +34,29 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.Query;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import io.github.karamegy.it.ShabramantModelsAndUtils.ProductEntry;
 import io.github.karamegy.it.ShabramantModelsAndUtils.ServiceItem;
 import io.github.karamegy.it.databinding.BottomSheetBusinessProfileBinding;
 import io.github.karamegy.it.databinding.BottomSheetReportDetailsBinding;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class ShabramantSheetsHelper {
+
+    private static final String COMMUNITY_PREFS = "shabramant_community_prefs";
 
     public interface HostCallbacks {
         String getCategoryLabel(String key);
@@ -54,6 +74,11 @@ public class ShabramantSheetsHelper {
         void onAdminEditReport(@NonNull ShabramantDynamicHelper.SectionItem report);
         void onFocusMapLocation(@NonNull LatLng target, float zoom, float tilt, float bearing);
         default void onShowInAppRoute(@NonNull LatLng target, @NonNull String label, @NonNull Runnable openExternalMaps) { openExternalMaps.run(); }
+        default void onReportBusinessAbuse(@NonNull ServiceItem item) {}
+        default void onReportItemAbuse(@NonNull ShabramantDynamicHelper.SectionItem report) {}
+        default boolean isSignedInWithGoogle() { return false; }
+        default void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {}
+        default void onPositiveEngagementEvent() {}
     }
 
     private final AppCompatActivity activity;
@@ -369,6 +394,7 @@ public class ShabramantSheetsHelper {
         }
         sb.btnProfileShare.setOnClickListener(v -> ShabramantModelsAndUtils.shareBusiness(
                 activity, item, callbacks.getCategoryLabel(item.category), callbacks.getAppName()));
+        sb.btnProfileReport.setOnClickListener(v -> callbacks.onReportBusinessAbuse(item));
 
         // سبب الرفض أو الإيقاف
         if (!item.rejectionReason.isEmpty() && ("rejected".equals(item.status) || "suspended".equals(item.status))) {
@@ -580,6 +606,23 @@ public class ShabramantSheetsHelper {
             sb.cardProfileProducts.setVisibility(View.VISIBLE);
         }
 
+        // بطاقة تقييمات أهالي شبرامنت
+        if (!"sponsored_ad".equals(item.source) && !TextUtils.isEmpty(item.id)) {
+            ShabramantModelsAndUtils.applyCardTheme(activity, sb.cardProfileReviews);
+            sb.tvProfileReviewsTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            sb.cardProfileReviews.setVisibility(View.VISIBLE);
+            sb.btnProfileAddReview.setOnClickListener(v -> {
+                if (!callbacks.isSignedInWithGoogle()) {
+                    callbacks.onRequireGoogleSignIn(() -> showAddReviewDialog(item, sb));
+                } else {
+                    showAddReviewDialog(item, sb);
+                }
+            });
+            loadAndRenderBusinessReviews(item, sb);
+        } else {
+            sb.cardProfileReviews.setVisibility(View.GONE);
+        }
+
         // أزرار أسفل البروفايل
         if (item.position != null) {
             sb.btnProfileMap.setVisibility(View.VISIBLE);
@@ -712,9 +755,9 @@ public class ShabramantSheetsHelper {
         String pillTextHex = "in_progress".equals(st) ? (night ? "#93C5FD" : "#1E40AF")
                 : ("resolved".equals(st) ? (night ? "#6EE7B7" : "#166534")
                 : (night ? "#FCD34D" : "#92400E"));
-        int iconRes = "resolved".equals(st) ? android.R.drawable.checkbox_on_background
-                : ("in_progress".equals(st) ? android.R.drawable.ic_menu_recent_history
-                : android.R.drawable.ic_dialog_alert);
+        int iconRes = "resolved".equals(st) ? R.drawable.ic_report_resolved
+                : ("in_progress".equals(st) ? R.drawable.ic_report_progress
+                : R.drawable.ic_report_alert);
 
         rb.cardReportDetailIconBg.setCardBackgroundColor(Color.parseColor(pillBgHex));
         rb.ivReportDetailIcon.setImageResource(iconRes);
@@ -752,6 +795,9 @@ public class ShabramantSheetsHelper {
             rb.llReportDetailBadges.addView(ShabramantModelsAndUtils.createBadgeView(
                     activity, "على الخريطة", night ? "#1E3A5F" : "#DBEAFE", night ? "#93C5FD" : "#1E40AF"));
         }
+
+        bindReportConfirmButton(rb.btnReportConfirm, report);
+        rb.btnReportFlagAbuse.setOnClickListener(v -> callbacks.onReportItemAbuse(report));
 
         if (report.hasLocation()) {
             rb.btnReportDirections.setVisibility(View.VISIBLE);
@@ -833,6 +879,401 @@ public class ShabramantSheetsHelper {
         rb.btnReportClose.setOnClickListener(v -> sheetDialog.dismiss());
 
         sheetDialog.show();
+    }
+
+    // ==================== تقييمات أهالي شبرامنت (Firestore + حفظ محلي مرن) ====================
+
+    private static final class CommunityReview {
+        final String uid;
+        final String authorName;
+        final int rating;
+        final String comment;
+        final long updatedAtMs;
+
+        CommunityReview(String uid, String authorName, int rating, String comment, long updatedAtMs) {
+            this.uid = uid == null ? "" : uid;
+            this.authorName = TextUtils.isEmpty(authorName) ? "مستخدم شبرامنت لايف" : authorName;
+            this.rating = Math.max(1, Math.min(5, rating));
+            this.comment = comment == null ? "" : comment.trim();
+            this.updatedAtMs = updatedAtMs;
+        }
+    }
+
+    private SharedPreferences communityPrefs() {
+        return activity.getSharedPreferences(COMMUNITY_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private void loadAndRenderBusinessReviews(@NonNull ServiceItem item,
+                                              @NonNull BottomSheetBusinessProfileBinding sb) {
+        List<CommunityReview> localReviews = readLocalReviews(item.id);
+        renderReviewsList(item, sb, localReviews);
+
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection("services")
+                    .document(item.id)
+                    .collection("reviews")
+                    .orderBy("updatedAtMs", Query.Direction.DESCENDING)
+                    .limit(15)
+                    .get()
+                    .addOnSuccessListener(snap -> {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        List<CommunityReview> merged = new ArrayList<>();
+                        Map<String, Boolean> seenUids = new HashMap<>();
+                        if (snap != null) {
+                            for (DocumentSnapshot doc : snap.getDocuments()) {
+                                String uid = doc.getId();
+                                String name = doc.getString("authorName");
+                                Long stars = doc.getLong("rating");
+                                String comment = doc.getString("comment");
+                                Long ts = doc.getLong("updatedAtMs");
+                                if (stars != null && stars >= 1 && stars <= 5) {
+                                    merged.add(new CommunityReview(uid, name, stars.intValue(), comment, ts != null ? ts : 0L));
+                                    seenUids.put(uid, true);
+                                }
+                            }
+                        }
+                        for (CommunityReview lr : localReviews) {
+                            if (!seenUids.containsKey(lr.uid)) {
+                                merged.add(lr);
+                            }
+                        }
+                        renderReviewsList(item, sb, merged);
+                    })
+                    .addOnFailureListener(e -> {
+                        // فشل صامت في حال عدم تفعيل قواعد تقييمات Firestore أو انقطاع الإنترنت
+                    });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void renderReviewsList(@NonNull ServiceItem item,
+                                   @NonNull BottomSheetBusinessProfileBinding sb,
+                                   @NonNull List<CommunityReview> reviews) {
+        sb.llProfileReviewsList.removeAllViews();
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        int dividerColor = night ? Color.parseColor("#2B3440") : Color.parseColor("#EEF2F6");
+
+        if (reviews.isEmpty()) {
+            sb.tvProfileReviewsTitle.setText("تقييمات أهالي شبرامنت");
+            TextView tvEmpty = new TextView(activity);
+            tvEmpty.setText("كن أول من يقيّم هذا النشاط ويساعد أهالي شبرامنت.");
+            tvEmpty.setTextSize(12.5f);
+            tvEmpty.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            sb.llProfileReviewsList.addView(tvEmpty);
+            return;
+        }
+
+        double sum = 0;
+        for (CommunityReview r : reviews) sum += r.rating;
+        double avg = sum / reviews.size();
+        sb.tvProfileReviewsTitle.setText(String.format(Locale.US,
+                "تقييمات أهالي شبرامنت (★ %.1f • %d)", avg, reviews.size()));
+        sb.tvProfileRating.setText(String.format(Locale.US, "★ %.1f (%d)", avg, reviews.size()));
+        sb.tvProfileRating.setTextColor(night ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309"));
+        sb.tvProfileRating.setVisibility(View.VISIBLE);
+
+        int shown = Math.min(5, reviews.size());
+        for (int i = 0; i < shown; i++) {
+            CommunityReview rev = reviews.get(i);
+            if (i > 0) {
+                View div = new View(activity);
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+                dLp.setMargins(0, dp(7), 0, dp(7));
+                div.setLayoutParams(dLp);
+                div.setBackgroundColor(dividerColor);
+                sb.llProfileReviewsList.addView(div);
+            }
+
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout header = new LinearLayout(activity);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvAuthor = new TextView(activity);
+            tvAuthor.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tvAuthor.setText(rev.authorName);
+            tvAuthor.setTextSize(13f);
+            tvAuthor.setTypeface(null, Typeface.BOLD);
+            tvAuthor.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            header.addView(tvAuthor);
+
+            StringBuilder starsText = new StringBuilder();
+            for (int s = 1; s <= 5; s++) starsText.append(s <= rev.rating ? "★" : "☆");
+            TextView tvStars = new TextView(activity);
+            tvStars.setText(starsText.toString());
+            tvStars.setTextSize(12.5f);
+            tvStars.setTextColor(night ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"));
+            header.addView(tvStars);
+            row.addView(header);
+
+            if (!rev.comment.isEmpty()) {
+                TextView tvComment = new TextView(activity);
+                tvComment.setPadding(0, dp(3), 0, 0);
+                tvComment.setText(rev.comment);
+                tvComment.setTextSize(12.5f);
+                tvComment.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                row.addView(tvComment);
+            }
+            sb.llProfileReviewsList.addView(row);
+        }
+    }
+
+    private void showAddReviewDialog(@NonNull ServiceItem item,
+                                     @NonNull BottomSheetBusinessProfileBinding sb) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null || user.isAnonymous()) {
+            callbacks.onRequireGoogleSignIn(() -> showAddReviewDialog(item, sb));
+            return;
+        }
+
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(14), dp(20), dp(8));
+
+        TextView tvPrompt = new TextView(activity);
+        tvPrompt.setText("اختر تقييمك بالنجوم:");
+        tvPrompt.setTextSize(13.5f);
+        tvPrompt.setTypeface(null, Typeface.BOLD);
+        tvPrompt.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        form.addView(tvPrompt);
+
+        final int[] selectedStars = {5};
+        LinearLayout starsRow = new LinearLayout(activity);
+        starsRow.setOrientation(LinearLayout.HORIZONTAL);
+        starsRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        starsRow.setPadding(0, dp(10), 0, dp(10));
+
+        final TextView[] starViews = new TextView[5];
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        int activeColor = night ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706");
+        int inactiveColor = ShabramantModelsAndUtils.secondaryTextColor(activity);
+
+        Runnable refreshStars = () -> {
+            for (int i = 0; i < 5; i++) {
+                boolean active = (i + 1) <= selectedStars[0];
+                starViews[i].setText(active ? "★" : "☆");
+                starViews[i].setTextColor(active ? activeColor : inactiveColor);
+            }
+        };
+
+        for (int i = 0; i < 5; i++) {
+            final int starNum = i + 1;
+            TextView tvS = new TextView(activity);
+            tvS.setText("★");
+            tvS.setTextSize(30f);
+            tvS.setPadding(dp(6), dp(2), dp(6), dp(2));
+            tvS.setOnClickListener(v -> {
+                selectedStars[0] = starNum;
+                refreshStars.run();
+            });
+            starViews[i] = tvS;
+            starsRow.addView(tvS);
+        }
+        refreshStars.run();
+        form.addView(starsRow);
+
+        EditText etComment = new EditText(activity);
+        etComment.setHint("اكتب تجربتك باختصار (اختياري)");
+        etComment.setMinLines(2);
+        etComment.setMaxLines(4);
+        etComment.setFilters(new InputFilter[]{new InputFilter.LengthFilter(240)});
+        form.addView(etComment);
+
+        new AlertDialog.Builder(activity)
+                .setTitle("تقييم " + item.name)
+                .setView(form)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ التقييم", (d, w) -> {
+                    String comment = etComment.getText().toString().trim();
+                    String author = !TextUtils.isEmpty(user.getDisplayName())
+                            ? user.getDisplayName()
+                            : "مستخدم شبرامنت لايف";
+                    long now = System.currentTimeMillis();
+                    CommunityReview rev = new CommunityReview(user.getUid(), author, selectedStars[0], comment, now);
+                    saveLocalReview(item.id, rev);
+                    loadAndRenderBusinessReviews(item, sb);
+
+                    Map<String, Object> doc = new HashMap<>();
+                    doc.put("uid", rev.uid);
+                    doc.put("authorName", rev.authorName);
+                    doc.put("rating", rev.rating);
+                    doc.put("comment", rev.comment);
+                    doc.put("updatedAtMs", rev.updatedAtMs);
+
+                    try {
+                        FirebaseFirestore.getInstance()
+                                .collection("services")
+                                .document(item.id)
+                                .collection("reviews")
+                                .document(user.getUid())
+                                .set(doc)
+                                .addOnSuccessListener(unused -> {
+                                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                        Toast.makeText(activity, "تم نشر تقييمك بنجاح ★", Toast.LENGTH_SHORT).show();
+                                        loadAndRenderBusinessReviews(item, sb);
+                                        callbacks.onPositiveEngagementEvent();
+                                    }
+                                })
+                                .addOnFailureListener(err -> {
+                                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                        Toast.makeText(activity, "تم حفظ تقييمك على جهازك ★", Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                    } catch (Throwable ignored) {
+                        Toast.makeText(activity, "تم حفظ تقييمك على جهازك ★", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private List<CommunityReview> readLocalReviews(@NonNull String serviceId) {
+        List<CommunityReview> out = new ArrayList<>();
+        String raw = communityPrefs().getString("reviews_" + serviceId, "");
+        if (raw.isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                out.add(new CommunityReview(
+                        o.optString("uid", ""),
+                        o.optString("authorName", ""),
+                        o.optInt("rating", 5),
+                        o.optString("comment", ""),
+                        o.optLong("updatedAtMs", 0L)));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private void saveLocalReview(@NonNull String serviceId, @NonNull CommunityReview review) {
+        List<CommunityReview> existing = readLocalReviews(serviceId);
+        List<CommunityReview> updated = new ArrayList<>();
+        updated.add(review);
+        for (CommunityReview r : existing) {
+            if (!r.uid.equals(review.uid)) updated.add(r);
+        }
+        JSONArray arr = new JSONArray();
+        for (CommunityReview r : updated) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("uid", r.uid);
+                o.put("authorName", r.authorName);
+                o.put("rating", r.rating);
+                o.put("comment", r.comment);
+                o.put("updatedAtMs", r.updatedAtMs);
+                arr.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        communityPrefs().edit().putString("reviews_" + serviceId, arr.toString()).apply();
+    }
+
+    // ==================== تأكيد البلاغات المجتمعي («عندي نفس المشكلة +1») ====================
+
+    private void bindReportConfirmButton(@NonNull MaterialButton btn,
+                                         @NonNull ShabramantDynamicHelper.SectionItem report) {
+        if (TextUtils.isEmpty(report.id)) {
+            btn.setVisibility(View.GONE);
+            return;
+        }
+        String localKey = "confirm_report_" + report.id;
+        final boolean[] confirmed = {communityPrefs().getBoolean(localKey, false)};
+        final int[] count = {confirmed[0] ? 1 : 0};
+
+        applyConfirmButtonStyle(btn, confirmed[0], count[0]);
+
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection("report_confirmations")
+                    .whereEqualTo("reportId", report.id)
+                    .limit(100)
+                    .get()
+                    .addOnSuccessListener(snap -> {
+                        if (activity.isFinishing() || activity.isDestroyed() || snap == null) return;
+                        int remoteCount = snap.size();
+                        FirebaseUser u = FirebaseAuth.getInstance().getCurrentUser();
+                        boolean userHasRemote = false;
+                        if (u != null && !u.isAnonymous()) {
+                            String expectedId = report.id + "_" + u.getUid();
+                            for (DocumentSnapshot d : snap.getDocuments()) {
+                                if (expectedId.equals(d.getId())) {
+                                    userHasRemote = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (userHasRemote) {
+                            confirmed[0] = true;
+                            communityPrefs().edit().putBoolean(localKey, true).apply();
+                        }
+                        count[0] = Math.max(remoteCount, confirmed[0] ? 1 : 0);
+                        applyConfirmButtonStyle(btn, confirmed[0], count[0]);
+                    })
+                    .addOnFailureListener(e -> {
+                        // استمرار بالعدّاد المحلي دون أخطاء
+                    });
+        } catch (Throwable ignored) {
+        }
+
+        btn.setOnClickListener(v -> {
+            FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+            if (user == null || user.isAnonymous()) {
+                callbacks.onRequireGoogleSignIn(() -> btn.performClick());
+                return;
+            }
+            boolean nextState = !confirmed[0];
+            confirmed[0] = nextState;
+            count[0] = Math.max(0, count[0] + (nextState ? 1 : -1));
+            communityPrefs().edit().putBoolean(localKey, nextState).apply();
+            applyConfirmButtonStyle(btn, confirmed[0], count[0]);
+
+            String docId = report.id + "_" + user.getUid();
+            try {
+                if (nextState) {
+                    Map<String, Object> data = new HashMap<>();
+                    data.put("reportId", report.id);
+                    data.put("uid", user.getUid());
+                    data.put("createdAtMs", System.currentTimeMillis());
+                    FirebaseFirestore.getInstance()
+                            .collection("report_confirmations")
+                            .document(docId)
+                            .set(data)
+                            .addOnSuccessListener(unused -> {
+                                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                    Toast.makeText(activity, "تم تأكيد وجود نفس المشكلة لرفع أولويتها ✓", Toast.LENGTH_SHORT).show();
+                                    callbacks.onPositiveEngagementEvent();
+                                }
+                            });
+                } else {
+                    FirebaseFirestore.getInstance()
+                            .collection("report_confirmations")
+                            .document(docId)
+                            .delete();
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void applyConfirmButtonStyle(@NonNull MaterialButton btn, boolean confirmed, int count) {
+        if (confirmed) {
+            btn.setText(count > 0 ? "أكّدت المشكلة ✓ (" + count + ")" : "أكّدت المشكلة ✓");
+            btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#DCFCE7")));
+            btn.setTextColor(Color.parseColor("#166534"));
+            btn.setIconTint(ColorStateList.valueOf(Color.parseColor("#166534")));
+        } else {
+            btn.setText(count > 0 ? "عندي نفس المشكلة (" + count + ")" : "عندي نفس المشكلة (+1)");
+            btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#FEF3C7")));
+            btn.setTextColor(Color.parseColor("#92400E"));
+            btn.setIconTint(ColorStateList.valueOf(Color.parseColor("#92400E")));
+        }
     }
 
     private int dp(int value) {

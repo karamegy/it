@@ -1,0 +1,25 @@
+# Gradle & Build Outputs
+.gradle/
+build/
+app/build/
+out_fingerprints/
+
+# Local & Sensitive Configuration (Never Commit!)
+local.properties
+app/google-services.json
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.cxx/
+captures/
+.externalNativeBuild/
+
+# OS & Temp Files
+.DS_Store
+Thumbs.db
+*.log

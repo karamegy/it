@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>شبرامنت لايف — فتح مباشر داخل التطبيق | Shabramant Live</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(160deg, #ecfdf5 0%, #f4f6f8 65%);
+      color: #1f2937;
+      margin: 0;
+      padding: 24px 16px;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 22px;
+      padding: 28px 22px;
+      box-shadow: 0 12px 32px rgba(15, 110, 86, 0.12);
+      border: 1px solid #d1fae5;
+      text-align: center;
+    }
+    .logo {
+      width: 74px;
+      height: 74px;
+      border-radius: 18px;
+      object-fit: cover;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+    .badge {
+      display: inline-block;
+      background: #ccfbf1;
+      color: #0f766e;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 4px 0 8px;
+      font-size: 22px;
+      color: #0f172a;
+    }
+    p {
+      margin: 0 0 20px;
+      font-size: 14.5px;
+      color: #4b5563;
+      line-height: 1.7;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px 16px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: bold;
+      text-decoration: none;
+      margin-bottom: 10px;
+    }
+    .btn-primary {
+      background: #0f6e56;
+      color: #ffffff;
+    }
+    .btn-secondary {
+      background: #e1f5ee;
+      color: #0f6e56;
+    }
+    .links {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid #e5e7eb;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+    .links a {
+      color: #0f766e;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="./logo.png" alt="شبرامنت لايف">
+    <div><span class="badge">دليل شبرامنت الموثّق ✦</span></div>
+    <h1 id="targetTitle">شبرامنت لايف</h1>
+    <p id="targetSubtitle">اضغط لفتح النشاط والعنوان وأرقام التواصل والاتجاهات مباشرة داخل تطبيق شبرامنت لايف.</p>
+
+    <a id="btnOpenApp" class="btn btn-primary" href="https://play.google.com/store/apps/details?id=io.github.karamegy.it">فتح داخل تطبيق شبرامنت لايف</a>
+    <a id="btnPlayStore" class="btn btn-secondary" href="https://play.google.com/store/apps/details?id=io.github.karamegy.it">تحميل التطبيق من Google Play</a>
+
+    <div class="links">
+      <a href="./privacy.html">سياسة الخصوصية</a>
+      <a href="./terms.html">شروط الاستخدام</a>
+      <a href="./permissions.html">أذونات التطبيق</a>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var id = (params.get("id") || params.get("shop") || "").trim();
+      var report = (params.get("report") || "").trim();
+      var category = (params.get("category") || "").trim();
+      var name = (params.get("name") || "").trim();
+      var playUrl = "https://play.google.com/store/apps/details?id=io.github.karamegy.it";
+
+      var titleEl = document.getElementById("targetTitle");
+      var subEl = document.getElementById("targetSubtitle");
+      if (name) {
+        titleEl.textContent = name;
+      } else if (report) {
+        titleEl.textContent = "بلاغ مجتمعي — شبرامنت لايف";
+        subEl.textContent = "اضغط لمتابعة تفاصيل البلاغ وحالته وموقعه على الخريطة داخل التطبيق.";
+      }
+
+      var query = window.location.search || "";
+      var intentUrl = "intent://karamegy.github.io/it/share.html" + query
+        + "#Intent;scheme=https;package=io.github.karamegy.it;S.browser_fallback_url="
+        + encodeURIComponent(playUrl) + ";end";
+
+      var openBtn = document.getElementById("btnOpenApp");
+      var isAndroid = /Android/i.test(navigator.userAgent || "");
+      openBtn.href = isAndroid ? intentUrl : playUrl;
+
+      if (isAndroid && (id || report || category)) {
+        setTimeout(function () {
+          window.location.href = intentUrl;
+        }, 450);
+      }
+    })();
+  </script>
+</body>
+</html>

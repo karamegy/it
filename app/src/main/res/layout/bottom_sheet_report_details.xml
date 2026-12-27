@@ -72,7 +72,7 @@
                         android:layout_height="26dp"
                         android:layout_gravity="center"
                         android:contentDescription="حالة البلاغ"
-                        android:src="@android:drawable/ic_dialog_alert"
+                        android:src="@drawable/ic_report_alert"
                         app:tint="#92400E" />
                 </com.google.android.material.card.MaterialCardView>
 
@@ -128,6 +128,29 @@
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_report_confirm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="عندي نفس المشكلة (+1)"
+                        android:textAllCaps="false"
+                        android:textColor="#92400E"
+                        android:textSize="12sp"
+                        app:backgroundTint="#FEF3C7"
+                        app:cornerRadius="12dp"
+                        app:elevation="0dp"
+                        app:icon="@drawable/ic_thumb_up"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#92400E" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_report_directions"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"
@@ -145,10 +168,10 @@
                         app:backgroundTint="#0F6E56"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_dialog_map"
+                        app:icon="@drawable/ic_directions"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#FFFFFF" />
 
                     <com.google.android.material.button.MaterialButton
@@ -169,10 +192,10 @@
                         app:backgroundTint="#E1F5EE"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_menu_call"
+                        app:icon="@drawable/ic_call"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#0F6E56" />
 
                     <com.google.android.material.button.MaterialButton
@@ -193,10 +216,10 @@
                         app:backgroundTint="#DCFCE7"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/sym_action_chat"
+                        app:icon="@drawable/ic_whatsapp_chat"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#166534" />
 
                     <com.google.android.material.button.MaterialButton
@@ -215,10 +238,10 @@
                         app:backgroundTint="#D3E3FD"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_menu_share"
+                        app:icon="@drawable/ic_share"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#041E49" />
                 </LinearLayout>
             </HorizontalScrollView>
@@ -370,10 +393,33 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_report_flag_abuse"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginTop="6dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="إبلاغ عن مخالفة داخل التطبيق"
+                        android:textAllCaps="false"
+                        android:textColor="#991B1B"
+                        android:textSize="11.5sp"
+                        app:backgroundTint="#FEE2E2"
+                        app:cornerRadius="10dp"
+                        app:elevation="0dp"
+                        app:icon="@drawable/ic_flag_report"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="14dp"
+                        app:iconTint="#991B1B" />
+
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="6dp"
                         android:autoLink="web"
                         android:linksClickable="true"
                         android:text="https://wa.me/201114099799"

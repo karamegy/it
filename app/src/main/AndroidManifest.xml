@@ -43,7 +43,7 @@
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@android:drawable/ic_popup_reminder" />
+            android:resource="@drawable/ic_notif_shabramant" />
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
@@ -57,6 +57,29 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- الروابط العميقة الموثّقة عبر assetlinks.json لفتح المحلات والبلاغات مباشرة داخل التطبيق -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="karamegy.github.io"
+                    android:pathPrefix="/it/share.html" />
+                <data
+                    android:scheme="https"
+                    android:host="karamegy.github.io"
+                    android:pathPrefix="/it/s" />
+            </intent-filter>
+
+            <!-- رابط مباشر بديل عبر مخطط التطبيق المخصّص -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="shabramantlive" />
             </intent-filter>
         </activity>
 

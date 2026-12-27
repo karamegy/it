@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- أيقونة إشعار أحادية اللون (أبيض صافي) بهوية موقع شبرامنت + نجمة -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,12.2l-0.92,-2.28L8.8,9l2.28,-0.92L12,5.8l0.92,2.28L15.2,9l-2.28,0.92L12,12.2z" />
+</vector>

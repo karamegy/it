@@ -183,10 +183,10 @@
                         app:backgroundTint="#E1F5EE"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_menu_call"
+                        app:icon="@drawable/ic_call"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#0F6E56" />
 
                     <com.google.android.material.button.MaterialButton
@@ -206,10 +206,10 @@
                         app:backgroundTint="#DCFCE7"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/sym_action_chat"
+                        app:icon="@drawable/ic_whatsapp_chat"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#166534" />
 
                     <com.google.android.material.button.MaterialButton
@@ -229,16 +229,17 @@
                         app:backgroundTint="#0F6E56"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_dialog_map"
+                        app:icon="@drawable/ic_directions"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
-                        app:iconSize="15dp"
+                        app:iconSize="16dp"
                         app:iconTint="#FFFFFF" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_share"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:minWidth="0dp"
@@ -251,11 +252,33 @@
                         app:backgroundTint="#D3E3FD"
                         app:cornerRadius="12dp"
                         app:elevation="0dp"
-                        app:icon="@android:drawable/ic_menu_share"
+                        app:icon="@drawable/ic_share"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="16dp"
+                        app:iconTint="#041E49" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_profile_report"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="إبلاغ"
+                        android:textAllCaps="false"
+                        android:textColor="#991B1B"
+                        android:textSize="12sp"
+                        app:backgroundTint="#FEE2E2"
+                        app:cornerRadius="12dp"
+                        app:elevation="0dp"
+                        app:icon="@drawable/ic_flag_report"
                         app:iconGravity="textStart"
                         app:iconPadding="4dp"
                         app:iconSize="15dp"
-                        app:iconTint="#041E49" />
+                        app:iconTint="#991B1B" />
                 </LinearLayout>
             </HorizontalScrollView>
 
@@ -353,6 +376,68 @@
                         android:id="@+id/ll_profile_products_list"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- بطاقة تقييمات أهالي شبرامنت -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/card_profile_reviews"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tv_profile_reviews_title"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="تقييمات أهالي شبرامنت"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_profile_add_review"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="قيّم النشاط"
+                            android:textAllCaps="false"
+                            android:textColor="#92400E"
+                            android:textSize="11.5sp"
+                            app:backgroundTint="#FEF3C7"
+                            app:cornerRadius="12dp"
+                            app:elevation="0dp"
+                            app:icon="@drawable/ic_star_rate"
+                            app:iconGravity="textStart"
+                            app:iconPadding="4dp"
+                            app:iconSize="15dp"
+                            app:iconTint="#D97706" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/ll_profile_reviews_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
                         android:orientation="vertical" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

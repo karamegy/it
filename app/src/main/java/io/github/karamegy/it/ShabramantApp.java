@@ -11,6 +11,7 @@ import androidx.work.WorkManager;
 import com.google.android.gms.maps.MapsInitializer;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreSettings;
 import com.google.firebase.firestore.PersistentCacheSettings;
@@ -22,6 +23,15 @@ public class ShabramantApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+
+        // تفعيل Firebase Crashlytics لرصد الأعطال أثناء الاختبار المغلق والإنتاج
+        try {
+            FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
+            crashlytics.setCrashlyticsCollectionEnabled(true);
+            crashlytics.setCustomKey("app_version_name", BuildConfig.VERSION_NAME);
+            crashlytics.setCustomKey("app_version_code", BuildConfig.VERSION_CODE);
+        } catch (Throwable ignored) {
+        }
 
         // تفعيل أحدث محرك لخرائط جوجل من البداية لضمان عمل MapColorScheme بثبات
         try {

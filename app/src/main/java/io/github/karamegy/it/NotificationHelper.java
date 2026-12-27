@@ -53,6 +53,17 @@ public final class NotificationHelper {
 
     public static final String TOPIC_ALL = "shabramant_all";
     public static final String TOPIC_ADMIN = "shabramant_admin";
+    public static final String TOPIC_UTILITIES = "shabramant_topic_utilities";
+    public static final String TOPIC_BLOOD = "shabramant_topic_blood";
+    public static final String TOPIC_MARKET = "shabramant_topic_market";
+    public static final String TOPIC_OFFERS = "shabramant_topic_offers";
+
+    public static final String[][] INTEREST_TOPICS = {
+            {TOPIC_UTILITIES, "أعطال المياه والكهرباء والمرافق", "تنبيهات الانقطاعات والأعطال العاجلة في شبرامنت"},
+            {TOPIC_BLOOD, "نداءات التبرع بالدم العاجلة", "إشعارات الحالات الإنسانية وطلبات فصائل الدم"},
+            {TOPIC_MARKET, "بورصة وأسعار اليوم", "تحديثات أسعار الأعلاف والحبوب والسلع اليومية"},
+            {TOPIC_OFFERS, "عروض وإعلانات محلات شبرامنت", "العروض المميزة والخصومات الجديدة بالقرية"}
+    };
 
     public static final String ACTION_NOTIF_UPDATED = "io.github.karamegy.it.NOTIF_UPDATED";
 
@@ -69,6 +80,7 @@ public final class NotificationHelper {
     private static final String KEY_IS_ADMIN_CACHED = "fcm_is_admin_cached";
     private static final String KEY_NOTIF_HISTORY = "notif_history_json";
     private static final String KEY_UNREAD_COUNT = "notif_unread_count";
+    private static final String KEY_TOPIC_PREF_PREFIX = "notif_topic_enabled_";
 
     private static final int MAX_HISTORY_ITEMS = 30;
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
@@ -147,6 +159,39 @@ public final class NotificationHelper {
         return t == null ? "" : t.trim();
     }
 
+    public static boolean isInterestTopicEnabled(@NonNull Context context, @NonNull String topic) {
+        return prefs(context).getBoolean(KEY_TOPIC_PREF_PREFIX + topic, true);
+    }
+
+    public static void setInterestTopicEnabled(@NonNull Context context, @NonNull String topic, boolean enabled) {
+        Context appCtx = context.getApplicationContext();
+        prefs(appCtx).edit().putBoolean(KEY_TOPIC_PREF_PREFIX + topic, enabled).apply();
+        try {
+            FirebaseMessaging fm = FirebaseMessaging.getInstance();
+            if (enabled) {
+                fm.subscribeToTopic(topic);
+            } else {
+                fm.unsubscribeFromTopic(topic);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void syncInterestTopics(@NonNull Context context) {
+        Context appCtx = context.getApplicationContext();
+        try {
+            FirebaseMessaging fm = FirebaseMessaging.getInstance();
+            for (String[] def : INTEREST_TOPICS) {
+                if (isInterestTopicEnabled(appCtx, def[0])) {
+                    fm.subscribeToTopic(def[0]);
+                } else {
+                    fm.unsubscribeFromTopic(def[0]);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void syncTopics(@NonNull Context context, boolean isAdmin) {
         setAdminCached(context, isAdmin);
         try {
@@ -159,6 +204,7 @@ public final class NotificationHelper {
             }
         } catch (Throwable ignored) {
         }
+        syncInterestTopics(context);
     }
 
     public static void fetchAndRegisterCurrentToken(
@@ -416,7 +462,7 @@ public final class NotificationHelper {
         );
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(appCtx, targetChannel)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setSmallIcon(R.drawable.ic_notif_shabramant)
                 .setColor(Color.parseColor("#0F6E56"))
                 .setContentTitle(safeTitle)
                 .setContentText(safeBody)

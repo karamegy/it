@@ -31,8 +31,15 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.bumptech.glide.Glide;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.firebase.auth.FirebaseAuth;
@@ -330,6 +337,8 @@ public class ShabramantDynamicHelper {
     private static final String KEY_CONFIG_JSON = "cached_app_config_json";
     private static final String KEY_CONFIG_SAVED_MS = "cached_app_config_ms";
     private static final String KEY_REPORTS_JSON = "cached_city_reports_json";
+    private static final String KEY_MARKET_PRICES_JSON = "cached_market_prices_json";
+    private static final String KEY_MARKET_PRICES_MS = "cached_market_prices_ms";
     private static final String SECTION_ADS = "sponsored_ads";
     private static final String KEY_ADS_JSON = "cached_sponsored_ads_json";
     private static final String AD_BANNER_TAG = "dyn_sponsored_ad_banner";
@@ -1490,11 +1499,9 @@ public class ShabramantDynamicHelper {
     }
 
     public void showApprovedReportsListDialog(@NonNull String filterStatus) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout root = paddedVerticalLayout(16, 10);
-        scroll.addView(root);
-
-        AlertDialog[] holder = new AlertDialog[1];
+        if (!isAlive()) return;
+        LinearLayout root = paddedVerticalLayout(16, 8);
+        BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
         HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
         filterScroll.setHorizontalScrollBarEnabled(false);
@@ -1592,14 +1599,24 @@ public class ShabramantDynamicHelper {
             }
         }
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("بلاغات المواطنين المعتمدة (" + filtered.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setNeutralButton("تحديث", (d, w) -> loadCityReports(true))
-                .setPositiveButton("بلّغ عن مشكلة", (d, w) -> showCitizenReportDialog("بلاغ مواطن"))
-                .create();
-        holder[0].show();
+        holder[0] = showModernBottomSheet(
+                "بلاغات المواطنين المعتمدة (" + filtered.size() + ")",
+                "اسحب للأسفل لتحديث البلاغات • اضغط على أي بلاغ للتفاصيل والتأكيد (+1)",
+                root,
+                "بلّغ عن مشكلة",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showCitizenReportDialog("بلاغ مواطن");
+                },
+                (sheet, srl) -> {
+                    loadCityReports(true);
+                    srl.postDelayed(() -> {
+                        srl.setRefreshing(false);
+                        if (sheet.isShowing()) sheet.dismiss();
+                        showApprovedReportsListDialog(filterStatus);
+                    }, 900L);
+                }
+        );
     }
 
     public void openAdminEditReport(@NonNull SectionItem report) {
@@ -1631,7 +1648,7 @@ public class ShabramantDynamicHelper {
         return isNightMode() ? "#FCD34D" : "#92400E";
     }
 
-    // ==================== 4) بورصة وأسعار اليوم (list_market_prices) ====================
+    // ==================== 4) بورصة وأسعار اليوم (list_market_prices + كاش أوفلاين) ====================
 
     public void showMarketPricesDialog() {
         showMarketPricesDialog("all");
@@ -1646,7 +1663,14 @@ public class ShabramantDynamicHelper {
         postAction(payload, false, new JsonCallback() {
             @Override
             public void onSuccess(@NonNull JSONObject json) {
-                List<MarketPriceItem> items = parseMarketPricesArray(json.optJSONArray("prices"));
+                JSONArray rawPrices = json.optJSONArray("prices");
+                List<MarketPriceItem> items = parseMarketPricesArray(rawPrices);
+                if ("all".equals(categoryFilter) && rawPrices != null) {
+                    prefs.edit()
+                            .putString(KEY_MARKET_PRICES_JSON, rawPrices.toString())
+                            .putLong(KEY_MARKET_PRICES_MS, System.currentTimeMillis())
+                            .apply();
+                }
                 if ("all".equals(categoryFilter) && !items.isEmpty()) {
                     StringBuilder summary = new StringBuilder();
                     int limit = Math.min(3, items.size());
@@ -1656,28 +1680,54 @@ public class ShabramantDynamicHelper {
                     }
                     callbacks.onHighlightsChanged(summary.toString(), "محدّث الآن");
                 }
-                renderMarketPricesDialog(categoryFilter, items);
+                renderMarketPricesDialog(categoryFilter, items, false);
             }
 
             @Override
             public void onError(@NonNull String message) {
-                showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن: " + message);
+                List<MarketPriceItem> cached = readCachedMarketPrices(categoryFilter);
+                if (!cached.isEmpty()) {
+                    toast("تم عرض آخر أسعار محفوظة على جهازك (بدون إنترنت)");
+                    renderMarketPricesDialog(categoryFilter, cached, true);
+                } else {
+                    showSimpleDialog("بورصة وأسعار اليوم", "تعذر جلب الأسعار الآن: " + message);
+                }
             }
         });
     }
 
-    private void renderMarketPricesDialog(@NonNull String activeCat, @NonNull List<MarketPriceItem> items) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout root = paddedVerticalLayout(16, 10);
-        scroll.addView(root);
+    private List<MarketPriceItem> readCachedMarketPrices(@NonNull String categoryFilter) {
+        String raw = prefs.getString(KEY_MARKET_PRICES_JSON, "");
+        if (raw.isEmpty()) return new ArrayList<>();
+        try {
+            List<MarketPriceItem> all = parseMarketPricesArray(new JSONArray(raw));
+            if ("all".equals(categoryFilter)) return all;
+            List<MarketPriceItem> filtered = new ArrayList<>();
+            for (MarketPriceItem mp : all) {
+                if (categoryFilter.equalsIgnoreCase(mp.category)) filtered.add(mp);
+            }
+            return filtered;
+        } catch (JSONException ignored) {
+            return new ArrayList<>();
+        }
+    }
 
-        AlertDialog[] holder = new AlertDialog[1];
+    private void renderMarketPricesDialog(@NonNull String activeCat,
+                                          @NonNull List<MarketPriceItem> items,
+                                          boolean isOfflineCache) {
+        if (!isAlive()) return;
+        LinearLayout root = paddedVerticalLayout(16, 8);
+        BottomSheetDialog[] holder = new BottomSheetDialog[1];
+
+        if (isOfflineCache) {
+            root.addView(createBadge("نسخة محفوظة بدون إنترنت • اسحب للتحديث", "#FEF3C7", "#92400E"));
+        }
 
         HorizontalScrollView catScroll = new HorizontalScrollView(activity);
         catScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout catRow = new LinearLayout(activity);
         catRow.setOrientation(LinearLayout.HORIZONTAL);
-        catRow.setPadding(0, 0, 0, dp(10));
+        catRow.setPadding(0, dp(4), 0, dp(10));
 
         MaterialButton allBtn = makeChipBtn("الكل", "all".equals(activeCat));
         allBtn.setOnClickListener(v -> {
@@ -1740,13 +1790,21 @@ public class ShabramantDynamicHelper {
             }
         }
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("بورصة وأسعار اليوم (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("تحديث", (d, w) -> showMarketPricesDialog(activeCat))
-                .create();
-        holder[0].show();
+        holder[0] = showModernBottomSheet(
+                "بورصة وأسعار اليوم (" + items.size() + ")",
+                isOfflineCache ? "آخر أسعار محفوظة محلياً" : "أسعار السوق في شبرامنت • اسحب للأسفل للتحديث",
+                root,
+                "تحديث الآن",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showMarketPricesDialog(activeCat);
+                },
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    if (sheet.isShowing()) sheet.dismiss();
+                    showMarketPricesDialog(activeCat);
+                }
+        );
     }
 
     // ==================== 5) نداءات التبرع بالدم (list_items -> blood_requests) ====================
@@ -1776,9 +1834,9 @@ public class ShabramantDynamicHelper {
     }
 
     private void renderBloodRequestsDialog(@NonNull List<SectionItem> items) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
+        if (!isAlive()) return;
+        LinearLayout box = paddedVerticalLayout(16, 8);
+        BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
         CategoryEntry secCfg = findCustomSection("blood_requests");
         boolean allowSubmit = secCfg != null && secCfg.active && secCfg.allowUserSubmit;
@@ -1823,24 +1881,33 @@ public class ShabramantDynamicHelper {
                     bWa.setOnClickListener(v -> openWhatsApp(wa, "نداء تبرع بالدم فصيلة " + req.bloodType));
                     actions.addView(bWa);
                 }
-                if (actions.getChildCount() > 0) {
-                    hs.addView(actions);
-                    inner.addView(hs);
-                }
+                MaterialButton bFlag = actionBtn("إبلاغ", "#FEE2E2", "#991B1B");
+                bFlag.setOnClickListener(v -> showAbuseReportDialog("نداء تبرع بالدم", req.id, req.bestHeading()));
+                actions.addView(bFlag);
+
+                hs.addView(actions);
+                inner.addView(hs);
 
                 card.addView(inner);
                 box.addView(card);
             }
         }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle("نداءات التبرع بالدم (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null);
-        if (allowSubmit && secCfg != null) {
-            builder.setPositiveButton("إرسال نداء جديد", (d, w) -> showSubmitSectionItemDialog(secCfg));
-        }
-        builder.show();
+        holder[0] = showModernBottomSheet(
+                "نداءات التبرع بالدم (" + items.size() + ")",
+                "شارك في إنقاذ حياة • اسحب للأسفل للتحديث",
+                box,
+                allowSubmit && secCfg != null ? "إرسال نداء جديد" : null,
+                allowSubmit && secCfg != null ? () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showSubmitSectionItemDialog(secCfg);
+                } : null,
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    if (sheet.isShowing()) sheet.dismiss();
+                    showBloodRequestsDialog();
+                }
+        );
     }
 
     // ==================== 6) بلاغات المواطنين (submit_item -> city_reports) ====================
@@ -2040,9 +2107,9 @@ public class ShabramantDynamicHelper {
     }
 
     private void renderCustomSectionItemsDialog(@NonNull CategoryEntry section, @NonNull List<SectionItem> items) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
+        if (!isAlive()) return;
+        LinearLayout box = paddedVerticalLayout(16, 8);
+        BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
         if (!section.description.isEmpty()) {
             box.addView(makeText(section.description, 12.5f, false, secondaryTextColor()));
@@ -2098,24 +2165,254 @@ public class ShabramantDynamicHelper {
                     bLink.setOnClickListener(v -> openExternalUrl(item.linkUrl));
                     act.addView(bLink);
                 }
-                if (act.getChildCount() > 0) {
-                    hs.addView(act);
-                    inner.addView(hs);
-                }
+                MaterialButton bFlag = actionBtn("إبلاغ", "#FEE2E2", "#991B1B");
+                bFlag.setOnClickListener(v -> showAbuseReportDialog("مشاركة في " + section.label, item.id, item.bestHeading()));
+                act.addView(bFlag);
+
+                hs.addView(act);
+                inner.addView(hs);
 
                 card.addView(inner);
                 box.addView(card);
             }
         }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle(section.label + " (" + items.size() + ")")
+        holder[0] = showModernBottomSheet(
+                section.label + " (" + items.size() + ")",
+                "اسحب للأسفل للتحديث",
+                box,
+                section.allowUserSubmit ? "إضافة مشاركة" : null,
+                section.allowUserSubmit ? () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showSubmitSectionItemDialog(section);
+                } : null,
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    if (sheet.isShowing()) sheet.dismiss();
+                    showCustomSectionItemsDialog(section);
+                }
+        );
+    }
+
+    // ==================== نافذة الإبلاغ عن محتوى مخالف (UGC Compliance) وتذكرة حذف الحساب ====================
+
+    public void showAbuseReportDialog(@NonNull String targetType,
+                                      @NonNull String targetId,
+                                      @NonNull String targetName) {
+        if (!isAlive()) return;
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout form = paddedVerticalLayout(20, 12);
+        scroll.addView(form);
+
+        form.addView(makeText("العنصر المُبلَّغ عنه: " + safeStr(targetName), 13.5f, true, primaryTextColor()));
+        form.addView(makeText("النوع: " + safeStr(targetType), 12f, false, secondaryTextColor()));
+
+        String[] reasons = {
+                "بيانات خاطئة أو غير دقيقة",
+                "رقم هاتف خطأ أو نشاط مغلق نهائياً",
+                "محتوى غير لائق أو مسيء",
+                "إعلان مكرر أو مزعج",
+                "مخالفة أخرى"
+        };
+        TextView tvLbl = makeText("سبب الإبلاغ *", 12f, true, accentGreenTextColor());
+        tvLbl.setPadding(0, dp(8), 0, dp(2));
+        Spinner spReason = new Spinner(activity);
+        spReason.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, reasons));
+
+        EditText etNotes = makeInput("تفاصيل إضافية تساعد الإدارة في المراجعة (اختياري)");
+        etNotes.setMinLines(2);
+        etNotes.setGravity(Gravity.TOP | Gravity.START);
+
+        form.addView(tvLbl);
+        form.addView(spReason);
+        form.addView(etNotes);
+        form.addView(makeText("تُرسل الملاحظة مباشرة لفريق إدارة شبرامنت لايف لمراجعتها واتخاذ الإجراء المناسب.", 11.5f, false, secondaryTextColor()));
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle("إبلاغ عن مخالفة")
                 .setView(scroll)
-                .setNegativeButton("إغلاق", null);
-        if (section.allowUserSubmit) {
-            builder.setPositiveButton("إضافة مشاركة", (d, w) -> showSubmitSectionItemDialog(section));
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال البلاغ", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String reason = reasons[Math.max(0, spReason.getSelectedItemPosition())];
+            String notes = etNotes.getText().toString().trim();
+            String details = "النوع: " + safeStr(targetType)
+                    + "\nالاسم: " + safeStr(targetName)
+                    + (safeStr(targetId).isEmpty() ? "" : "\nالمعرف: " + safeStr(targetId))
+                    + "\nالسبب: " + reason
+                    + (notes.isEmpty() ? "" : "\nتفاصيل إضافية: " + notes);
+
+            JSONObject payload = new JSONObject();
+            putSafe(payload, "action", "submit_item");
+            putSafe(payload, "section", "city_reports");
+            putSafe(payload, "type", "بلاغ مخالفة محتوى");
+            putSafe(payload, "title", "إبلاغ عن مخالفة: " + safeStr(targetName));
+            putSafe(payload, "details", details);
+            putSafe(payload, "body", details);
+
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            postAction(payload, true, new JsonCallback() {
+                @Override
+                public void onSuccess(@NonNull JSONObject json) {
+                    dlg.dismiss();
+                    toast("تم استلام بلاغك عن المخالفة وسيتم مراجعته فوراً من الإدارة ✓");
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    dlg.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    toast("تعذر إرسال البلاغ الآن: " + message);
+                }
+            });
+        });
+    }
+
+    public void submitAccountDeletionTicket(@NonNull String email,
+                                            @NonNull String uid,
+                                            @NonNull String displayName,
+                                            @NonNull Runnable onComplete) {
+        JSONObject payload = new JSONObject();
+        String details = "طلب المستخدم حذف حسابه وبياناته المرتبطة من داخل تطبيق شبرامنت لايف.\n"
+                + "الاسم: " + safeStr(displayName) + "\n"
+                + "البريد: " + safeStr(email) + "\n"
+                + "UID: " + safeStr(uid);
+        putSafe(payload, "action", "submit_item");
+        putSafe(payload, "section", "city_reports");
+        putSafe(payload, "type", "طلب حذف حساب وبيانات");
+        putSafe(payload, "title", "طلب حذف حساب: " + (safeStr(email).isEmpty() ? safeStr(uid) : safeStr(email)));
+        putSafe(payload, "details", details);
+        putSafe(payload, "body", details);
+
+        postAction(payload, true, new JsonCallback() {
+            @Override
+            public void onSuccess(@NonNull JSONObject json) {
+                onComplete.run();
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                onComplete.run();
+            }
+        });
+    }
+
+    private interface SheetRefreshCallback {
+        void onRefresh(@NonNull BottomSheetDialog sheet, @NonNull SwipeRefreshLayout srl);
+    }
+
+    private BottomSheetDialog showModernBottomSheet(@NonNull String title,
+                                                    String subtitle,
+                                                    @NonNull View bodyContent,
+                                                    String primaryLabel,
+                                                    Runnable primaryAction,
+                                                    SheetRefreshCallback refreshCallback) {
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        boolean night = isNightMode();
+
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        int sheetBgFallback = night ? Color.parseColor("#151A22") : Color.parseColor("#FFFFFF");
+        int sheetBg = ShabramantModelsAndUtils.resolveThemeColor(activity,
+                com.google.android.material.R.attr.colorSurfaceContainerLow, sheetBgFallback);
+        GradientDrawable topRounded = new GradientDrawable();
+        topRounded.setColor(sheetBg);
+        float topR = dp(24);
+        topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+        root.setBackground(topRounded);
+
+        // مقبض السحب
+        View handle = new View(activity);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.setMargins(0, dp(10), 0, dp(8));
+        handle.setLayoutParams(hLp);
+        handle.setBackground(pillBg(night ? "#3B4554" : "#CBD5E1"));
+        root.addView(handle);
+
+        // ترويسة اللوحة
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(18), dp(2), dp(18), dp(10));
+        header.addView(makeText(title, 17f, true, primaryTextColor()));
+        if (!safeStr(subtitle).isEmpty()) {
+            TextView tvSub = makeText(subtitle, 12f, false, secondaryTextColor());
+            tvSub.setPadding(0, dp(2), 0, 0);
+            header.addView(tvSub);
         }
-        builder.show();
+        root.addView(header);
+
+        // جسم اللوحة القابل للتمرير مع السحب للتحديث
+        NestedScrollView nestedScroll = new NestedScrollView(activity);
+        nestedScroll.setFillViewport(true);
+        nestedScroll.addView(bodyContent, new NestedScrollView.LayoutParams(
+                NestedScrollView.LayoutParams.MATCH_PARENT, NestedScrollView.LayoutParams.WRAP_CONTENT));
+
+        int maxBodyH = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        if (refreshCallback != null) {
+            SwipeRefreshLayout srl = new SwipeRefreshLayout(activity);
+            srl.setColorSchemeColors(Color.parseColor("#0F6E56"), Color.parseColor("#1A73E8"));
+            srl.addView(nestedScroll, new SwipeRefreshLayout.LayoutParams(
+                    SwipeRefreshLayout.LayoutParams.MATCH_PARENT, SwipeRefreshLayout.LayoutParams.MATCH_PARENT));
+            srl.setOnRefreshListener(() -> refreshCallback.onRefresh(sheet, srl));
+            root.addView(srl, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, maxBodyH));
+        } else {
+            root.addView(nestedScroll, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, maxBodyH));
+        }
+
+        // شريط الأزرار السفلي
+        LinearLayout footer = new LinearLayout(activity);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setPadding(dp(18), dp(10), dp(18), dp(16));
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+
+        if (!safeStr(primaryLabel).isEmpty() && primaryAction != null) {
+            MaterialButton btnPrimary = actionBtn(primaryLabel, "#0F6E56", "#FFFFFF");
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            pLp.setMarginEnd(dp(8));
+            btnPrimary.setLayoutParams(pLp);
+            btnPrimary.setOnClickListener(v -> primaryAction.run());
+            footer.addView(btnPrimary);
+        }
+
+        MaterialButton btnClose = new MaterialButton(activity, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnClose.setText("إغلاق");
+        btnClose.setTextColor(primaryTextColor());
+        btnClose.setStrokeColor(ColorStateList.valueOf(Color.parseColor(night ? "#3B4554" : "#CBD5E1")));
+        btnClose.setCornerRadius(dp(12));
+        btnClose.setInsetTop(0);
+        btnClose.setInsetBottom(0);
+        btnClose.setLayoutParams(new LinearLayout.LayoutParams(
+                safeStr(primaryLabel).isEmpty() ? LinearLayout.LayoutParams.MATCH_PARENT : LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(42)));
+        btnClose.setOnClickListener(v -> sheet.dismiss());
+        footer.addView(btnClose);
+        root.addView(footer);
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            footer.setPadding(dp(18), dp(10), dp(18), sysBars.bottom + dp(16));
+            return insets;
+        });
+
+        sheet.setContentView(root);
+        sheet.setOnShowListener(d -> {
+            View bs = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bs != null) {
+                bs.setBackgroundColor(Color.TRANSPARENT);
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bs);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                behavior.setSkipCollapsed(true);
+            }
+        });
+        sheet.show();
+        return sheet;
     }
 
     private void showSubmitSectionItemDialog(@NonNull CategoryEntry section) {
