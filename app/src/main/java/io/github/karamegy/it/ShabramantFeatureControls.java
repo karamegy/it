@@ -40,6 +40,11 @@ public final class ShabramantFeatureControls {
     public static final String UTIL_ROADS = "util_roads";
     public static final String UTIL_NOTE = "util_note";
 
+    public static final String BROADCAST_ENABLED = "broadcast_enabled";
+    public static final String BROADCAST_TITLE = "broadcast_title";
+    public static final String BROADCAST_BODY = "broadcast_body";
+    public static final String BROADCAST_STYLE = "broadcast_style"; // emerald | amber | crimson | royal
+
     public static final String[][] FEATURE_TOGGLES = {
             {FLAG_PRIVATE_CHAT, "الشات الخاص بين المشتري والبائع", "تفعيل أو إيقاف المحادثات الخاصة داخل البروفايل"},
             {FLAG_PUBLIC_GROUP, "الجروب العام وحالات أهالي شبرامنت", "منشورات وصور وحالات ومشاركة المنتجات في الجروب العام"},
@@ -79,6 +84,47 @@ public final class ShabramantFeatureControls {
 
     public static String getUtilityNote(@NonNull Context ctx) {
         return prefs(ctx).getString(UTIL_NOTE, "");
+    }
+
+    public static boolean isBroadcastEnabled(@NonNull Context ctx) {
+        return prefs(ctx).getBoolean(BROADCAST_ENABLED, false)
+                && !getBroadcastBody(ctx).isEmpty();
+    }
+
+    public static String getBroadcastTitle(@NonNull Context ctx) {
+        return prefs(ctx).getString(BROADCAST_TITLE, "تنويه هام من إدارة شبرامنت لايف");
+    }
+
+    public static String getBroadcastBody(@NonNull Context ctx) {
+        return prefs(ctx).getString(BROADCAST_BODY, "").trim();
+    }
+
+    public static String getBroadcastStyle(@NonNull Context ctx) {
+        return prefs(ctx).getString(BROADCAST_STYLE, "emerald");
+    }
+
+    public static void setBroadcastBanner(@NonNull Context ctx,
+                                          boolean enabled,
+                                          @NonNull String title,
+                                          @NonNull String body,
+                                          @NonNull String style,
+                                          Runnable onSynced) {
+        prefs(ctx).edit()
+                .putBoolean(BROADCAST_ENABLED, enabled)
+                .putString(BROADCAST_TITLE, title.trim())
+                .putString(BROADCAST_BODY, body.trim())
+                .putString(BROADCAST_STYLE, style)
+                .apply();
+        syncToCloud(ctx, onSynced);
+    }
+
+    public static void setAllFlags(@NonNull Context ctx, boolean enabled, Runnable onSynced) {
+        SharedPreferences.Editor ed = prefs(ctx).edit();
+        for (String[] item : FEATURE_TOGGLES) {
+            ed.putBoolean(item[0], enabled);
+        }
+        ed.apply();
+        syncToCloud(ctx, onSynced);
     }
 
     public static void setFlag(@NonNull Context ctx, @NonNull String flagKey, boolean enabled, Runnable onSynced) {
@@ -122,6 +168,13 @@ public final class ShabramantFeatureControls {
                             putStrIfPresent(ed, UTIL_ROADS, doc.getString(UTIL_ROADS));
                             String note = doc.getString(UTIL_NOTE);
                             if (note != null) ed.putString(UTIL_NOTE, note);
+                            Boolean bOn = doc.getBoolean(BROADCAST_ENABLED);
+                            if (bOn != null) ed.putBoolean(BROADCAST_ENABLED, bOn);
+                            String bTitle = doc.getString(BROADCAST_TITLE);
+                            if (bTitle != null) ed.putString(BROADCAST_TITLE, bTitle);
+                            String bBody = doc.getString(BROADCAST_BODY);
+                            if (bBody != null) ed.putString(BROADCAST_BODY, bBody);
+                            putStrIfPresent(ed, BROADCAST_STYLE, doc.getString(BROADCAST_STYLE));
                             ed.apply();
                             if (onUpdated != null) onUpdated.run();
                         }
@@ -145,6 +198,10 @@ public final class ShabramantFeatureControls {
             data.put(UTIL_GAS, p.getString(UTIL_GAS, "auto"));
             data.put(UTIL_ROADS, p.getString(UTIL_ROADS, "auto"));
             data.put(UTIL_NOTE, p.getString(UTIL_NOTE, ""));
+            data.put(BROADCAST_ENABLED, p.getBoolean(BROADCAST_ENABLED, false));
+            data.put(BROADCAST_TITLE, p.getString(BROADCAST_TITLE, ""));
+            data.put(BROADCAST_BODY, p.getString(BROADCAST_BODY, ""));
+            data.put(BROADCAST_STYLE, p.getString(BROADCAST_STYLE, "emerald"));
             data.put("updatedAtMs", System.currentTimeMillis());
 
             FirebaseFirestore.getInstance()

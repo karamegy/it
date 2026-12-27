@@ -747,7 +747,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public boolean isAdmin() {
-                return hasAdminPermission("reports");
+                return isAdminUser(auth.getCurrentUser()) || hasAdminPermission("reports");
             }
 
             @Override
@@ -953,6 +953,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void onOpenAdminCommunityModeration() {
                         if (communityServicesHelper != null) communityServicesHelper.showAdminCommunityModerationSheet();
+                    }
+
+                    @Override
+                    public void onOpenAdminReviewsModeration() {
+                        if (sheetsHelper != null) sheetsHelper.showAdminReviewsModerationDialog(new ArrayList<>(loadedServices));
+                    }
+
+                    @Override
+                    public void onOpenUserPublicProfile(@NonNull String uid, @NonNull String name, @NonNull String photoUrl) {
+                        if (socialProfileHelper != null) socialProfileHelper.showRichUserProfileSheet(uid, name, photoUrl);
+                    }
+
+                    @Override
+                    public void onStartPrivateChatWithUser(@NonNull String uid, @NonNull String name) {
+                        openCommunityPrivateChat("adm_" + uid, uid, name);
                     }
 
                     @Override
@@ -2543,6 +2558,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 cityHubHelper.renderLiveUtilitiesStrip(binding.llServicesContainer, approvedReports);
                 cityHubHelper.renderNearbyReportAlertIfClose(binding.llServicesContainer, approvedReports);
             }
+            renderAdminBroadcastBannerIfActive();
         }
 
         // عرض بطاقات بورصة الأسعار ونتائج الأقسام الراجعة من Gemini بعد removeAllViews حتى لا تُحذف
@@ -2586,6 +2602,99 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         } else {
             binding.tvStatus.setText("لا توجد أنشطة معتمدة بهذا القسم بعد — كن أول من يسجّل نشاطه");
         }
+    }
+
+    private void renderAdminBroadcastBannerIfActive() {
+        if (binding == null || !ShabramantFeatureControls.isBroadcastEnabled(this)) return;
+        String body = ShabramantFeatureControls.getBroadcastBody(this);
+        if (body.isEmpty()) return;
+        String title = ShabramantFeatureControls.getBroadcastTitle(this);
+        if (title.isEmpty()) title = "تنويه هام من إدارة شبرامنت لايف";
+        String style = ShabramantFeatureControls.getBroadcastStyle(this);
+
+        int startColor = Color.parseColor("#064E3B");
+        int endColor = Color.parseColor("#0D9488");
+        int iconRes = R.drawable.ic_notifications;
+        if ("amber".equals(style)) {
+            startColor = Color.parseColor("#78350F");
+            endColor = Color.parseColor("#D97706");
+        } else if ("crimson".equals(style)) {
+            startColor = Color.parseColor("#7F1D1D");
+            endColor = Color.parseColor("#DC2626");
+            iconRes = R.drawable.ic_report_alert;
+        } else if ("royal".equals(style)) {
+            startColor = Color.parseColor("#1E3A8A");
+            endColor = Color.parseColor("#2563EB");
+        }
+
+        MaterialCardView card = new MaterialCardView(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(lp);
+        card.setRadius(dp(18));
+        card.setCardElevation(dp(3));
+        card.setStrokeWidth(0);
+
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{startColor, endColor});
+        bg.setCornerRadius(dp(18));
+
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+        inner.setBackground(bg);
+
+        android.graphics.drawable.GradientDrawable icBg = new android.graphics.drawable.GradientDrawable();
+        icBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        icBg.setColor(Color.parseColor("#28FFFFFF"));
+
+        ImageView iv = new ImageView(this);
+        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        ivLp.setMarginEnd(dp(11));
+        iv.setLayoutParams(ivLp);
+        iv.setBackground(icBg);
+        iv.setPadding(dp(9), dp(9), dp(9), dp(9));
+        iv.setImageResource(iconRes);
+        ImageViewCompat.setImageTintList(iv, ColorStateList.valueOf(Color.WHITE));
+        inner.addView(iv);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(14f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setTextColor(Color.WHITE);
+        textCol.addView(tvTitle);
+
+        TextView tvBody = new TextView(this);
+        tvBody.setText(body);
+        tvBody.setTextSize(12.5f);
+        tvBody.setTextColor(Color.parseColor("#E6FFFFFF"));
+        tvBody.setPadding(0, dp(3), 0, 0);
+        textCol.addView(tvBody);
+
+        if (isAdminUser(auth.getCurrentUser())) {
+            TextView tvAdmHint = new TextView(this);
+            tvAdmHint.setText("إدارة البث الفوري ✏️");
+            tvAdmHint.setTextSize(11f);
+            tvAdmHint.setTypeface(null, Typeface.BOLD);
+            tvAdmHint.setTextColor(Color.parseColor("#FDE68A"));
+            tvAdmHint.setPadding(0, dp(5), 0, 0);
+            tvAdmHint.setOnClickListener(v -> {
+                if (ownerAdminHelper != null) ownerAdminHelper.showAdminPanelDialog("pending");
+            });
+            textCol.addView(tvAdmHint);
+        }
+
+        inner.addView(textCol);
+        card.addView(inner);
+        binding.llServicesContainer.addView(card, 0);
     }
 
     private void renderMarkersOnly(List<ServiceItem> items) {

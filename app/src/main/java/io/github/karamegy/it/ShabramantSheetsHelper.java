@@ -1208,6 +1208,25 @@ public class ShabramantSheetsHelper {
             tvStars.setTextSize(12.5f);
             tvStars.setTextColor(night ? Color.parseColor("#FBBF24") : Color.parseColor("#D97706"));
             header.addView(tvStars);
+
+            FirebaseUser curU = FirebaseAuth.getInstance().getCurrentUser();
+            boolean canDelRev = callbacks.isAdmin()
+                    || (curU != null && !curU.isAnonymous() && curU.getUid().equals(rev.uid));
+            if (canDelRev) {
+                TextView tvDelRev = new TextView(activity);
+                tvDelRev.setText("حذف");
+                tvDelRev.setTextSize(10.5f);
+                tvDelRev.setTypeface(null, Typeface.BOLD);
+                tvDelRev.setTextColor(Color.parseColor("#991B1B"));
+                tvDelRev.setPadding(dp(7), dp(2), dp(7), dp(2));
+                tvDelRev.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#FEE2E2"));
+                LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                dlLp.setMarginStart(dp(6));
+                tvDelRev.setLayoutParams(dlLp);
+                tvDelRev.setOnClickListener(v -> confirmDeleteReview(item.id, rev, () -> loadAndRenderBusinessReviews(item, sb)));
+                header.addView(tvDelRev);
+            }
             row.addView(header);
 
             if (!rev.comment.isEmpty()) {
@@ -1220,6 +1239,65 @@ public class ShabramantSheetsHelper {
             }
             sb.llProfileReviewsList.addView(row);
         }
+    }
+
+    private void confirmDeleteReview(@NonNull String serviceId, @NonNull CommunityReview rev, @NonNull Runnable onDeleted) {
+        new AlertDialog.Builder(activity)
+                .setTitle("حذف التقييم")
+                .setMessage("هل تريد حذف تقييم «" + rev.authorName + "» نهائياً؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف نهائي", (d, w) -> {
+                    // حذف من الكاش المحلي
+                    List<CommunityReview> kept = new ArrayList<>();
+                    for (CommunityReview r : readLocalReviews(serviceId)) {
+                        if (!r.uid.equals(rev.uid)) kept.add(r);
+                    }
+                    JSONArray arr = new JSONArray();
+                    for (CommunityReview r : kept) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("uid", r.uid); o.put("authorName", r.authorName);
+                            o.put("rating", r.rating); o.put("comment", r.comment);
+                            o.put("updatedAtMs", r.updatedAtMs);
+                            arr.put(o);
+                        } catch (Exception ignored) {}
+                    }
+                    communityPrefs().edit().putString("reviews_" + serviceId, arr.toString()).apply();
+                    // حذف من Firestore
+                    try {
+                        FirebaseFirestore.getInstance()
+                                .collection("services")
+                                .document(serviceId)
+                                .collection("reviews")
+                                .document(rev.uid)
+                                .delete();
+                    } catch (Throwable ignored) {}
+                    Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
+                    onDeleted.run();
+                })
+                .show();
+    }
+
+    /** نافذة إدارة ومراجعة تقييمات وتعليقات الأنشطة التجارية للأدمن (مع الحذف الفوري) */
+    public void showAdminReviewsModerationDialog(@NonNull List<ServiceItem> allServices) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (allServices.isEmpty()) {
+            Toast.makeText(activity, "لا توجد أنشطة محمّلة حالياً", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[allServices.size()];
+        for (int i = 0; i < allServices.size(); i++) {
+            names[i] = allServices.get(i).name;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("اختر نشاطاً لمراجعة أو حذف تقييماته")
+                .setItems(names, (d, which) -> {
+                    if (which >= 0 && which < allServices.size()) {
+                        showBusinessProfileDialog(allServices.get(which));
+                    }
+                })
+                .setNegativeButton("إغلاق", null)
+                .show();
     }
 
     private void showAddReviewDialog(@NonNull ServiceItem item,

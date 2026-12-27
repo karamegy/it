@@ -16,15 +16,20 @@
         android:layout_marginTop="10dp"
         android:layout_marginBottom="8dp" />
 
-    <!-- ترويسة لوحة التحكم الاحترافية -->
+    <!-- ترويسة لوحة القيادة التنفيذية الفاخرة -->
     <LinearLayout
+        android:id="@+id/ll_admin_hero_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -42,8 +47,9 @@
                     android:id="@+id/tv_admin_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="مركز تحكم شبرامنت"
-                    android:textSize="18sp"
+                    android:text="مركز قيادة شبرامنت ✦"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17.5sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -55,8 +61,8 @@
                     android:paddingTop="2dp"
                     android:paddingEnd="8dp"
                     android:paddingBottom="2dp"
-                    android:text="المدير العام ✓"
-                    android:textColor="#FFFFFF"
+                    android:text="المدير العام ★"
+                    android:textColor="#041A14"
                     android:textSize="10.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -65,16 +71,17 @@
                 android:id="@+id/tv_admin_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="إدارة الأنشطة والبلاغات والبورصة والمشرفين"
-                android:textSize="12sp" />
+                android:layout_marginTop="3dp"
+                android:text="تحكم تنفيذي شامل في كافة أقسام وميزات التطبيق"
+                android:textColor="#D1FAE5"
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_admin_refresh"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
@@ -82,21 +89,23 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="تحديث"
-            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
             app:cornerRadius="12dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_admin_close"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="إغلاق"
-            android:textSize="12sp"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
             app:cornerRadius="12dp" />
     </LinearLayout>
 

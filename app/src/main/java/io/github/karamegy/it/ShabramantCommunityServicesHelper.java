@@ -7,7 +7,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.location.Location;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CheckBox;
@@ -35,6 +37,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import io.github.karamegy.it.ShabramantCommunityCoreHelper.PhotoPickerBlock;
@@ -47,7 +50,7 @@ import io.github.karamegy.it.ShabramantModelsAndUtils.BackendCallback;
  * 6) مجمع الطلبات والتوصيل الموحّد (كابتن شبرامنت — سلة متعددة المحلات + تتبع 4 مراحل + كباتن معتمدون)
  * 7) ركن الطلاب والسناتر والمذكرات (شبرامنت التعليمي — جداول + روابط مذكرات مجانية + شات ولي الأمر)
  * 8) المشاوير التشاركية (رايح الهرم / الرماية / أكتوبر / الجامعة؟ — عداد مقاعد حي + حجز فوري)
- * + مركز مراجعة واعتماد منشورات المجتمع للأدمن (اعتماد / رفض / إغلاق / حذف نهائي لجميع الـ 8 أقسام)
+ * + مركز مراجعة واعتماد وتعديل وحذف منشورات المجتمع للأدمن (جميع الـ 10 أقسام معاً)
  */
 public final class ShabramantCommunityServicesHelper {
 
@@ -77,6 +80,7 @@ public final class ShabramantCommunityServicesHelper {
 
     private static final String[][] MODERATION_MODULES = {
             {ShabramantSocialProfileHelper.COL_PUBLIC_GROUP, "الجروب العام"},
+            {ShabramantSocialProfileHelper.COL_GROUP_STORIES, "الحالات 24س"},
             {ShabramantCommunityCoreHelper.COL_USED_MARKET, "سوق المستعمل"},
             {ShabramantCommunityCoreHelper.COL_CLINIC_QUEUES, "العيادات"},
             {ShabramantCommunityCoreHelper.COL_LOCAL_JOBS, "الوظائف"},
@@ -1443,7 +1447,7 @@ public final class ShabramantCommunityServicesHelper {
                 .show();
     }
 
-    // ==================== مركز مراجعة واعتماد المجتمع الخدمي للأدمن (الـ 8 أقسام معاً) ====================
+    // ==================== مركز مراجعة وتعديل وحذف المجتمع الخدمي للأدمن (الـ 10 أقسام معاً) ====================
 
     public void showAdminCommunityModerationSheet() {
         if (!isAlive()) return;
@@ -1452,12 +1456,13 @@ public final class ShabramantCommunityServicesHelper {
             return;
         }
         SheetHolder h = ShabramantCommunityCoreHelper.createCommunitySheet(activity,
-                "مركز مراجعة واعتماد المجتمع الخدمي ★",
-                "تحكم شامل: اعتماد، رفض، إغلاق، أو حذف نهائي لمنشورات الـ 8 أقسام",
-                R.drawable.ic_admin_control, "#1E40AF");
+                "مركز التحكم والمراجعة الشامل للمجتمع ★",
+                "بحث حي • تعديل كامل • اعتماد • تثبيت • إغلاق • حذف نهائي لجميع الـ 10 أقسام",
+                R.drawable.ic_admin_control, "#0F6E56");
 
         final int[] activeIdx = {0};
         final String[] statusFilter = {"الكل"};
+        final String[] searchQuery = {""};
         final List<JSONObject> currentItems = new ArrayList<>();
 
         String[] moduleLabels = new String[MODERATION_MODULES.length];
@@ -1467,9 +1472,19 @@ public final class ShabramantCommunityServicesHelper {
         modTabsHost.setOrientation(LinearLayout.VERTICAL);
         h.body.addView(modTabsHost);
 
+        EditText etSearch = ShabramantModelsAndUtils.createInput(activity, "ابحث بالعنوان أو النص أو الكاتب أو الهاتف...");
+        h.body.addView(etSearch);
+
         LinearLayout statusFilterHost = new LinearLayout(activity);
         statusFilterHost.setOrientation(LinearLayout.VERTICAL);
         h.body.addView(statusFilterHost);
+
+        TextView tvCountBar = new TextView(activity);
+        tvCountBar.setTextSize(12f);
+        tvCountBar.setTypeface(null, Typeface.BOLD);
+        tvCountBar.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
+        tvCountBar.setPadding(dp(2), 0, dp(2), dp(8));
+        h.body.addView(tvCountBar);
 
         LinearLayout listHost = new LinearLayout(activity);
         listHost.setOrientation(LinearLayout.VERTICAL);
@@ -1478,8 +1493,18 @@ public final class ShabramantCommunityServicesHelper {
         final Runnable[] renderList = new Runnable[1];
         final Runnable[] loadSelectedModule = new Runnable[1];
 
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                searchQuery[0] = s == null ? "" : s.toString().trim().toLowerCase(Locale.ROOT);
+                if (renderList[0] != null) renderList[0].run();
+            }
+        });
+
         renderList[0] = () -> {
             String curCol = MODERATION_MODULES[activeIdx[0]][0];
+            boolean isPublicGroup = ShabramantSocialProfileHelper.COL_PUBLIC_GROUP.equals(curCol);
             ShabramantCommunityCoreHelper.buildFilterChipsRow(activity, modTabsHost, moduleLabels, moduleLabels[activeIdx[0]], chosen -> {
                 for (int i = 0; i < moduleLabels.length; i++) {
                     if (moduleLabels[i].equals(chosen)) {
@@ -1497,11 +1522,32 @@ public final class ShabramantCommunityServicesHelper {
 
             listHost.removeAllViews();
             int shown = 0;
+            int pendingCnt = 0;
+            for (JSONObject o : currentItems) {
+                if ("pending".equals(o.optString("status", "approved"))) pendingCnt++;
+            }
+
             for (JSONObject o : currentItems) {
                 String st = o.optString("status", "approved");
                 if ("بانتظار الاعتماد".equals(statusFilter[0]) && !"pending".equals(st)) continue;
                 if ("منشور".equals(statusFilter[0]) && !"approved".equals(st)) continue;
                 if ("مغلق / مرفوض".equals(statusFilter[0]) && !"closed".equals(st) && !"rejected".equals(st)) continue;
+
+                String id = o.optString("id");
+                String title = o.optString("title");
+                if (title.isEmpty()) title = o.optString("caption");
+                if (title.isEmpty()) title = o.optString("text", "عنصر #" + id);
+                String body = o.optString("description");
+                if (body.isEmpty()) body = o.optString("text");
+                if (body.isEmpty()) body = o.optString("caption");
+                if (body.isEmpty()) body = o.optString("stops");
+                String owner = o.optString("ownerName", "مستخدم");
+                String phone = o.optString("phone");
+
+                if (!searchQuery[0].isEmpty()) {
+                    String hay = (title + " " + body + " " + owner + " " + phone).toLowerCase(Locale.ROOT);
+                    if (!hay.contains(searchQuery[0])) continue;
+                }
 
                 shown++;
                 MaterialCardView card = ShabramantCommunityCoreHelper.createItemCard(activity);
@@ -1510,19 +1556,27 @@ public final class ShabramantCommunityServicesHelper {
                 row.setPadding(dp(12), dp(10), dp(12), dp(10));
                 card.addView(row);
 
-                String id = o.optString("id");
-                String title = o.optString("title", "عنصر #" + id);
-                String owner = o.optString("ownerName", "مستخدم");
-
+                boolean pinned = o.optBoolean("pinned", false);
                 TextView tvT = new TextView(activity);
-                tvT.setText(title);
+                tvT.setText((pinned ? "📌 " : "") + title);
                 tvT.setTextSize(14.5f);
                 tvT.setTypeface(null, Typeface.BOLD);
                 tvT.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
                 row.addView(tvT);
 
+                if (!body.isEmpty() && !body.equals(title)) {
+                    TextView tvB = new TextView(activity);
+                    tvB.setText(body.length() > 140 ? body.substring(0, 137) + "..." : body);
+                    tvB.setTextSize(12f);
+                    tvB.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+                    tvB.setPadding(0, dp(3), 0, dp(2));
+                    row.addView(tvB);
+                }
+
                 TextView tvMeta = new TextView(activity);
-                tvMeta.setText("بواسطة: " + owner + " • الحالة: " + st
+                tvMeta.setText("الكاتب: " + owner
+                        + (phone.isEmpty() ? "" : " • " + phone)
+                        + " • الحالة: " + st
                         + " • " + ShabramantCommunityCoreHelper.formatRelativeTimeAr(o.optLong("createdAtMs", System.currentTimeMillis())));
                 tvMeta.setTextSize(11.5f);
                 tvMeta.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
@@ -1535,6 +1589,13 @@ public final class ShabramantCommunityServicesHelper {
                 acts.setOrientation(LinearLayout.HORIZONTAL);
                 hs.addView(acts);
 
+                MaterialButton bEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل كامل ✏️", "#1D4ED8", "#FFFFFF");
+                bEdit.setOnClickListener(v -> showAdminEditCommunityItemDialog(curCol, o, () -> {
+                    ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
+                    renderList[0].run();
+                }));
+                acts.addView(bEdit);
+
                 if (!"approved".equals(st)) {
                     MaterialButton bApp = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد ونشر ✓", "#059669", "#FFFFFF");
                     bApp.setOnClickListener(v -> {
@@ -1546,13 +1607,25 @@ public final class ShabramantCommunityServicesHelper {
                     });
                     acts.addView(bApp);
                 }
+                if (isPublicGroup) {
+                    MaterialButton bPin = ShabramantModelsAndUtils.createActionButton(
+                            activity, pinned ? "إلغاء التثبيت" : "تثبيت 📌", "#FEF3C7", "#92400E");
+                    bPin.setOnClickListener(v -> {
+                        ShabramantCommunityCoreHelper.putSafe(o, "pinned", !pinned);
+                        ShabramantCommunityCoreHelper.upsertDocInCloud(curCol, id, o);
+                        ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
+                        toast(!pinned ? "تم تثبيت المنشور بالأعلى 📌" : "تم إلغاء التثبيت");
+                        renderList[0].run();
+                    });
+                    acts.addView(bPin);
+                }
                 if (!"rejected".equals(st)) {
                     MaterialButton bRej = ShabramantModelsAndUtils.createActionButton(activity, "إخفاء / رفض", "#D97706", "#FFFFFF");
                     bRej.setOnClickListener(v -> {
                         ShabramantCommunityCoreHelper.putSafe(o, "status", "rejected");
                         ShabramantCommunityCoreHelper.upsertDocInCloud(curCol, id, o);
                         ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
-                        toast("تم إخفاء المنشور");
+                        toast("تم إخفاء العنصر");
                         renderList[0].run();
                     });
                     acts.addView(bRej);
@@ -1567,19 +1640,28 @@ public final class ShabramantCommunityServicesHelper {
                     });
                     acts.addView(bCls);
                 }
-                MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "حذف نهائي", "#FEE2E2", "#991B1B");
-                bDel.setOnClickListener(v -> {
-                    ShabramantCommunityCoreHelper.deleteDocFromCloud(curCol, id);
-                    currentItems.remove(o);
-                    ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
-                    toast("تم الحذف النهائي ✓");
-                    renderList[0].run();
-                });
+                final String finalTitle = title;
+                MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "حذف نهائي 🗑️", "#FEE2E2", "#991B1B");
+                bDel.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setTitle("تأكيد الحذف النهائي")
+                        .setMessage("هل تريد حذف «" + finalTitle + "» نهائياً من السحابة والتطبيق؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف نهائي", (d, w) -> {
+                            ShabramantCommunityCoreHelper.deleteDocFromCloud(curCol, id);
+                            currentItems.remove(o);
+                            ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
+                            toast("تم الحذف النهائي ✓");
+                            renderList[0].run();
+                        })
+                        .show());
                 acts.addView(bDel);
 
                 row.addView(hs);
                 listHost.addView(card);
             }
+            tvCountBar.setText("قسم «" + moduleLabels[activeIdx[0]] + "»: المعروض " + shown
+                    + " من " + currentItems.size()
+                    + (pendingCnt > 0 ? " • بانتظار المراجعة: " + pendingCnt : " • الكل مراجَع ✓"));
             if (shown == 0) {
                 ShabramantCommunityCoreHelper.addEmptyState(activity, listHost,
                         "لا توجد منشورات مطابقة في قسم «" + moduleLabels[activeIdx[0]] + "» حالياً.");
@@ -1602,6 +1684,83 @@ public final class ShabramantCommunityServicesHelper {
 
         loadSelectedModule[0].run();
         h.dialog.show();
+    }
+
+    private void showAdminEditCommunityItemDialog(@NonNull String col, @NonNull JSONObject o, @NonNull Runnable onSaved) {
+        ScrollView sv = new ScrollView(activity);
+        LinearLayout f = new LinearLayout(activity);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding(dp(18), dp(12), dp(18), dp(8));
+        sv.addView(f);
+
+        String titleKey = o.has("title") ? "title" : (o.has("caption") ? "caption" : "title");
+        String bodyKey = o.has("text") ? "text" : (o.has("caption") ? "caption"
+                : (o.has("stops") ? "stops" : (o.has("requirements") ? "requirements" : "description")));
+        String priceKey = o.has("price") ? "price" : (o.has("salary") ? "salary"
+                : (o.has("deliveryFee") ? "deliveryFee" : "fee"));
+        String locKey = o.has("area") ? "area" : (o.has("place") ? "place"
+                : (o.has("address") ? "address" : (o.has("pickupPoint") ? "pickupPoint" : "area")));
+
+        EditText etTitle = ShabramantModelsAndUtils.createInput(activity, "العنوان الرئيسي");
+        etTitle.setText(o.optString(titleKey));
+        EditText etBody = ShabramantModelsAndUtils.createInput(activity, "النص / التفاصيل / الوصف");
+        etBody.setMinLines(3);
+        etBody.setText(o.optString(bodyKey));
+        EditText etPrice = ShabramantModelsAndUtils.createInput(activity, "السعر / الراتب / الأجر (اختياري)");
+        etPrice.setText(o.optString(priceKey));
+        EditText etPhone = ShabramantModelsAndUtils.createInput(activity, "رقم الهاتف / واتساب");
+        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        etPhone.setText(o.optString("phone"));
+        EditText etLoc = ShabramantModelsAndUtils.createInput(activity, "المنطقة / العنوان / المكان");
+        etLoc.setText(o.optString(locKey));
+
+        String[] statuses = {"approved", "pending", "closed", "rejected"};
+        Spinner spStatus = ShabramantCommunityCoreHelper.createSpinner(activity, statuses);
+        String curSt = o.optString("status", "approved");
+        for (int i = 0; i < statuses.length; i++) {
+            if (statuses[i].equals(curSt)) { spStatus.setSelection(i); break; }
+        }
+
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "العنوان:"));
+        f.addView(etTitle);
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "التفاصيل:"));
+        f.addView(etBody);
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "السعر / القيمة:"));
+        f.addView(etPrice);
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "الهاتف:"));
+        f.addView(etPhone);
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "المكان / العنوان:"));
+        f.addView(etLoc);
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "الحالة:"));
+        f.addView(spStatus);
+
+        new AlertDialog.Builder(activity)
+                .setTitle("تعديل إداري كامل ✏️")
+                .setView(sv)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حفظ التعديلات ✓", (d, w) -> {
+                    String newTitle = etTitle.getText().toString().trim();
+                    String newBody = etBody.getText().toString().trim();
+                    if (!newTitle.isEmpty()) ShabramantCommunityCoreHelper.putSafe(o, titleKey, newTitle);
+                    ShabramantCommunityCoreHelper.putSafe(o, bodyKey, newBody);
+                    if (ShabramantSocialProfileHelper.COL_PUBLIC_GROUP.equals(col) && !newBody.isEmpty()) {
+                        ShabramantCommunityCoreHelper.putSafe(o, "text", newBody);
+                    }
+                    if (!etPrice.getText().toString().trim().isEmpty() || o.has(priceKey)) {
+                        ShabramantCommunityCoreHelper.putSafe(o, priceKey, etPrice.getText().toString().trim());
+                    }
+                    if (!etPhone.getText().toString().trim().isEmpty() || o.has("phone")) {
+                        ShabramantCommunityCoreHelper.putSafe(o, "phone", etPhone.getText().toString().trim());
+                    }
+                    if (!etLoc.getText().toString().trim().isEmpty() || o.has(locKey)) {
+                        ShabramantCommunityCoreHelper.putSafe(o, locKey, etLoc.getText().toString().trim());
+                    }
+                    ShabramantCommunityCoreHelper.putSafe(o, "status", String.valueOf(spStatus.getSelectedItem()));
+                    ShabramantCommunityCoreHelper.upsertDocInCloud(col, o.optString("id"), o);
+                    toast("تم حفظ التعديلات الإدارية بنجاح ✓");
+                    onSaved.run();
+                })
+                .show();
     }
 
     private int dp(int val) {

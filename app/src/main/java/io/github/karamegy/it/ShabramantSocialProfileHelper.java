@@ -1238,6 +1238,9 @@ public final class ShabramantSocialProfileHelper {
             if (!bloodType.isEmpty() && !"غير محدد".equals(bloodType)) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "فصيلة " + bloodType, "#FEE2E2", "#991B1B"));
             }
+            if (profileDoc[0].optBoolean("blocked", false)) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مجمّد إدارياً", "#FEE2E2", "#7F1D1D"));
+            }
             nameCol.addView(badges);
             avRow.addView(nameCol);
             idBody.addView(avRow);
@@ -1305,6 +1308,14 @@ public final class ShabramantSocialProfileHelper {
                     MaterialButton bCall = ShabramantModelsAndUtils.createActionButton(activity, "اتصال", "#0F6E56", "#FFFFFF");
                     bCall.setOnClickListener(v -> ShabramantModelsAndUtils.dialNumber(activity, phone));
                     qRow.addView(bCall);
+                }
+                if (callbacks.isAdmin() && !TextUtils.isEmpty(resolvedUid)) {
+                    MaterialButton bAdmEdit = ShabramantModelsAndUtils.createActionButton(activity, "تعديل إداري ✏️", "#FEF3C7", "#92400E");
+                    bAdmEdit.setOnClickListener(v -> showEditIdentityDialog(resolvedUid, profileDoc[0], updated -> {
+                        profileDoc[0] = updated;
+                        renderProfile[0].run();
+                    }));
+                    qRow.addView(bAdmEdit);
                 }
             }
             idBody.addView(qScroll);
