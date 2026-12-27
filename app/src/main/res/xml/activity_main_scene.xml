@@ -31,7 +31,7 @@
             app:layout_constraintTop_toTopOf="parent" />
 
         <Constraint
-            android:id="@id/map_card"
+            android:id="@id/map_section_container"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_marginStart="12dp"
@@ -63,9 +63,9 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- أبعاد الخريطة ثابتة لتفادي إعادة رسم SupportMapFragment -->
+        <!-- أبعاد حاوية الخريطة ثابتة لتفادي إعادة رسم SupportMapFragment -->
         <Constraint
-            android:id="@id/map_card"
+            android:id="@id/map_section_container"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_marginStart="12dp"

@@ -14,7 +14,7 @@ env:
   TARGET_SDK: '36'
   RELEASE_KEYSTORE: app/shabramant-release.jks
   # الصق هنا بصمة SHA-256 المعتمدة بعد أول بناء لتثبيتها ومنع أي تغيير مستقبلي بالخطأ
-  EXPECTED_SHA256: ''
+  EXPECTED_SHA256: '22:CA:A6:80:FC:7C:8B:A7:57:2E:32:FB:02:17:B3:38:31:DF:86:A9:89:B6:27:04:0A:B5:74:58:A3:26:43:7A'
 
 jobs:
   build-release:
