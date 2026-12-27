@@ -86,6 +86,7 @@ public class SyncWorker extends Worker {
             SharedPreferences prefs = getApplicationContext()
                     .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             prefs.edit().putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis()).apply();
+            ShabramantWidgetProvider.refreshAllWidgets(getApplicationContext());
 
             return Result.success();
         } catch (InterruptedException e) {

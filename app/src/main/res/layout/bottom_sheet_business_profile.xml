@@ -236,6 +236,53 @@
                         app:iconTint="#FFFFFF" />
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_profile_chat"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="محادثة خاصة"
+                        android:textAllCaps="false"
+                        android:textColor="#1E40AF"
+                        android:textSize="12sp"
+                        app:backgroundTint="#DBEAFE"
+                        app:cornerRadius="12dp"
+                        app:elevation="0dp"
+                        app:icon="@drawable/ic_chat_private"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="16dp"
+                        app:iconTint="#1E40AF" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_profile_coupon"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="كوبون QR"
+                        android:textAllCaps="false"
+                        android:textColor="#92400E"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        app:backgroundTint="#FEF3C7"
+                        app:cornerRadius="12dp"
+                        app:elevation="0dp"
+                        app:icon="@drawable/ic_coupon_qr"
+                        app:iconGravity="textStart"
+                        app:iconPadding="4dp"
+                        app:iconSize="16dp"
+                        app:iconTint="#92400E" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_profile_share"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"

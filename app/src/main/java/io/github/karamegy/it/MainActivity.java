@@ -165,6 +165,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private ShabramantDynamicHelper dynamicHelper;
     private ShabramantSheetsHelper sheetsHelper;
     private ShabramantOwnerAdminHelper ownerAdminHelper;
+    private ShabramantChatHelper chatHelper;
+    private ShabramantCommerceHelper commerceHelper;
+    private ShabramantCityHubHelper cityHubHelper;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private SharedPreferences prefs;
@@ -476,6 +479,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         initDynamicHelper();
         initSheetsHelper();
         initOwnerAdminHelper();
+        initExpansionHelpers();
         initCategoryMaps();
         initGoogleSignIn();
         initMap();
@@ -497,6 +501,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         dynamicHelper.loadCachedConfigAndApply();
         dynamicHelper.loadCachedReportsAndApply();
         dynamicHelper.loadCachedAdsAndApply();
+        ShabramantFeatureControls.fetchFromCloud(this, () -> {
+            if (!isFinishing() && !isDestroyed() && binding != null) {
+                applyLocalFiltersAndRender();
+            }
+        });
+        commerceHelper.syncFlashDealsAndCoupons(() -> {
+            if (!isFinishing() && !isDestroyed() && binding != null) {
+                applyLocalFiltersAndRender();
+            }
+        });
+        cityHubHelper.syncTransportRoutes();
+        ShabramantWidgetProvider.refreshAllWidgets(this);
         updateAccountUi();
         updateNotificationBadgeUi();
         requestNotificationPermissionIfNeeded();
@@ -558,6 +574,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         if (visible && !text.trim().isEmpty()) {
                             binding.tvCityAlert.setText(text);
                             binding.cardCityAlert.setVisibility(View.VISIBLE);
+                            ShabramantWidgetProvider.updateCachedSnapshot(MainActivity.this, text, null);
                         } else {
                             binding.cardCityAlert.setVisibility(View.GONE);
                         }
@@ -568,6 +585,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         if (binding == null || isFinishing() || isDestroyed()) return;
                         if (!summary.trim().isEmpty()) {
                             binding.tvHighlightsSummary.setText(summary);
+                            ShabramantWidgetProvider.updateCachedSnapshot(MainActivity.this, null, summary);
                         }
                         if (!updatedLabel.trim().isEmpty()) {
                             binding.tvHighlightsUpdated.setText(updatedLabel);
@@ -766,6 +784,26 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onPositiveEngagementEvent() {
                 recordPositiveEngagementAndMaybeReview();
             }
+
+            @Override
+            public void onStartPrivateChat(@NonNull ServiceItem item) {
+                if (chatHelper != null) chatHelper.openPrivateChatWithBusiness(item);
+            }
+
+            @Override
+            public boolean hasCouponForBusiness(@NonNull ServiceItem item) {
+                return commerceHelper != null && commerceHelper.hasCouponForBusiness(item);
+            }
+
+            @Override
+            public void onOpenBusinessCoupon(@NonNull ServiceItem item) {
+                if (commerceHelper != null) commerceHelper.openCouponForBusiness(item);
+            }
+
+            @Override
+            public void onTrackBusinessMetric(@NonNull String serviceId, @NonNull String metric) {
+                if (commerceHelper != null) commerceHelper.trackBusinessMetric(serviceId, metric);
+            }
         });
     }
 
@@ -854,7 +892,205 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     public void onShowBusinessProfile(ServiceItem item) {
                         sheetsHelper.showBusinessProfileDialog(item);
                     }
+
+                    @Override
+                    public void onOpenMyChats(String filterServiceId) {
+                        if (chatHelper != null) chatHelper.showMyChatsInbox(filterServiceId);
+                    }
+
+                    @Override
+                    public void onOpenBusinessInsights(@NonNull ServiceItem item) {
+                        if (commerceHelper != null) commerceHelper.showBusinessInsightsSheet(item);
+                    }
+
+                    @Override
+                    public void onCreateBusinessCoupon(@NonNull ServiceItem item) {
+                        if (commerceHelper != null) commerceHelper.showCreateCouponDialog(item);
+                    }
+
+                    @Override
+                    public void onOpenAdminChatsModeration() {
+                        if (chatHelper != null) chatHelper.showAdminChatsModerationDialog();
+                    }
+
+                    @Override
+                    public void onOpenAdminUtilitiesControl() {
+                        if (cityHubHelper != null) cityHubHelper.showAdminUtilitiesOverrideDialog();
+                    }
+
+                    @Override
+                    public void onFeatureControlChanged() {
+                        if (!isFinishing() && !isDestroyed() && binding != null) {
+                            applyLocalFiltersAndRender();
+                        }
+                    }
                 });
+    }
+
+    private void initExpansionHelpers() {
+        chatHelper = new ShabramantChatHelper(this, new ShabramantChatHelper.Callbacks() {
+            @Override
+            public boolean isSignedInWithGoogle() {
+                return MainActivity.this.isSignedInWithGoogle();
+            }
+
+            @Override
+            public boolean isAdmin() {
+                return isAdminUser(auth.getCurrentUser());
+            }
+
+            @Override
+            public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {
+                requireGoogleSignIn(afterLogin);
+            }
+
+            @Override
+            public void onReportChatAbuse(@NonNull String chatId, @NonNull String title) {
+                if (dynamicHelper != null) {
+                    dynamicHelper.showAbuseReportDialog("محادثة خاصة", chatId, title);
+                }
+            }
+
+            @Override
+            public void onChatStartedForBusiness(@NonNull String serviceId) {
+                if (commerceHelper != null) commerceHelper.trackBusinessMetric(serviceId, "chats");
+            }
+        });
+
+        commerceHelper = new ShabramantCommerceHelper(this, dynamicHelper, new ShabramantCommerceHelper.Callbacks() {
+            @Override
+            public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+
+            @Override
+            public boolean isAdmin() {
+                return isAdminUser(auth.getCurrentUser());
+            }
+
+            @Override
+            public boolean isSignedInWithGoogle() {
+                return MainActivity.this.isSignedInWithGoogle();
+            }
+
+            @Override
+            public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {
+                requireGoogleSignIn(afterLogin);
+            }
+
+            @Override
+            public void onOpenSponsoredAdProfile(@NonNull ShabramantDynamicHelper.SectionItem ad) {
+                openSponsoredAdProfile(ad);
+            }
+
+            @Override
+            public void onOpenBusinessByHint(@NonNull String name, @NonNull String phone) {
+                String q = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+                for (ServiceItem it : loadedServices) {
+                    if ((!q.isEmpty() && it.name.toLowerCase(Locale.ROOT).contains(q))
+                            || (!phone.isEmpty() && it.phone.contains(phone))) {
+                        sheetsHelper.showBusinessProfileDialog(it);
+                        return;
+                    }
+                }
+            }
+
+            @Override
+            public void onStartChatForAd(@NonNull ShabramantDynamicHelper.SectionItem ad) {
+                String q = ad.bestHeading().toLowerCase(Locale.ROOT);
+                for (ServiceItem it : loadedServices) {
+                    if (it.name.toLowerCase(Locale.ROOT).contains(q)
+                            || (!ad.phone.isEmpty() && it.phone.contains(ad.phone))) {
+                        chatHelper.openPrivateChatWithBusiness(it);
+                        return;
+                    }
+                }
+                ServiceItem virtualBiz = new ServiceItem(
+                        "ad_" + ad.id, "", ad.bestHeading(), "market",
+                        ad.phone, ad.whatsapp, ad.bestLocation(), ad.bestContent(),
+                        "", Collections.emptyList(), false, true, true,
+                        "approved", "", "", ad.imageUrl, null, "sponsored_ad", 0.0, "");
+                chatHelper.openPrivateChatWithBusiness(virtualBiz);
+            }
+        });
+
+        cityHubHelper = new ShabramantCityHubHelper(this, dynamicHelper, new ShabramantCityHubHelper.Callbacks() {
+            @Override
+            public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+
+            @Override
+            public boolean isAdmin() {
+                return isAdminUser(auth.getCurrentUser());
+            }
+
+            @Override
+            public Location getUserLocation() {
+                return userLocation != null ? userLocation : getLastKnownUserLocation();
+            }
+
+            @Override
+            public List<ServiceItem> getAllLoadedServices() {
+                return new ArrayList<>(loadedServices);
+            }
+
+            @Override
+            public void onOpenReportDetails(@NonNull ShabramantDynamicHelper.SectionItem report) {
+                if (sheetsHelper != null) sheetsHelper.showReportDetailBottomSheet(report);
+            }
+
+            @Override
+            public void onOpenAllReports() {
+                if (dynamicHelper != null) dynamicHelper.showApprovedReportsListDialog("all");
+            }
+
+            @Override
+            public void onStartInAppRoute(@NonNull LatLng dest, @NonNull String label, @NonNull Runnable externalMaps) {
+                startInAppRoute(dest, label, externalMaps);
+            }
+
+            @Override
+            public void onOpenBusinessProfile(@NonNull ServiceItem item) {
+                if (sheetsHelper != null) sheetsHelper.showBusinessProfileDialog(item);
+            }
+
+            @Override
+            public void onStartPrivateChat(@NonNull ServiceItem item) {
+                if (chatHelper != null) chatHelper.openPrivateChatWithBusiness(item);
+            }
+
+            @Override
+            public void onOpenMyChats() {
+                if (chatHelper != null) chatHelper.showMyChatsInbox("");
+            }
+
+            @Override
+            public void onOpenCoupons() {
+                if (commerceHelper != null) commerceHelper.showCouponsDirectorySheet();
+            }
+
+            @Override
+            public void onOpenCategory(@NonNull String categoryKey) {
+                selectCategory(categoryKey);
+            }
+
+            @Override
+            public void onSpeakText(@NonNull String arabicText) {
+                if (ttsReady && tts != null) {
+                    tts.speak(arabicText, TextToSpeech.QUEUE_FLUSH, null, "shabramant_voice_action");
+                }
+            }
+
+            @Override
+            public void onUiRefreshRequested() {
+                if (!isFinishing() && !isDestroyed() && binding != null) {
+                    applyLocalFiltersAndRender();
+                }
+            }
+        });
     }
 
     private void applySheetInsetsToMotionLayout(int bottomInset) {
@@ -1028,6 +1264,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding.btnMyBusiness.setOnClickListener(v -> {
             closeDrawerIfOpen();
             requireGoogleSignIn(() -> ownerAdminHelper.showMyBusinessDialog());
+        });
+
+        binding.btnMyChats.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            if (chatHelper != null) chatHelper.showMyChatsInbox("");
         });
 
         binding.btnAdminPanel.setOnClickListener(v -> {
@@ -1724,6 +1965,26 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             closeDrawerIfOpen();
             dynamicHelper.showBloodRequestsDialog();
         });
+
+        binding.btnFeatMyChats.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            if (chatHelper != null) chatHelper.showMyChatsInbox("");
+        });
+
+        binding.btnFeatTransportFares.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            if (cityHubHelper != null) cityHubHelper.showTransportGuideSheet();
+        });
+
+        binding.btnFeatArtisanNow.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            if (cityHubHelper != null) cityHubHelper.showArtisanDispatchSheet();
+        });
+
+        binding.btnFeatCoupons.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            if (commerceHelper != null) commerceHelper.showCouponsDirectorySheet();
+        });
         updateFeatureChipStyles();
     }
 
@@ -1835,7 +2096,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void loadServicesByCategory(String category) {
         final String targetCategory = (category == null || category.trim().isEmpty()) ? "all" : category.trim();
-        binding.tvStatus.setText("جاري تحديث الدليل الموثق...");
+
+        // وضع Offline-First: عرض الدليل المخزّن محلياً فوراً بينما يتم التحديث من السحابة
+        if (cityHubHelper != null) {
+            List<ServiceItem> cached = cityHubHelper.loadCachedServicesForCategory(targetCategory);
+            if (!cached.isEmpty()) {
+                applyLoadedServices(cached, false);
+                binding.tvStatus.setText("عرض النسخة المحفوظة (" + cached.size() + ") • جاري المزامنة...");
+            } else {
+                binding.tvStatus.setText("جاري تحديث الدليل الموثق...");
+            }
+        } else {
+            binding.tvStatus.setText("جاري تحديث الدليل الموثق...");
+        }
+
         (targetCategory.equals("all")
                 ? db.collection("services").whereEqualTo("status", "approved")
                 : db.collection("services")
@@ -1850,6 +2124,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     for (QueryDocumentSnapshot doc : querySnapshot) {
                         ServiceItem item = ShabramantModelsAndUtils.parseBusinessDoc(doc, "approved");
                         if (item != null) items.add(item);
+                    }
+                    if (cityHubHelper != null && !items.isEmpty()) {
+                        cityHubHelper.cacheServicesForCategory(targetCategory, items);
                     }
                     applyLoadedServices(items, true);
                 })
@@ -1874,6 +2151,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 captureAdminFlag(json);
                 if (!favoritesOnlyMode && !category.equals(currentCategory)) return;
                 List<ServiceItem> items = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
+                if (cityHubHelper != null && !items.isEmpty()) {
+                    cityHubHelper.cacheServicesForCategory(category, items);
+                }
                 applyLoadedServices(items, true);
             }
 
@@ -1906,7 +2186,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void handleServicesLoadError() {
         String lastSync = ShabramantModelsAndUtils.formatSyncTime(prefs.getLong(KEY_LAST_SYNC_MS, 0L));
-        if (lastSync.isEmpty()) {
+        if (!loadedServices.isEmpty()) {
+            binding.tvSyncBadge.setText("وضع بدون إنترنت ✓");
+            binding.tvStatus.setText("تصفح بدون إنترنت • " + loadedServices.size() + " نشاط محفوظ");
+        } else if (lastSync.isEmpty()) {
             binding.tvSyncBadge.setText("تعذر التحديث");
             binding.tvStatus.setText("تعذر قراءة الدليل — تأكد من الإنترنت وقواعد Firestore");
         } else {
@@ -1978,13 +2261,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             sheetsHelper.addAnimatedServiceCard(binding.llServicesContainer, item, count * 35L);
         }
 
-        if (!favoritesOnlyMode && !showingAssistantResults
-                && ("pharmacies".equals(currentCategory) || "clinics".equals(currentCategory))) {
-            renderOnDutyHighlightCard(filtered);
-        }
-
-        if (!favoritesOnlyMode && !showingAssistantResults && dynamicHelper != null) {
-            dynamicHelper.renderSponsoredAdBanner(binding.llServicesContainer, isAdminUser(auth.getCurrentUser()));
+        if (!favoritesOnlyMode && !showingAssistantResults) {
+            if (dynamicHelper != null) {
+                dynamicHelper.renderSponsoredAdBanner(binding.llServicesContainer, isAdminUser(auth.getCurrentUser()));
+            }
+            if (("pharmacies".equals(currentCategory) || "clinics".equals(currentCategory))
+                    && ShabramantFeatureControls.isEnabled(this, ShabramantFeatureControls.FLAG_ON_DUTY_CARD)) {
+                renderOnDutyHighlightCard(filtered);
+            }
+            if (commerceHelper != null) {
+                commerceHelper.renderFlashDealsStoryStrip(binding.llServicesContainer);
+            }
+            if (cityHubHelper != null) {
+                cityHubHelper.renderLiveUtilitiesStrip(binding.llServicesContainer, approvedReports);
+                cityHubHelper.renderNearbyReportAlertIfClose(binding.llServicesContainer, approvedReports);
+            }
         }
 
         // عرض بطاقات بورصة الأسعار ونتائج الأقسام الراجعة من Gemini بعد removeAllViews حتى لا تُحذف
@@ -3609,6 +3900,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (cleanQuery.isEmpty()) return;
 
         if (tts != null) tts.stop();
+        if (cityHubHelper != null && cityHubHelper.tryHandleVoiceActionCommand(cleanQuery)) {
+            binding.tvStatus.setText("تم تنفيذ الأمر المباشر: " + cleanQuery);
+            return;
+        }
         binding.tvStatus.setText("جاري سؤال Gemini في دليل شبرامنت: " + cleanQuery);
         TransitionManager.beginDelayedTransition(binding.sheetCard, new AutoTransition());
         binding.cardAssistantReply.setVisibility(View.VISIBLE);

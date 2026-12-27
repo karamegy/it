@@ -79,6 +79,10 @@ public class ShabramantSheetsHelper {
         default boolean isSignedInWithGoogle() { return false; }
         default void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {}
         default void onPositiveEngagementEvent() {}
+        default void onStartPrivateChat(@NonNull ServiceItem item) {}
+        default boolean hasCouponForBusiness(@NonNull ServiceItem item) { return false; }
+        default void onOpenBusinessCoupon(@NonNull ServiceItem item) {}
+        default void onTrackBusinessMetric(@NonNull String serviceId, @NonNull String metric) {}
     }
 
     private final AppCompatActivity activity;
@@ -370,10 +374,18 @@ public class ShabramantSheetsHelper {
         if (activeAd != null) sb.llProfileBadges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "عرض ممول ★", "#FEF3C7", "#92400E"));
         sb.scrollProfileBadges.setVisibility(sb.llProfileBadges.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
+        // تتبع مشاهدة البروفايل لإحصائيات صاحب النشاط
+        if (!TextUtils.isEmpty(item.id) && !"sponsored_ad".equals(item.source)) {
+            callbacks.onTrackBusinessMetric(item.id, "views");
+        }
+
         // أزرار الإجراءات السريعة
         if (!item.phone.trim().isEmpty()) {
             sb.btnProfileCall.setVisibility(View.VISIBLE);
-            sb.btnProfileCall.setOnClickListener(v -> ShabramantModelsAndUtils.dialNumber(activity, item.phone));
+            sb.btnProfileCall.setOnClickListener(v -> {
+                if (!TextUtils.isEmpty(item.id)) callbacks.onTrackBusinessMetric(item.id, "calls");
+                ShabramantModelsAndUtils.dialNumber(activity, item.phone);
+            });
         } else {
             sb.btnProfileCall.setVisibility(View.GONE);
         }
@@ -381,17 +393,44 @@ public class ShabramantSheetsHelper {
         String waNum = !item.whatsapp.trim().isEmpty() ? item.whatsapp : item.phone;
         if (!waNum.trim().isEmpty()) {
             sb.btnProfileWhatsapp.setVisibility(View.VISIBLE);
-            sb.btnProfileWhatsapp.setOnClickListener(v -> ShabramantModelsAndUtils.openWhatsApp(activity, waNum, item.name, callbacks.getAppName()));
+            sb.btnProfileWhatsapp.setOnClickListener(v -> {
+                if (!TextUtils.isEmpty(item.id)) callbacks.onTrackBusinessMetric(item.id, "whatsapp");
+                ShabramantModelsAndUtils.openWhatsApp(activity, waNum, item.name, callbacks.getAppName());
+            });
         } else {
             sb.btnProfileWhatsapp.setVisibility(View.GONE);
         }
 
         if (item.position != null || !item.mapsUrl.isEmpty()) {
             sb.btnProfileDirections.setVisibility(View.VISIBLE);
-            sb.btnProfileDirections.setOnClickListener(v -> { if (item.position != null) { sheetDialog.dismiss(); callbacks.onShowInAppRoute(item.position, item.name, () -> ShabramantModelsAndUtils.openDirections(activity, item)); } else { ShabramantModelsAndUtils.openDirections(activity, item); } });
+            sb.btnProfileDirections.setOnClickListener(v -> {
+                if (!TextUtils.isEmpty(item.id)) callbacks.onTrackBusinessMetric(item.id, "routes");
+                if (item.position != null) {
+                    sheetDialog.dismiss();
+                    callbacks.onShowInAppRoute(item.position, item.name, () -> ShabramantModelsAndUtils.openDirections(activity, item));
+                } else {
+                    ShabramantModelsAndUtils.openDirections(activity, item);
+                }
+            });
         } else {
             sb.btnProfileDirections.setVisibility(View.GONE);
         }
+
+        boolean showChat = ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_PRIVATE_CHAT)
+                && !TextUtils.isEmpty(item.id);
+        sb.btnProfileChat.setVisibility(showChat ? View.VISIBLE : View.GONE);
+        sb.btnProfileChat.setOnClickListener(v -> {
+            sheetDialog.dismiss();
+            callbacks.onStartPrivateChat(item);
+        });
+
+        if (callbacks.hasCouponForBusiness(item)) {
+            sb.btnProfileCoupon.setVisibility(View.VISIBLE);
+            sb.btnProfileCoupon.setOnClickListener(v -> callbacks.onOpenBusinessCoupon(item));
+        } else {
+            sb.btnProfileCoupon.setVisibility(View.GONE);
+        }
+
         sb.btnProfileShare.setOnClickListener(v -> ShabramantModelsAndUtils.shareBusiness(
                 activity, item, callbacks.getCategoryLabel(item.category), callbacks.getAppName()));
         sb.btnProfileReport.setOnClickListener(v -> callbacks.onReportBusinessAbuse(item));
