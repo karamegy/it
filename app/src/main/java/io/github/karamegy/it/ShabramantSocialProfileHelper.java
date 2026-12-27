@@ -98,6 +98,14 @@ public final class ShabramantSocialProfileHelper {
     private static final String[] BLOOD_OPTIONS = {
             "غير محدد", "O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"
     };
+    // {key, emoji, labelAr, lightBg, lightFg, darkBg, darkFg}
+    private static final String[][] REACTION_DEFS = {
+            {"like",  "👍", "أعجبني",  "#EFF6FF", "#1D4ED8", "#1E293B", "#93C5FD"},
+            {"love",  "❤️", "أحببته",  "#FFF1F2", "#BE123C", "#2A1F24", "#FDA4AF"},
+            {"haha",  "😂", "أضحكني",  "#FEF3C7", "#B45309", "#2D2414", "#FCD34D"},
+            {"wow",   "😮", "أدهشني",  "#F3E8FF", "#7C3AED", "#241C33", "#C4B5FD"},
+            {"angry", "😡", "أغضبني",  "#FEE2E2", "#B91C1C", "#301A1A", "#FCA5A5"}
+    };
     private static final String[][] EIGHT_COLLECTIONS = {
             {ShabramantCommunityCoreHelper.COL_USED_MARKET, "used_market", "سوق المستعمل"},
             {ShabramantCommunityCoreHelper.COL_CLINIC_QUEUES, "clinic_queue", "دور العيادات"},
@@ -447,14 +455,11 @@ public final class ShabramantSocialProfileHelper {
         acts.setOrientation(LinearLayout.HORIZONTAL);
         acts.setPadding(0, dp(12), 0, 0);
 
-        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "تفاعل ❤️ (" + likes + ")", "#FEE2E2", "#991B1B");
-        bLike.setOnClickListener(v -> {
-            int next = st.optInt("likesCount", 0) + 1;
-            ShabramantCommunityCoreHelper.putSafe(st, "likesCount", next);
-            ShabramantCommunityCoreHelper.upsertDocInCloud(COL_GROUP_STORIES, id, st);
-            bLike.setText("تفاعل ❤️ (" + next + ")");
-            bLike.setEnabled(false);
-        });
+        boolean stNight = ShabramantModelsAndUtils.isNightMode(activity);
+        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "👍 تفاعل", "#FFF1F2", "#BE123C");
+        Runnable syncStoryBtn = () -> applyReactionButtonStyle(bLike, st, ShabramantCommunityCoreHelper.currentUid(), stNight);
+        syncStoryBtn.run();
+        bLike.setOnClickListener(v -> openReactionPickerGuarded(COL_GROUP_STORIES, id, st, syncStoryBtn));
         acts.addView(bLike);
 
         AlertDialog.Builder bld = new AlertDialog.Builder(activity)
@@ -756,7 +761,14 @@ public final class ShabramantSocialProfileHelper {
             root.addView(prodBox);
         }
 
-        // شريط التفاعل (إعجاب / تعليقات / شات / تثبيت / حذف)
+        // ملخص التفاعلات (إن وُجدت)
+        View summaryStrip = buildReactionSummaryRow(p, night);
+        if (summaryStrip != null) {
+            summaryStrip.setOnClickListener(v -> openReactionPickerGuarded(COL_PUBLIC_GROUP, id, p, onChanged));
+            root.addView(summaryStrip);
+        }
+
+        // شريط التفاعل (5 تفاعلات بنقرة واحدة / تعليقات / تثبيت / حذف)
         HorizontalScrollView actScroll = new HorizontalScrollView(activity);
         actScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout actions = new LinearLayout(activity);
@@ -764,14 +776,10 @@ public final class ShabramantSocialProfileHelper {
         actions.setPadding(0, dp(4), 0, 0);
         actScroll.addView(actions);
 
-        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "❤️ أعجبني (" + likes + ")",
-                night ? "#2A1F24" : "#FFF1F2", night ? "#FDA4AF" : "#BE123C");
-        bLike.setOnClickListener(v -> {
-            int next = p.optInt("likesCount", 0) + 1;
-            ShabramantCommunityCoreHelper.putSafe(p, "likesCount", next);
-            ShabramantCommunityCoreHelper.upsertDocInCloud(COL_PUBLIC_GROUP, id, p);
-            onChanged.run();
-        });
+        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "👍 تفاعل",
+                night ? "#1E293B" : "#F1F5F9", night ? "#E2E8F0" : "#334155");
+        applyReactionButtonStyle(bLike, p, myUid, night);
+        bLike.setOnClickListener(v -> openReactionPickerGuarded(COL_PUBLIC_GROUP, id, p, onChanged));
         actions.addView(bLike);
 
         MaterialButton bCmt = ShabramantModelsAndUtils.createActionButton(activity, "💬 تعليقات (" + commentCount + ")",
@@ -802,6 +810,215 @@ public final class ShabramantSocialProfileHelper {
 
         root.addView(actScroll);
         return card;
+    }
+
+    private String[] findReactionDef(String key) {
+        if (key == null) return null;
+        for (String[] def : REACTION_DEFS) {
+            if (def[0].equals(key)) return def;
+        }
+        return null;
+    }
+
+    private int resolveTotalReactionsCount(@NonNull JSONObject doc) {
+        JSONObject rMap = doc.optJSONObject("reactions");
+        if (rMap != null && rMap.length() > 0) return rMap.length();
+        return Math.max(0, doc.optInt("likesCount", 0));
+    }
+
+    private String resolveMyReactionKey(@NonNull JSONObject doc, String myUid) {
+        if (TextUtils.isEmpty(myUid)) return "";
+        JSONObject rMap = doc.optJSONObject("reactions");
+        return rMap == null ? "" : rMap.optString(myUid, "");
+    }
+
+    private void applyReactionButtonStyle(@NonNull MaterialButton btn, @NonNull JSONObject doc,
+                                          String myUid, boolean night) {
+        int total = resolveTotalReactionsCount(doc);
+        String myKey = resolveMyReactionKey(doc, myUid);
+        String[] def = findReactionDef(myKey);
+        if (def != null) {
+            btn.setText(def[1] + " " + def[2] + (total > 0 ? " (" + total + ")" : ""));
+            btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(night ? def[5] : def[3])));
+            btn.setTextColor(Color.parseColor(night ? def[6] : def[4]));
+        } else {
+            btn.setText("👍 تفاعل" + (total > 0 ? " (" + total + ")" : ""));
+            btn.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(night ? "#1E293B" : "#F1F5F9")));
+            btn.setTextColor(Color.parseColor(night ? "#E2E8F0" : "#334155"));
+        }
+    }
+
+    private View buildReactionSummaryRow(@NonNull JSONObject doc, boolean night) {
+        int total = resolveTotalReactionsCount(doc);
+        if (total <= 0) return null;
+
+        int[] counts = new int[REACTION_DEFS.length];
+        JSONObject rMap = doc.optJSONObject("reactions");
+        boolean hasBreakdown = false;
+        if (rMap != null && rMap.length() > 0) {
+            JSONArray names = rMap.names();
+            if (names != null) {
+                for (int i = 0; i < names.length(); i++) {
+                    String val = rMap.optString(names.optString(i), "");
+                    for (int j = 0; j < REACTION_DEFS.length; j++) {
+                        if (REACTION_DEFS[j][0].equals(val)) {
+                            counts[j]++;
+                            hasBreakdown = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(2), dp(2), dp(6));
+
+        if (hasBreakdown) {
+            for (int j = 0; j < REACTION_DEFS.length; j++) {
+                if (counts[j] <= 0) continue;
+                TextView pill = new TextView(activity);
+                pill.setText(REACTION_DEFS[j][1] + " " + counts[j]);
+                pill.setTextSize(11.5f);
+                pill.setTypeface(null, Typeface.BOLD);
+                pill.setTextColor(Color.parseColor(night ? REACTION_DEFS[j][6] : REACTION_DEFS[j][4]));
+                pill.setPadding(dp(8), dp(2), dp(8), dp(2));
+                pill.setBackground(ShabramantModelsAndUtils.createPillBackground(
+                        activity, night ? REACTION_DEFS[j][5] : REACTION_DEFS[j][3]));
+                LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                pLp.setMarginEnd(dp(5));
+                pill.setLayoutParams(pLp);
+                row.addView(pill);
+            }
+        } else {
+            TextView tvLegacy = new TextView(activity);
+            tvLegacy.setText("❤️ " + total + " تفاعل");
+            tvLegacy.setTextSize(11.5f);
+            tvLegacy.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+            row.addView(tvLegacy);
+        }
+        return row;
+    }
+
+    private void openReactionPickerGuarded(@NonNull String collection, @NonNull String docId,
+                                           @NonNull JSONObject doc, @NonNull Runnable onUpdated) {
+        if (!callbacks.isSignedInWithGoogle() || TextUtils.isEmpty(ShabramantCommunityCoreHelper.currentUid())) {
+            callbacks.onRequireGoogleSignIn(() -> showReactionPickerDialog(collection, docId, doc, onUpdated));
+            return;
+        }
+        showReactionPickerDialog(collection, docId, doc, onUpdated);
+    }
+
+    private void showReactionPickerDialog(@NonNull String collection, @NonNull String docId,
+                                          @NonNull JSONObject doc, @NonNull Runnable onUpdated) {
+        if (!isAlive()) return;
+        String uid = ShabramantCommunityCoreHelper.currentUid();
+        if (TextUtils.isEmpty(uid)) return;
+
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        String currentKey = resolveMyReactionKey(doc, uid);
+
+        LinearLayout wrap = new LinearLayout(activity);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(12), dp(14), dp(12), dp(14));
+        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        TextView tvHdr = new TextView(activity);
+        tvHdr.setText(currentKey.isEmpty()
+                ? "اختر تفاعلك (نقرة واحدة لكل شخص)"
+                : "تفاعلك الحالي محدد — اضغط لتغييره أو إلغائه");
+        tvHdr.setTextSize(12.5f);
+        tvHdr.setTypeface(null, Typeface.BOLD);
+        tvHdr.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvHdr.setPadding(0, 0, 0, dp(10));
+        wrap.addView(tvHdr);
+
+        LinearLayout emojiRow = new LinearLayout(activity);
+        emojiRow.setOrientation(LinearLayout.HORIZONTAL);
+        emojiRow.setGravity(Gravity.CENTER);
+        emojiRow.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        wrap.addView(emojiRow);
+
+        MaterialCardView pillCard = new MaterialCardView(activity);
+        pillCard.setRadius(dp(24));
+        pillCard.setCardElevation(dp(8));
+        pillCard.setCardBackgroundColor(Color.parseColor(night ? "#1C2430" : "#FFFFFF"));
+        pillCard.setStrokeWidth(dp(1));
+        pillCard.setStrokeColor(Color.parseColor(night ? "#334155" : "#E2E8F0"));
+        pillCard.addView(wrap);
+
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setView(pillCard)
+                .create();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+
+        for (String[] def : REACTION_DEFS) {
+            final String rKey = def[0];
+            final String rEmoji = def[1];
+            final String rLabel = def[2];
+            boolean selected = rKey.equals(currentKey);
+
+            LinearLayout itemCol = new LinearLayout(activity);
+            itemCol.setOrientation(LinearLayout.VERTICAL);
+            itemCol.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            iLp.setMargins(dp(3), dp(2), dp(3), dp(2));
+            itemCol.setLayoutParams(iLp);
+            itemCol.setPadding(dp(4), dp(8), dp(4), dp(8));
+
+            GradientDrawable itemBg = new GradientDrawable();
+            itemBg.setCornerRadius(dp(16));
+            if (selected) {
+                itemBg.setColor(Color.parseColor(night ? def[5] : def[3]));
+                itemBg.setStroke(dp(2), Color.parseColor(night ? def[6] : def[4]));
+            } else {
+                itemBg.setColor(Color.TRANSPARENT);
+            }
+            itemCol.setBackground(itemBg);
+
+            TextView tvEmoji = new TextView(activity);
+            tvEmoji.setText(rEmoji);
+            tvEmoji.setTextSize(26f);
+            tvEmoji.setGravity(Gravity.CENTER);
+            itemCol.addView(tvEmoji);
+
+            TextView tvLbl = new TextView(activity);
+            tvLbl.setText(rLabel);
+            tvLbl.setTextSize(10.5f);
+            tvLbl.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            tvLbl.setTextColor(selected
+                    ? Color.parseColor(night ? def[6] : def[4])
+                    : ShabramantModelsAndUtils.secondaryTextColor(activity));
+            tvLbl.setGravity(Gravity.CENTER);
+            tvLbl.setPadding(0, dp(3), 0, 0);
+            itemCol.addView(tvLbl);
+
+            itemCol.setOnClickListener(v -> {
+                JSONObject rMap = doc.optJSONObject("reactions");
+                if (rMap == null) rMap = new JSONObject();
+                boolean removed = rKey.equals(rMap.optString(uid, ""));
+                if (removed) {
+                    rMap.remove(uid);
+                } else {
+                    ShabramantCommunityCoreHelper.putSafe(rMap, uid, rKey);
+                }
+                ShabramantCommunityCoreHelper.putSafe(doc, "reactions", rMap);
+                ShabramantCommunityCoreHelper.putSafe(doc, "likesCount", rMap.length());
+                ShabramantCommunityCoreHelper.upsertDocInCloud(collection, docId, doc);
+                dlg.dismiss();
+                toast(removed ? "تم إلغاء تفاعلك" : ("تم تسجيل تفاعلك: " + rEmoji + " " + rLabel));
+                onUpdated.run();
+            });
+            emojiRow.addView(itemCol);
+        }
+
+        dlg.show();
     }
 
     private void showPostCommentsDialog(JSONObject p, Runnable onUpdated) {
@@ -1115,6 +1332,7 @@ public final class ShabramantSocialProfileHelper {
             String bloodType = prof.optString("bloodType");
             String phone = prof.optString("phone");
             int coverIdx = Math.max(0, Math.min(prof.optInt("coverIdx", 0), STORY_THEMES.length - 1));
+            final String coverPhotoUrl = prof.optString("coverPhotoUrl");
             String avatar = prof.optString("photoUrl", defaultPhoto);
 
             List<ServiceItem> myBiz = isSelf && callbacks.getMyBusinesses() != null
@@ -1139,22 +1357,44 @@ public final class ShabramantSocialProfileHelper {
             heroCol.setOrientation(LinearLayout.VERTICAL);
             hero.addView(heroCol);
 
-            // غلاف علوي متدرّج
+            // غلاف علوي (صورة مرفوعة أو تدرّج لوني)
             FrameLayout coverBox = new FrameLayout(activity);
-            coverBox.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(88)));
+            coverBox.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(coverPhotoUrl.isEmpty() ? 92 : 134)));
             GradientDrawable coverGd = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
                     new int[]{Color.parseColor(STORY_THEMES[coverIdx][0]), Color.parseColor(STORY_THEMES[coverIdx][1])});
             coverBox.setBackground(coverGd);
 
+            if (!coverPhotoUrl.isEmpty()) {
+                ImageView ivCover = new ImageView(activity);
+                ivCover.setLayoutParams(new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                ivCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Glide.with(activity).load(coverPhotoUrl).centerCrop().into(ivCover);
+                ivCover.setOnClickListener(v -> ShabramantCommunityCoreHelper.showFullPhotoDialog(
+                        activity, displayName, "صورة غلاف البروفايل", coverPhotoUrl));
+                coverBox.addView(ivCover);
+
+                View scrim = new View(activity);
+                scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                GradientDrawable scrimGd = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Color.parseColor("#24000000"), Color.parseColor("#55000000")});
+                scrim.setBackground(scrimGd);
+                scrim.setClickable(false);
+                coverBox.addView(scrim);
+            }
+
             if (isSelf) {
                 TextView tvEdit = new TextView(activity);
-                tvEdit.setText("تعديل هويتي ✏️");
+                tvEdit.setText("تعديل هويتي والغلاف ✏️");
                 tvEdit.setTextSize(11.5f);
                 tvEdit.setTypeface(null, Typeface.BOLD);
                 tvEdit.setTextColor(Color.WHITE);
                 tvEdit.setPadding(dp(12), dp(5), dp(12), dp(5));
-                tvEdit.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#33000000"));
+                tvEdit.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#55000000"));
                 FrameLayout.LayoutParams eLp = new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
                 eLp.gravity = Gravity.TOP | Gravity.END;
@@ -1508,6 +1748,46 @@ public final class ShabramantSocialProfileHelper {
         f.setPadding(dp(18), dp(12), dp(18), dp(8));
         sv.addView(f);
 
+        // رفع صورة غلاف البروفايل من المعرض
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "صورة غلاف البروفايل (اختياري — من المعرض):"));
+        PhotoPickerBlock pbCover = ShabramantCommunityCoreHelper.createPhotoPickerBlock(activity, () -> {
+            waitingForSocialPhoto = true;
+            callbacks.onRequestPhotoPick();
+        });
+        pbCover.btnPick.setText("اختر صورة غلاف من المعرض 📷");
+        pendingPhotoUrlInput = pbCover.etUrl;
+        pendingPhotoPreview = pbCover.ivPreview;
+        pendingPhotoStatus = pbCover.tvStatus;
+        pendingPhotoPickBtn = pbCover.btnPick;
+
+        String existingCover = existing.optString("coverPhotoUrl");
+        if (!existingCover.isEmpty()) {
+            pbCover.etUrl.setText(existingCover);
+            pbCover.ivPreview.clearColorFilter();
+            pbCover.ivPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Glide.with(activity).load(existingCover).centerCrop().into(pbCover.ivPreview);
+            pbCover.tvStatus.setText("صورة الغلاف الحالية جاهزة ✓ (يمكنك تغييرها أو إزالتها)");
+        }
+        f.addView(pbCover.card);
+
+        if (!existingCover.isEmpty()) {
+            MaterialButton btnRemoveCover = ShabramantModelsAndUtils.createActionButton(
+                    activity, "إزالة صورة الغلاف (العودة للون المتدرج)", "#FEE2E2", "#991B1B");
+            LinearLayout.LayoutParams rmLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(36));
+            rmLp.bottomMargin = dp(10);
+            btnRemoveCover.setLayoutParams(rmLp);
+            btnRemoveCover.setOnClickListener(v -> {
+                pbCover.etUrl.setText("");
+                pbCover.ivPreview.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                pbCover.ivPreview.setImageResource(R.drawable.ic_add_photo);
+                pbCover.ivPreview.setColorFilter(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                pbCover.tvStatus.setText("تمت إزالة صورة الغلاف — اضغط حفظ للتأكيد");
+                btnRemoveCover.setVisibility(View.GONE);
+            });
+            f.addView(btnRemoveCover);
+        }
+
         EditText etName = ShabramantModelsAndUtils.createInput(activity, "الاسم الظاهر في شبرامنت لايف *");
         etName.setText(existing.optString("displayName"));
         EditText etProf = ShabramantModelsAndUtils.createInput(activity, "المهنة / الهوية (مثال: صاحب متجر، مهندس، طبيب، طالب)");
@@ -1536,34 +1816,62 @@ public final class ShabramantSocialProfileHelper {
         f.addView(etPhone);
         f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "فصيلة الدم (للطوارئ والتكافل):"));
         f.addView(spBlood);
-        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "لون غلاف بروفايلك:"));
+        f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "لون غلاف بديل (عند عدم اختيار صورة غلاف):"));
         f.addView(spCover);
 
-        new AlertDialog.Builder(activity)
-                .setTitle("تخصيص هويتي الشخصية")
+        AlertDialog dlg = new AlertDialog.Builder(activity)
+                .setTitle("تخصيص هويتي وصورة الغلاف")
                 .setView(sv)
                 .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حفظ البروفايل ✓", (d, w) -> {
-                    String n = etName.getText().toString().trim();
-                    if (n.isEmpty()) { toast("اكتب اسمك الظاهر"); return; }
-                    JSONObject updated = new JSONObject();
-                    ShabramantCommunityCoreHelper.putSafe(updated, "uid", uid);
-                    ShabramantCommunityCoreHelper.putSafe(updated, "displayName", n);
-                    ShabramantCommunityCoreHelper.putSafe(updated, "profession", etProf.getText().toString().trim());
-                    ShabramantCommunityCoreHelper.putSafe(updated, "neighborhood", etArea.getText().toString().trim());
-                    ShabramantCommunityCoreHelper.putSafe(updated, "bio", etBio.getText().toString().trim());
-                    ShabramantCommunityCoreHelper.putSafe(updated, "phone", etPhone.getText().toString().trim());
-                    ShabramantCommunityCoreHelper.putSafe(updated, "bloodType", String.valueOf(spBlood.getSelectedItem()));
-                    ShabramantCommunityCoreHelper.putSafe(updated, "coverIdx", spCover.getSelectedItemPosition());
-                    ShabramantCommunityCoreHelper.putSafe(updated, "photoUrl", existing.optString("photoUrl"));
-                    ShabramantCommunityCoreHelper.putSafe(updated, "updatedAtMs", System.currentTimeMillis());
+                .setPositiveButton("حفظ البروفايل ✓", null)
+                .create();
+        activeUploadDialog = dlg;
+        dlg.setOnDismissListener(di -> {
+            if (activeUploadDialog == dlg) {
+                activeUploadDialog = null;
+                waitingForSocialPhoto = false;
+                pendingPhotoUrlInput = null;
+                pendingPhotoPreview = null;
+                pendingPhotoStatus = null;
+                pendingPhotoPickBtn = null;
+            }
+        });
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (activeUploads > 0) {
+                toast("انتظر اكتمال رفع صورة الغلاف أولاً...");
+                return;
+            }
+            String n = etName.getText().toString().trim();
+            if (n.isEmpty()) {
+                etName.setError("اكتب اسمك الظاهر");
+                return;
+            }
+            JSONObject updated = new JSONObject();
+            ShabramantCommunityCoreHelper.putSafe(updated, "uid", uid);
+            ShabramantCommunityCoreHelper.putSafe(updated, "displayName", n);
+            ShabramantCommunityCoreHelper.putSafe(updated, "profession", etProf.getText().toString().trim());
+            ShabramantCommunityCoreHelper.putSafe(updated, "neighborhood", etArea.getText().toString().trim());
+            ShabramantCommunityCoreHelper.putSafe(updated, "bio", etBio.getText().toString().trim());
+            ShabramantCommunityCoreHelper.putSafe(updated, "phone", etPhone.getText().toString().trim());
+            ShabramantCommunityCoreHelper.putSafe(updated, "bloodType", String.valueOf(spBlood.getSelectedItem()));
+            ShabramantCommunityCoreHelper.putSafe(updated, "coverIdx", spCover.getSelectedItemPosition());
+            ShabramantCommunityCoreHelper.putSafe(updated, "coverPhotoUrl", pbCover.etUrl.getText().toString().trim());
+            ShabramantCommunityCoreHelper.putSafe(updated, "photoUrl", existing.optString("photoUrl"));
+            if (existing.has("blocked")) {
+                ShabramantCommunityCoreHelper.putSafe(updated, "blocked", existing.optBoolean("blocked", false));
+            }
+            if (!existing.optString("adminNote").isEmpty()) {
+                ShabramantCommunityCoreHelper.putSafe(updated, "adminNote", existing.optString("adminNote"));
+            }
+            ShabramantCommunityCoreHelper.putSafe(updated, "updatedAtMs", System.currentTimeMillis());
 
-                    saveLocalProfile(uid, updated);
-                    ShabramantCommunityCoreHelper.upsertDocInCloud(COL_USER_PROFILES, uid, updated);
-                    toast("تم تحديث هويتك وبروفايلك الشخصي بنجاح ✓");
-                    onSaved.accept(updated);
-                })
-                .show();
+            saveLocalProfile(uid, updated);
+            ShabramantCommunityCoreHelper.upsertDocInCloud(COL_USER_PROFILES, uid, updated);
+            dlg.dismiss();
+            toast("تم تحديث هويتك وصورة الغلاف بنجاح ✓");
+            onSaved.accept(updated);
+        });
     }
 
     private static final class ActivityItem {
