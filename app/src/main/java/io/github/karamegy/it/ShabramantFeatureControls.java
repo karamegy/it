@@ -24,6 +24,14 @@ public final class ShabramantFeatureControls {
     public static final String FLAG_ARTISAN_DISPATCH = "enable_artisan_dispatch";
     public static final String FLAG_ON_DUTY_CARD = "enable_on_duty_card";
     public static final String FLAG_NEARBY_ALERTS = "enable_nearby_alerts";
+    public static final String FLAG_USED_MARKET = "enable_used_market";
+    public static final String FLAG_CLINIC_QUEUE = "enable_clinic_queue";
+    public static final String FLAG_LOCAL_JOBS = "enable_local_jobs";
+    public static final String FLAG_CHARITY_BANK = "enable_charity_bank";
+    public static final String FLAG_LOST_FOUND_MAP = "enable_lost_found_map";
+    public static final String FLAG_UNIFIED_DELIVERY = "enable_unified_delivery";
+    public static final String FLAG_EDU_HUB = "enable_edu_hub";
+    public static final String FLAG_CARPOOL_RIDES = "enable_carpool_rides";
 
     public static final String UTIL_ELECTRICITY = "util_electricity";
     public static final String UTIL_WATER = "util_water";
@@ -39,7 +47,15 @@ public final class ShabramantFeatureControls {
             {FLAG_TRANSPORT_GUIDE, "دليل المواصلات والتسعيرة", "عرض خطوط الميكروباص والأجرة الرسمية"},
             {FLAG_ARTISAN_DISPATCH, "نداء أقرب صنايعي متاح", "إتاحة طلب فني أو صنايعي فوري"},
             {FLAG_ON_DUTY_CARD, "بطاقة النوبتجية والمتاح الآن", "إبراز الصيدليات والعيادات المفتوحة حالياً"},
-            {FLAG_NEARBY_ALERTS, "التنبيهات الجغرافية القريبة", "تنبيه المستخدم بالبلاغات القريبة من موقعه"}
+            {FLAG_NEARBY_ALERTS, "التنبيهات الجغرافية القريبة", "تنبيه المستخدم بالبلاغات القريبة من موقعه"},
+            {FLAG_USED_MARKET, "سوق جيران شبرامنت للمستعمل والمقايضة", "بيع وتبديل المستعمل بالصور والشات الخاص"},
+            {FLAG_CLINIC_QUEUE, "حجز دور العيادات والمعامل أونلاين", "نظام رقم الكشف الفوري وإدارة طابور العيادات"},
+            {FLAG_LOCAL_JOBS, "بوابة التوظيف وفرص العمل المحلية", "إعلانات الوظائف والتقديم الفوري داخل شبرامنت"},
+            {FLAG_CHARITY_BANK, "بنك الخير والتكافل والتبرع بالدم", "دليل متبرعي فصائل الدم وركن التكافل بإشراف الإدارة"},
+            {FLAG_LOST_FOUND_MAP, "دليل المفقودات والموجودات بالصورة والخريطة", "نشر المفقودات بالصورة وإحداثيات الموقع GPS"},
+            {FLAG_UNIFIED_DELIVERY, "مجمع الطلبات والتوصيل الموحّد (كابتن شبرامنت)", "سلة طلبات متعددة المحلات ومتابعة الكباتن"},
+            {FLAG_EDU_HUB, "ركن الطلاب والسناتر والمذكرات التعليمية", "جداول المدرسين والسناتر والمذكرات المجانية"},
+            {FLAG_CARPOOL_RIDES, "المشاوير التشاركية (الهرم / أكتوبر / الجيزة)", "مشاركة المقاعد الفاضية للمشاوير اليومية"}
     };
 
     private static final String COLLECTION = "app_feature_flags";

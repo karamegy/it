@@ -7,8 +7,8 @@ plugins {
 def appMinSdk = (System.getenv("MIN_SDK") ?: "24").toInteger()
 def appCompileSdk = (System.getenv("COMPILE_SDK") ?: "36").toInteger()
 def appTargetSdk = (System.getenv("TARGET_SDK") ?: "36").toInteger()
-def appVersionCode = (System.getenv("VERSION_CODE") ?: "8008").toInteger()
-def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.8"
+def appVersionCode = (System.getenv("VERSION_CODE") ?: "8009").toInteger()
+def appVersionName = System.getenv("VERSION_NAME") ?: "8.0.0.9"
 
 def mapsApiKey = (project.findProperty("MAPS_API_KEY") ?: System.getenv("MAPS_API_KEY") ?: "").toString().trim()
 

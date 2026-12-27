@@ -168,6 +168,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private ShabramantChatHelper chatHelper;
     private ShabramantCommerceHelper commerceHelper;
     private ShabramantCityHubHelper cityHubHelper;
+    private ShabramantCommunityCoreHelper communityCoreHelper;
+    private ShabramantCommunityServicesHelper communityServicesHelper;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private SharedPreferences prefs;
@@ -429,6 +431,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri == null) return;
+                if (communityCoreHelper != null && communityCoreHelper.handlePickedImage(uri)) {
+                    return;
+                }
+                if (communityServicesHelper != null && communityServicesHelper.handlePickedImage(uri)) {
+                    return;
+                }
                 if (dynamicHelper != null && dynamicHelper.handlePickedImage(uri)) {
                     return;
                 }
@@ -668,7 +676,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         if (binding == null || isFinishing() || isDestroyed()) return;
                         applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
                     }
-                    @Override public void onRequestImagePick() { imagePickerLauncher.launch("image/*"); }
+                    @Override public void onRequestImagePick() {
+                        if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                        if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
+                        imagePickerLauncher.launch("image/*");
+                    }
                     @Override public void onSponsoredAdsUpdated(@NonNull List<ShabramantDynamicHelper.SectionItem> ads) { if (binding != null && !isFinishing() && !isDestroyed()) applyLocalFiltersAndRender(); }
                     @Override public void onOpenSponsoredAd(@NonNull ShabramantDynamicHelper.SectionItem ad) { openSponsoredAdProfile(ad); }
                 });
@@ -860,6 +872,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void launchImagePicker() {
                         if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                        if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                        if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
                         imagePickerLauncher.launch("image/*");
                     }
 
@@ -916,6 +930,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void onOpenAdminUtilitiesControl() {
                         if (cityHubHelper != null) cityHubHelper.showAdminUtilitiesOverrideDialog();
+                    }
+
+                    @Override
+                    public void onOpenAdminCommunityModeration() {
+                        if (communityServicesHelper != null) communityServicesHelper.showAdminCommunityModerationSheet();
                     }
 
                     @Override
@@ -1090,7 +1109,123 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     applyLocalFiltersAndRender();
                 }
             }
+
+            @Override
+            public void onOpenCommunityModule(@NonNull String moduleKey) {
+                openCommunityModuleByKey(moduleKey);
+            }
         });
+
+        communityCoreHelper = new ShabramantCommunityCoreHelper(this, new ShabramantCommunityCoreHelper.Callbacks() {
+            @Override public boolean isSignedInWithGoogle() { return MainActivity.this.isSignedInWithGoogle(); }
+            @Override public boolean isAdmin() { return isAdminUser(auth.getCurrentUser()); }
+            @Override public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+            @Override public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) { requireGoogleSignIn(afterLogin); }
+            @Override public void onOpenPrivateChat(@NonNull String roomKey, @NonNull String targetUid, @NonNull String title) {
+                openCommunityPrivateChat(roomKey, targetUid, title);
+            }
+            @Override public void onSendBackendRequest(@NonNull JSONObject payload, boolean requireToken, @NonNull BackendCallback callback) {
+                sendBackendRequest(payload, requireToken, callback);
+            }
+            @Override public void onRequestPhotoPick() {
+                if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
+                imagePickerLauncher.launch("image/*");
+            }
+            @Override public void onOpenBloodUrgentDialog() {
+                if (dynamicHelper != null) dynamicHelper.showBloodRequestsDialog();
+            }
+            @Override public void onOpenLostFoundModule() {
+                if (communityServicesHelper != null) communityServicesHelper.showLostFoundMapSheet();
+            }
+            @Override public void onOpenUnifiedDeliveryModule() {
+                if (communityServicesHelper != null) communityServicesHelper.showUnifiedDeliverySheet();
+            }
+            @Override public void onOpenEduHubModule() {
+                if (communityServicesHelper != null) communityServicesHelper.showEduHubSheet();
+            }
+            @Override public void onOpenCarpoolModule() {
+                if (communityServicesHelper != null) communityServicesHelper.showCarpoolRidesSheet();
+            }
+            @Override public void onOpenAdminModeration() {
+                if (communityServicesHelper != null) communityServicesHelper.showAdminCommunityModerationSheet();
+            }
+        });
+
+        communityServicesHelper = new ShabramantCommunityServicesHelper(this, new ShabramantCommunityServicesHelper.Callbacks() {
+            @Override public boolean isSignedInWithGoogle() { return MainActivity.this.isSignedInWithGoogle(); }
+            @Override public boolean isAdmin() { return isAdminUser(auth.getCurrentUser()); }
+            @Override public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+            @Override public Location getLastKnownLocation() {
+                return userLocation != null ? userLocation : getLastKnownUserLocation();
+            }
+            @Override public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) { requireGoogleSignIn(afterLogin); }
+            @Override public void onOpenPrivateChat(@NonNull String roomKey, @NonNull String targetUid, @NonNull String title) {
+                openCommunityPrivateChat(roomKey, targetUid, title);
+            }
+            @Override public void onFocusMapLocation(@NonNull LatLng target, float zoom) {
+                if (binding != null) {
+                    binding.motionRoot.transitionToStart();
+                    flyCameraTo(target, zoom, 45f, 0f);
+                }
+            }
+            @Override public void onSendBackendRequest(@NonNull JSONObject payload, boolean requireToken, @NonNull BackendCallback callback) {
+                sendBackendRequest(payload, requireToken, callback);
+            }
+            @Override public void onRequestPhotoPick() {
+                if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                imagePickerLauncher.launch("image/*");
+            }
+        });
+    }
+
+    private void openCommunityPrivateChat(@NonNull String roomKey, @NonNull String targetUid, @NonNull String title) {
+        if (chatHelper == null) return;
+        ServiceItem virtualTarget = new ServiceItem(
+                roomKey, targetUid, title, "community",
+                "", "", "شبرامنت", "", "",
+                Collections.emptyList(), false, true, true,
+                "approved", "", "", "", null, "community", 0.0, "");
+        chatHelper.openPrivateChatWithBusiness(virtualTarget);
+    }
+
+    private void openCommunityModuleByKey(@NonNull String key) {
+        switch (key) {
+            case "used_market":
+                if (communityCoreHelper != null) communityCoreHelper.showUsedMarketSheet();
+                break;
+            case "clinic_queue":
+                if (communityCoreHelper != null) communityCoreHelper.showClinicQueueSheet();
+                break;
+            case "local_jobs":
+                if (communityCoreHelper != null) communityCoreHelper.showLocalJobsSheet();
+                break;
+            case "charity_bank":
+                if (communityCoreHelper != null) communityCoreHelper.showCharityBankSheet();
+                break;
+            case "lost_found":
+                if (communityServicesHelper != null) communityServicesHelper.showLostFoundMapSheet();
+                break;
+            case "unified_delivery":
+                if (communityServicesHelper != null) communityServicesHelper.showUnifiedDeliverySheet();
+                break;
+            case "edu_hub":
+                if (communityServicesHelper != null) communityServicesHelper.showEduHubSheet();
+                break;
+            case "carpool_rides":
+                if (communityServicesHelper != null) communityServicesHelper.showCarpoolRidesSheet();
+                break;
+            default:
+                if (communityCoreHelper != null) communityCoreHelper.showCommunityEcosystemLauncherSheet();
+                break;
+        }
     }
 
     private void applySheetInsetsToMotionLayout(int bottomInset) {
@@ -1985,6 +2120,43 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             closeDrawerIfOpen();
             if (commerceHelper != null) commerceHelper.showCouponsDirectorySheet();
         });
+
+        binding.btnFeatCommunityHub.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("hub");
+        });
+        binding.btnFeatUsedMarket.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("used_market");
+        });
+        binding.btnFeatClinicQueue.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("clinic_queue");
+        });
+        binding.btnFeatLocalJobs.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("local_jobs");
+        });
+        binding.btnFeatCharityBank.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("charity_bank");
+        });
+        binding.btnFeatLostFoundMap.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("lost_found");
+        });
+        binding.btnFeatUnifiedDelivery.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("unified_delivery");
+        });
+        binding.btnFeatEduHub.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("edu_hub");
+        });
+        binding.btnFeatCarpoolRides.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("carpool_rides");
+        });
         updateFeatureChipStyles();
     }
 
@@ -2271,6 +2443,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
             if (commerceHelper != null) {
                 commerceHelper.renderFlashDealsStoryStrip(binding.llServicesContainer);
+            }
+            if (communityCoreHelper != null) {
+                communityCoreHelper.renderCommunityEcosystemStrip(binding.llServicesContainer);
             }
             if (cityHubHelper != null) {
                 cityHubHelper.renderLiveUtilitiesStrip(binding.llServicesContainer, approvedReports);

@@ -81,6 +81,7 @@ public class ShabramantOwnerAdminHelper {
         default void onCreateBusinessCoupon(@NonNull ServiceItem item) {}
         default void onOpenAdminChatsModeration() {}
         default void onOpenAdminUtilitiesControl() {}
+        default void onOpenAdminCommunityModeration() {}
         default void onFeatureControlChanged() {}
     }
 
@@ -1623,15 +1624,17 @@ public class ShabramantOwnerAdminHelper {
         hubIn.addView(tvHubTitle);
 
         TextView tvHubSub = new TextView(activity);
-        tvHubSub.setText("تحكم كامل في الشات الخاص، المرافق، المواصلات، العروض، الكوبونات، والصنايعية.");
+        tvHubSub.setText("تحكم كامل في المجتمع الخدمي (8 أقسام)، الشات الخاص، المرافق، المواصلات، العروض، الكوبونات، والصنايعية.");
         tvHubSub.setTextSize(12f);
         tvHubSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
         tvHubSub.setPadding(0, dp(2), 0, dp(10));
         hubIn.addView(tvHubSub);
 
+        addMasterActionBtn(hubIn, "🏛️ مركز مراجعة واعتماد المجتمع الخدمي (8 أقسام)", "#0F6E56", "#FFFFFF",
+                () -> callbacks.onOpenAdminCommunityModeration());
         addMasterActionBtn(hubIn, "💬 إدارة ومراقبة الشات الخاص (تجميد / حذف)", "#1E40AF", "#FFFFFF",
                 () -> callbacks.onOpenAdminChatsModeration());
-        addMasterActionBtn(hubIn, "⚡ التحكم في حالة المرافق الحي (كهرباء / مياه / غاز / طرق)", "#0F6E56", "#FFFFFF",
+        addMasterActionBtn(hubIn, "⚡ التحكم في حالة المرافق الحي (كهرباء / مياه / غاز / طرق)", "#0D9488", "#FFFFFF",
                 () -> callbacks.onOpenAdminUtilitiesControl());
         addMasterActionBtn(hubIn, "🔥 إدارة ستوري عروض اليوم والإعلانات الممولة", "#D97706", "#FFFFFF",
                 () -> dynamicHelper.openAdminSponsoredAds());

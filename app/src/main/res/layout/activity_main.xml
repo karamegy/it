@@ -1096,6 +1096,51 @@
                             android:id="@+id/btn_feat_coupons"
                             style="@style/CitySuperFeatureChip"
                             android:text="كوبونات خصم QR" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_community_hub"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="المجتمع الخدمي ★" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_used_market"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="سوق المستعمل والمقايضة" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_clinic_queue"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="حجز دور العيادات" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_local_jobs"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="وظائف شبرامنت" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_charity_bank"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="بنك الخير والتكافل" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_lost_found_map"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="المفقودات بالخريطة" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_unified_delivery"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="كابتن دليفري موحّد" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_edu_hub"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="الطلاب والسناتر" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_carpool_rides"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="مشاوير تشاركية" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 
