@@ -1103,6 +1103,16 @@
                             android:text="المجتمع الخدمي ★" />
 
                         <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_public_group"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="الجروب العام والحالات" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_rich_profile"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="بروفايلي وهويتي ★" />
+
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/btn_feat_used_market"
                             style="@style/CitySuperFeatureChip"
                             android:text="سوق المستعمل والمقايضة" />

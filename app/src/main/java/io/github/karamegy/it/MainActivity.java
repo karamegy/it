@@ -170,6 +170,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private ShabramantCityHubHelper cityHubHelper;
     private ShabramantCommunityCoreHelper communityCoreHelper;
     private ShabramantCommunityServicesHelper communityServicesHelper;
+    private ShabramantSocialProfileHelper socialProfileHelper;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private SharedPreferences prefs;
@@ -177,6 +178,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final Map<Integer, String> chipToCategory = new HashMap<>();
     private final List<ServiceItem> loadedServices = new ArrayList<>();
     private final List<ServiceItem> assistantPlaces = new ArrayList<>();
+    private final List<ShabramantGeminiCommunityBridge.CommunityMatch> lastGeminiCommunityMatches = new ArrayList<>();
     private final Map<String, ServiceItem> savedFavoriteItems = new HashMap<>();
     private final List<JSONObject> chatHistory = new ArrayList<>();
 
@@ -431,6 +433,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri == null) return;
+                if (socialProfileHelper != null && socialProfileHelper.handlePickedImage(uri)) {
+                    return;
+                }
                 if (communityCoreHelper != null && communityCoreHelper.handlePickedImage(uri)) {
                     return;
                 }
@@ -451,6 +456,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         EdgeToEdge.enable(this);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        if (savedInstanceState == null) {
+            ShabramantCinematicSplash.showIfNeeded(this);
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.drawerLayout, (v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -520,6 +528,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
         cityHubHelper.syncTransportRoutes();
+        ShabramantGeminiCommunityBridge.prefetchAllCollectionsAsync(this);
         ShabramantWidgetProvider.refreshAllWidgets(this);
         updateAccountUi();
         updateNotificationBadgeUi();
@@ -677,6 +686,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
                     }
                     @Override public void onRequestImagePick() {
+                        if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                         if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
                         if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
                         imagePickerLauncher.launch("image/*");
@@ -816,6 +826,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onTrackBusinessMetric(@NonNull String serviceId, @NonNull String metric) {
                 if (commerceHelper != null) commerceHelper.trackBusinessMetric(serviceId, metric);
             }
+
+            @Override
+            public void onShareToPublicGroup(@NonNull ServiceItem item, ProductEntry product, String resolvedImgUrl) {
+                if (socialProfileHelper != null) {
+                    socialProfileHelper.showShareBusinessOrProductToGroup(item, product, resolvedImgUrl);
+                }
+            }
         });
     }
 
@@ -872,6 +889,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     @Override
                     public void launchImagePicker() {
                         if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                        if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                         if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
                         if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
                         imagePickerLauncher.launch("image/*");
@@ -1132,11 +1150,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
             @Override public void onRequestPhotoPick() {
                 if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                 if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
                 imagePickerLauncher.launch("image/*");
             }
             @Override public void onOpenBloodUrgentDialog() {
                 if (dynamicHelper != null) dynamicHelper.showBloodRequestsDialog();
+            }
+            @Override public void onOpenPublicGroupModule() {
+                if (socialProfileHelper != null) socialProfileHelper.showPublicGroupSheet();
             }
             @Override public void onOpenLostFoundModule() {
                 if (communityServicesHelper != null) communityServicesHelper.showLostFoundMapSheet();
@@ -1180,7 +1202,58 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
             @Override public void onRequestPhotoPick() {
                 if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                 if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                imagePickerLauncher.launch("image/*");
+            }
+        });
+
+        socialProfileHelper = new ShabramantSocialProfileHelper(this, new ShabramantSocialProfileHelper.Callbacks() {
+            @Override public boolean isSignedInWithGoogle() { return MainActivity.this.isSignedInWithGoogle(); }
+            @Override public boolean isAdmin() { return isAdminUser(auth.getCurrentUser()); }
+            @Override public boolean isSuperAdmin() { return isSuperAdminUser(auth.getCurrentUser()); }
+            @Override public String getAppName() {
+                return (dynamicHelper != null && !dynamicHelper.getConfig().appName.isEmpty())
+                        ? dynamicHelper.getConfig().appName : "شبرامنت لايف";
+            }
+            @Override public List<ServiceItem> getMyBusinesses() {
+                return ownerAdminHelper != null ? ownerAdminHelper.getMyBusinesses() : Collections.emptyList();
+            }
+            @Override public List<ServiceItem> getAllLoadedServices() {
+                return new ArrayList<>(loadedServices);
+            }
+            @Override public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) { requireGoogleSignIn(afterLogin); }
+            @Override public void onOpenPrivateChat(@NonNull String roomKey, @NonNull String targetUid, @NonNull String title) {
+                openCommunityPrivateChat(roomKey, targetUid, title);
+            }
+            @Override public void onOpenBusinessProfile(@NonNull ServiceItem item) {
+                if (sheetsHelper != null) sheetsHelper.showBusinessProfileDialog(item);
+            }
+            @Override public void onOpenManageMyBusinesses() {
+                if (ownerAdminHelper != null) ownerAdminHelper.showMyBusinessDialog();
+            }
+            @Override public void onOpenManageBusinessProducts(@NonNull ServiceItem item) {
+                if (ownerAdminHelper != null) ownerAdminHelper.showProductsManagerDialog(item);
+            }
+            @Override public void onOpenAddBusinessForm() {
+                if (ownerAdminHelper != null) ownerAdminHelper.showBusinessFormDialog(null);
+            }
+            @Override public void onOpenMyChatsInbox() {
+                if (chatHelper != null) chatHelper.showMyChatsInbox("");
+            }
+            @Override public void onOpenAdminDashboard() {
+                if (ownerAdminHelper != null) ownerAdminHelper.showAdminPanelDialog("pending");
+            }
+            @Override public void onOpenCommunityModule(@NonNull String moduleKey) {
+                openCommunityModuleByKey(moduleKey);
+            }
+            @Override public void onSendBackendRequest(@NonNull JSONObject payload, boolean requireToken, @NonNull BackendCallback callback) {
+                sendBackendRequest(payload, requireToken, callback);
+            }
+            @Override public void onRequestPhotoPick() {
+                if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
                 imagePickerLauncher.launch("image/*");
             }
         });
@@ -1198,6 +1271,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void openCommunityModuleByKey(@NonNull String key) {
         switch (key) {
+            case "public_group":
+                if (socialProfileHelper != null) socialProfileHelper.showPublicGroupSheet();
+                break;
+            case "rich_profile":
+                if (socialProfileHelper != null) socialProfileHelper.showRichUserProfileSheet("", "", "");
+                break;
             case "used_market":
                 if (communityCoreHelper != null) communityCoreHelper.showUsedMarketSheet();
                 break;
@@ -1388,7 +1467,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void initAccountControls() {
         binding.btnHeaderAccount.setOnClickListener(v -> {
             if (isSignedInWithGoogle()) {
-                ownerAdminHelper.showMyBusinessDialog();
+                if (socialProfileHelper != null) {
+                    socialProfileHelper.showRichUserProfileSheet("", "", "");
+                } else {
+                    ownerAdminHelper.showMyBusinessDialog();
+                }
             } else {
                 startGoogleSignIn(null);
             }
@@ -2125,6 +2208,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             closeDrawerIfOpen();
             openCommunityModuleByKey("hub");
         });
+        binding.btnFeatPublicGroup.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("public_group");
+        });
+        binding.btnFeatRichProfile.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("rich_profile");
+        });
         binding.btnFeatUsedMarket.setOnClickListener(v -> {
             closeDrawerIfOpen();
             openCommunityModuleByKey("used_market");
@@ -2373,6 +2464,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void clearAssistantExtras() {
         lastAssistantExtrasJson = null;
+        lastGeminiCommunityMatches.clear();
         if (dynamicHelper != null && binding != null) {
             dynamicHelper.removePreviousExtraCards(binding.llServicesContainer);
         }
@@ -2458,6 +2550,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (showingAssistantResults && !favoritesOnlyMode && lastAssistantExtrasJson != null) {
             dynamicHelper.handleAssistantResponseExtras(
                     lastAssistantExtrasJson, binding.llServicesContainer);
+            hasExtrasRendered = true;
+        }
+        if (showingAssistantResults && !favoritesOnlyMode && !lastGeminiCommunityMatches.isEmpty()) {
+            ShabramantGeminiCommunityBridge.renderGeminiCommunityMatches(
+                    this, binding.llServicesContainer, lastGeminiCommunityMatches,
+                    new ShabramantGeminiCommunityBridge.MatchCallbacks() {
+                        @Override public void onOpenModule(@NonNull String moduleKey) { openCommunityModuleByKey(moduleKey); }
+                        @Override public void onCallPhone(@NonNull String phone) { ShabramantModelsAndUtils.dialNumber(MainActivity.this, phone); }
+                        @Override public void onOpenPrivateChat(@NonNull String roomKey, @NonNull String ownerUid, @NonNull String title) {
+                            openCommunityPrivateChat(roomKey, ownerUid, title);
+                        }
+                    });
             hasExtrasRendered = true;
         }
 
@@ -4079,20 +4183,35 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             binding.tvStatus.setText("تم تنفيذ الأمر المباشر: " + cleanQuery);
             return;
         }
-        binding.tvStatus.setText("جاري سؤال Gemini في دليل شبرامنت: " + cleanQuery);
+        binding.tvStatus.setText("جاري سؤال Gemini في دليل شبرامنت وأقسام المجتمع الـ 8: " + cleanQuery);
         TransitionManager.beginDelayedTransition(binding.sheetCard, new AutoTransition());
         binding.cardAssistantReply.setVisibility(View.VISIBLE);
-        binding.tvAssistantReply.setText("جاري البحث في دليل شبرامنت الموثق...");
+        binding.tvAssistantReply.setText("جاري البحث في الدليل وأقسام المجتمع الـ 8 والجروب العام...");
+
+        // بحث فوري في الأقسام الـ 8 والجروب العام لتزويد Gemini بالبيانات الحية
+        final ShabramantGeminiCommunityBridge.SearchBundle communityBundle =
+                ShabramantGeminiCommunityBridge.searchCommunityEcosystem(this, cleanQuery);
 
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "assistant");
             payload.put("query", cleanQuery);
             payload.put("category_hint", dynamicHelper.resolveAssistantCategoryHint(cleanQuery, currentCategory));
+            if (communityBundle.hasMatches() && !communityBundle.contextSummaryForGemini.isEmpty()) {
+                payload.put("community_context", communityBundle.contextSummaryForGemini);
+            }
             attachUserLocation(payload);
-            if (!chatHistory.isEmpty()) {
-                JSONArray histArr = new JSONArray();
-                for (JSONObject msg : chatHistory) histArr.put(msg);
+            JSONArray histArr = new JSONArray();
+            for (JSONObject msg : chatHistory) histArr.put(msg);
+            if (communityBundle.hasMatches() && !communityBundle.contextSummaryForGemini.isEmpty()) {
+                JSONObject ctxMsg = new JSONObject();
+                ctxMsg.put("role", "assistant");
+                ctxMsg.put("text", communityBundle.contextSummaryForGemini.length() > 380
+                        ? communityBundle.contextSummaryForGemini.substring(0, 380)
+                        : communityBundle.contextSummaryForGemini);
+                histArr.put(ctxMsg);
+            }
+            if (histArr.length() > 0) {
                 payload.put("history", histArr);
             }
         } catch (JSONException e) {
@@ -4115,18 +4234,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     }
                 }
 
-                appendHistory("user", cleanQuery);
-                appendHistory("assistant", reply);
-
                 List<ServiceItem> places = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
                 JSONArray mpArr = json.optJSONArray("market_prices");
                 JSONArray secArr = json.optJSONArray("section_items");
                 boolean hasExtras = (mpArr != null && mpArr.length() > 0)
                         || (secArr != null && secArr.length() > 0);
+                boolean hasCommunity = communityBundle.hasMatches();
 
-                if (!places.isEmpty() || hasExtras) {
+                // إذا لم يجد الدليل التجاري نتيجة ووجدنا نتائج حية في الـ 8 أقسام أو الجروب العام، نعرضها برد ذكي
+                if (places.isEmpty() && !hasExtras && hasCommunity
+                        && !communityBundle.syntheticReplyAr.isEmpty()) {
+                    reply = communityBundle.syntheticReplyAr;
+                } else if (hasCommunity && !communityBundle.syntheticReplyAr.isEmpty()
+                        && !reply.contains("مجتمع")) {
+                    reply = reply + "\n\n" + communityBundle.syntheticReplyAr;
+                }
+
+                appendHistory("user", cleanQuery);
+                appendHistory("assistant", reply);
+
+                if (!places.isEmpty() || hasExtras || hasCommunity) {
                     assistantPlaces.clear();
                     assistantPlaces.addAll(places);
+                    lastGeminiCommunityMatches.clear();
+                    if (hasCommunity) lastGeminiCommunityMatches.addAll(communityBundle.matches);
                     showingAssistantResults = true;
                     favoritesOnlyMode = false;
                     lastAssistantQuery = currentSearchQuery;
@@ -4142,7 +4273,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onError(String message) {
-                showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
+                if (communityBundle.hasMatches()) {
+                    assistantPlaces.clear();
+                    lastGeminiCommunityMatches.clear();
+                    lastGeminiCommunityMatches.addAll(communityBundle.matches);
+                    showingAssistantResults = true;
+                    favoritesOnlyMode = false;
+                    lastAssistantExtrasJson = null;
+                    applyLocalFiltersAndRender();
+                    showAssistantReply(communityBundle.syntheticReplyAr, null,
+                            "نتائج حية من أقسام المجتمع الـ 8 (" + communityBundle.matches.size() + ")");
+                } else {
+                    showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
+                }
             }
         });
     }

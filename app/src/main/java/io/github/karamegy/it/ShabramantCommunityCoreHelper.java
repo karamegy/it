@@ -89,6 +89,7 @@ public final class ShabramantCommunityCoreHelper {
         void onOpenEduHubModule();
         void onOpenCarpoolModule();
         void onOpenAdminModeration();
+        default void onOpenPublicGroupModule() {}
     }
 
     static final String CACHE_PREFS = "shabramant_community_ecosystem_cache";
@@ -181,6 +182,9 @@ public final class ShabramantCommunityCoreHelper {
 
     private List<ModuleTile> buildEnabledModules() {
         List<ModuleTile> all = Arrays.asList(
+                new ModuleTile(ShabramantFeatureControls.FLAG_PUBLIC_GROUP, "الجروب العام",
+                        "الجروب العام والحالات", "تواصل عام، حالات 24س، ومشاركة المنتجات",
+                        R.drawable.ic_public_group, "#0D9488", callbacks::onOpenPublicGroupModule),
                 new ModuleTile(ShabramantFeatureControls.FLAG_USED_MARKET, "سوق الجيران",
                         "سوق المستعمل والمقايضة", "بيع وتبديل بالصور والشات الخاص",
                         R.drawable.ic_market_swap, "#0F6E56", this::showUsedMarketSheet),

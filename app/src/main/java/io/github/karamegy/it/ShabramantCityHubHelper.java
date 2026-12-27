@@ -723,45 +723,59 @@ public final class ShabramantCityHubHelper {
             callbacks.onOpenMyChats();
             return true;
         }
-        if (q.contains("مستعمل") || q.contains("مقايضة") || q.contains("سوق الجيران")) {
-            callbacks.onSpeakText("بفتحلك سوق جيران شبرامنت للمستعمل والمقايضة.");
-            callbacks.onOpenCommunityModule("used_market");
-            return true;
-        }
-        if (q.contains("احجز عياد") || q.contains("رقم دور") || q.contains("حجز دور") || q.contains("طابور العياد")) {
-            callbacks.onSpeakText("بفتحلك نظام حجز دور العيادات والمعامل أونلاين.");
-            callbacks.onOpenCommunityModule("clinic_queue");
-            return true;
-        }
-        if (q.contains("وظيف") || q.contains("وظائف") || q.contains("عايز شغل") || q.contains("فرص عمل")) {
-            callbacks.onSpeakText("بفتحلك بوابة وظائف وفرص عمل شبرامنت الآن.");
-            callbacks.onOpenCommunityModule("local_jobs");
-            return true;
-        }
-        if (q.contains("بنك الخير") || q.contains("تكافل") || q.contains("تبرع بالدم") || q.contains("فصيلة دم")) {
-            callbacks.onSpeakText("بفتحلك بنك الخير ومتبرعي الدم في شبرامنت.");
-            callbacks.onOpenCommunityModule("charity_bank");
-            return true;
-        }
-        if (q.contains("مفقود") || q.contains("ضاع مني") || q.contains("موجودات")) {
-            callbacks.onSpeakText("بفتحلك دليل المفقودات والموجودات بالصورة والخريطة.");
-            callbacks.onOpenCommunityModule("lost_found");
-            return true;
-        }
-        if (q.contains("كابتن دليفري") || q.contains("سلة طلبات") || q.contains("دليفري موحد") || q.contains("اطلب دليفري")) {
-            callbacks.onSpeakText("بفتحلك مجمع الطلبات وكباتن التوصيل بشبرامنت.");
-            callbacks.onOpenCommunityModule("unified_delivery");
-            return true;
-        }
-        if (q.contains("سناتر") || q.contains("دروس") || q.contains("مذكرات") || q.contains("طلاب")) {
-            callbacks.onSpeakText("بفتحلك ركن الطلاب والسناتر والمذكرات المجانية.");
-            callbacks.onOpenCommunityModule("edu_hub");
-            return true;
-        }
-        if (q.contains("مشوار") || q.contains("كاربول") || q.contains("رايح الهرم") || q.contains("رايح اكتوبر") || q.contains("رايح أكتوبر")) {
-            callbacks.onSpeakText("بفتحلك المشاوير التشاركية من شبرامنت الآن.");
-            callbacks.onOpenCommunityModule("carpool_rides");
-            return true;
+        boolean explicitOpen = q.startsWith("افتح") || q.startsWith("وريني") || q.startsWith("ادخل")
+                || q.startsWith("شغل") || q.split("\\s+").length <= 2;
+        if (explicitOpen) {
+            if (q.contains("الجروب") || q.contains("المنتدى") || q.contains("حالات الجيران")) {
+                callbacks.onSpeakText("بفتحلك الجروب العام وحالات أهالي شبرامنت.");
+                callbacks.onOpenCommunityModule("public_group");
+                return true;
+            }
+            if (q.contains("بروفايلي") || q.contains("هويتي") || q.contains("ملفي الشخصي")) {
+                callbacks.onSpeakText("بفتحلك بروفايلك الشخصي المتكامل.");
+                callbacks.onOpenCommunityModule("rich_profile");
+                return true;
+            }
+            if (q.contains("مستعمل") || q.contains("مقايضة") || q.contains("سوق الجيران")) {
+                callbacks.onSpeakText("بفتحلك سوق جيران شبرامنت للمستعمل والمقايضة.");
+                callbacks.onOpenCommunityModule("used_market");
+                return true;
+            }
+            if (q.contains("احجز عياد") || q.contains("رقم دور") || q.contains("حجز دور") || q.contains("طابور العياد")) {
+                callbacks.onSpeakText("بفتحلك نظام حجز دور العيادات والمعامل أونلاين.");
+                callbacks.onOpenCommunityModule("clinic_queue");
+                return true;
+            }
+            if (q.contains("وظائف") || q.contains("بوابة التوظيف")) {
+                callbacks.onSpeakText("بفتحلك بوابة وظائف وفرص عمل شبرامنت الآن.");
+                callbacks.onOpenCommunityModule("local_jobs");
+                return true;
+            }
+            if (q.contains("بنك الخير") || q.contains("التكافل")) {
+                callbacks.onSpeakText("بفتحلك بنك الخير ومتبرعي الدم في شبرامنت.");
+                callbacks.onOpenCommunityModule("charity_bank");
+                return true;
+            }
+            if (q.contains("المفقودات") || q.contains("موجودات")) {
+                callbacks.onSpeakText("بفتحلك دليل المفقودات والموجودات بالصورة والخريطة.");
+                callbacks.onOpenCommunityModule("lost_found");
+                return true;
+            }
+            if (q.contains("كابتن دليفري") || q.contains("دليفري موحد")) {
+                callbacks.onSpeakText("بفتحلك مجمع الطلبات وكباتن التوصيل بشبرامنت.");
+                callbacks.onOpenCommunityModule("unified_delivery");
+                return true;
+            }
+            if (q.contains("السناتر") || q.contains("الطلاب") || q.contains("التعليمي")) {
+                callbacks.onSpeakText("بفتحلك ركن الطلاب والسناتر والمذكرات المجانية.");
+                callbacks.onOpenCommunityModule("edu_hub");
+                return true;
+            }
+            if (q.contains("المشاوير") || q.contains("كاربول")) {
+                callbacks.onSpeakText("بفتحلك المشاوير التشاركية من شبرامنت الآن.");
+                callbacks.onOpenCommunityModule("carpool_rides");
+                return true;
+            }
         }
 
         // 2) أمر توجيه مباشر لـ «أقرب صيدلية / عيادة / مطعم / سوبرماركت...» مع فلاتر مفتوح/توصيل

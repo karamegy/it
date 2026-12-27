@@ -76,6 +76,7 @@ public final class ShabramantCommunityServicesHelper {
     };
 
     private static final String[][] MODERATION_MODULES = {
+            {ShabramantSocialProfileHelper.COL_PUBLIC_GROUP, "الجروب العام"},
             {ShabramantCommunityCoreHelper.COL_USED_MARKET, "سوق المستعمل"},
             {ShabramantCommunityCoreHelper.COL_CLINIC_QUEUES, "العيادات"},
             {ShabramantCommunityCoreHelper.COL_LOCAL_JOBS, "الوظائف"},

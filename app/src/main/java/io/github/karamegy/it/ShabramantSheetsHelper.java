@@ -83,6 +83,7 @@ public class ShabramantSheetsHelper {
         default boolean hasCouponForBusiness(@NonNull ServiceItem item) { return false; }
         default void onOpenBusinessCoupon(@NonNull ServiceItem item) {}
         default void onTrackBusinessMetric(@NonNull String serviceId, @NonNull String metric) {}
+        default void onShareToPublicGroup(@NonNull ServiceItem item, ProductEntry product, String resolvedImgUrl) {}
     }
 
     private final AppCompatActivity activity;
@@ -793,6 +794,24 @@ public class ShabramantSheetsHelper {
                         activity, waNum, item.name + " (" + p.toDisplayLine() + ")", callbacks.getAppName()));
                 row.addView(tvOrd);
             }
+            if (ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_PUBLIC_GROUP)) {
+                TextView tvGrp = new TextView(activity);
+                tvGrp.setText("للجروب");
+                tvGrp.setTextSize(11f);
+                tvGrp.setTypeface(null, Typeface.BOLD);
+                tvGrp.setTextColor(Color.parseColor("#0F766E"));
+                tvGrp.setPadding(dp(8), dp(3), dp(8), dp(3));
+                tvGrp.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#CCFBF1"));
+                LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                gLp.setMarginStart(dp(5));
+                tvGrp.setLayoutParams(gLp);
+                tvGrp.setOnClickListener(v -> {
+                    sheetDialog.dismiss();
+                    callbacks.onShareToPublicGroup(item, p, imgUrl);
+                });
+                row.addView(tvGrp);
+            }
             sb.llProfileProductsList.addView(row);
         }
         if (canManageProds) {
@@ -873,6 +892,10 @@ public class ShabramantSheetsHelper {
         AlertDialog.Builder bld = new AlertDialog.Builder(activity)
                 .setView(sv)
                 .setNegativeButton("إغلاق", null);
+        if (ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_PUBLIC_GROUP)) {
+            bld.setNeutralButton("مشاركة بالجروب 📢", (d, w) ->
+                    callbacks.onShareToPublicGroup(item, p, imgUrl));
+        }
         if (!waNum.trim().isEmpty()) {
             bld.setPositiveButton("اطلب عبر واتساب", (d, w) ->
                     ShabramantModelsAndUtils.openWhatsApp(
