@@ -187,6 +187,7 @@ public class ShabramantOwnerAdminHelper {
     private final List<JSONObject> cachedAdminReports = new ArrayList<>();
     private final List<StaffMember> cachedStaffList = new ArrayList<>();
     private final List<RegisteredUser> cachedUsersList = new ArrayList<>();
+    private final Map<String, JSONObject> cachedUserProfilesMap = new LinkedHashMap<>();
     private String adminUserSearch = "";
     private String adminReportSearch = "";
     private JSONObject lastStatsJson;
@@ -3052,6 +3053,7 @@ public class ShabramantOwnerAdminHelper {
                 if ("users".equals(activeAdminTab)) {
                     renderFilteredAdminUsers();
                 }
+                loadUserProfilesVerificationOverlay();
             }
 
             @Override
@@ -3065,26 +3067,95 @@ public class ShabramantOwnerAdminHelper {
         });
     }
 
+    private void loadUserProfilesVerificationOverlay() {
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection(ShabramantSocialProfileHelper.COL_USER_PROFILES)
+                    .get()
+                    .addOnSuccessListener(snap -> {
+                        if (activity.isFinishing() || activity.isDestroyed() || snap == null) return;
+                        cachedUserProfilesMap.clear();
+                        for (com.google.firebase.firestore.DocumentSnapshot d : snap.getDocuments()) {
+                            Map<String, Object> data = d.getData();
+                            if (data != null) {
+                                cachedUserProfilesMap.put(d.getId(), ShabramantCommunityCoreHelper.mapToJson(data));
+                            }
+                        }
+                        if ("users".equals(activeAdminTab) && adminDashboardDialog != null && adminDashboardDialog.isShowing()) {
+                            renderFilteredAdminUsers();
+                        }
+                    });
+        } catch (Throwable ignored) {}
+    }
+
+    private void toggleUserVerified(@NonNull RegisteredUser u, boolean nextVerified) {
+        JSONObject base = cachedUserProfilesMap.get(u.uid);
+        JSONObject updated = new JSONObject();
+        if (base != null) {
+            try { updated = new JSONObject(base.toString()); } catch (Exception ignored) {}
+        }
+        ShabramantCommunityCoreHelper.putSafe(updated, "uid", u.uid);
+        if (updated.optString("displayName").isEmpty()) {
+            ShabramantCommunityCoreHelper.putSafe(updated, "displayName", u.displayName);
+        }
+        if (updated.optString("photoUrl").isEmpty() && !u.photoUrl.isEmpty()) {
+            ShabramantCommunityCoreHelper.putSafe(updated, "photoUrl", u.photoUrl);
+        }
+        ShabramantCommunityCoreHelper.putSafe(updated, "verifiedMember", nextVerified);
+        if (nextVerified) {
+            ShabramantCommunityCoreHelper.putSafe(updated, "verificationRequested", false);
+        }
+        ShabramantCommunityCoreHelper.putSafe(updated, "updatedAtMs", System.currentTimeMillis());
+
+        cachedUserProfilesMap.put(u.uid, updated);
+        ShabramantCommunityCoreHelper.upsertDocInCloud(
+                ShabramantSocialProfileHelper.COL_USER_PROFILES, u.uid, updated);
+        toast(nextVerified ? ("تم توثيق حساب «" + u.displayName + "» بنجاح ✓") : ("تم إلغاء توثيق «" + u.displayName + "»"));
+        renderFilteredAdminUsers();
+    }
+
     private void renderFilteredAdminUsers() {
         if (adminBinding == null) return;
         LinearLayout box = adminBinding.llAdminContentContainer;
         box.removeAllViews();
 
         String q = adminUserSearch.toLowerCase(Locale.ROOT);
+        int verifiedCount = 0;
+        int reqCount = 0;
         List<RegisteredUser> filtered = new ArrayList<>();
         for (RegisteredUser u : cachedUsersList) {
+            JSONObject prof = cachedUserProfilesMap.get(u.uid);
+            boolean isVer = u.isAdmin || (prof != null && prof.optBoolean("verifiedMember", false))
+                    || ShabramantCommunityCoreHelper.isVerifiedBusinessOwnerUid(u.uid);
+            boolean hasReq = !isVer && prof != null && prof.optBoolean("verificationRequested", false);
+            if (isVer) verifiedCount++;
+            if (hasReq) reqCount++;
             if (!q.isEmpty()) {
-                String hay = (u.displayName + " " + u.email + " " + u.uid).toLowerCase(Locale.ROOT);
+                String hay = (u.displayName + " " + u.email + " " + u.uid
+                        + (prof != null ? (" " + prof.optString("verificationPhone") + " " + prof.optString("neighborhood")) : ""))
+                        .toLowerCase(Locale.ROOT);
                 if (!hay.contains(q)) continue;
             }
             filtered.add(u);
         }
 
+        // ترتيب طلبات التوثيق الجديدة في الأعلى ليراها المدير العام فوراً
+        java.util.Collections.sort(filtered, (a, b) -> {
+            JSONObject pa = cachedUserProfilesMap.get(a.uid);
+            JSONObject pb = cachedUserProfilesMap.get(b.uid);
+            boolean ra = !a.isAdmin && pa != null && pa.optBoolean("verificationRequested", false) && !pa.optBoolean("verifiedMember", false);
+            boolean rb = !b.isAdmin && pb != null && pb.optBoolean("verificationRequested", false) && !pb.optBoolean("verifiedMember", false);
+            if (ra != rb) return ra ? -1 : 1;
+            return 0;
+        });
+
         TextView tvSummary = new TextView(activity);
-        tvSummary.setText("إجمالي المسجلين بحساب جوجل: " + cachedUsersList.size()
-                + " • يُسجّل كل مستخدم هنا تلقائياً فور دخوله بحساب جوجل.");
+        tvSummary.setText("المسجلون: " + cachedUsersList.size()
+                + " • الموثّقون: " + verifiedCount
+                + (reqCount > 0 ? (" • 🔔 طلبات توثيق جديدة: " + reqCount) : " • لا توجد طلبات توثيق معلقة"));
         tvSummary.setTextSize(12f);
-        tvSummary.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvSummary.setTypeface(null, reqCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
+        tvSummary.setTextColor(reqCount > 0 ? Color.parseColor("#B45309") : ShabramantModelsAndUtils.secondaryTextColor(activity));
         tvSummary.setPadding(dp(4), 0, dp(4), dp(10));
         box.addView(tvSummary);
 
@@ -3103,6 +3174,13 @@ public class ShabramantOwnerAdminHelper {
 
         boolean night = ShabramantModelsAndUtils.isNightMode(activity);
         for (RegisteredUser u : filtered) {
+            JSONObject prof = cachedUserProfilesMap.get(u.uid);
+            boolean isMemberVerified = prof != null && prof.optBoolean("verifiedMember", false);
+            boolean isVerAny = u.isAdmin || isMemberVerified
+                    || ShabramantCommunityCoreHelper.isVerifiedBusinessOwnerUid(u.uid);
+            boolean hasVerReq = !isVerAny && prof != null && prof.optBoolean("verificationRequested", false);
+            boolean isBlocked = prof != null && prof.optBoolean("blocked", false);
+
             MaterialCardView card = new MaterialCardView(activity);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -3111,6 +3189,10 @@ public class ShabramantOwnerAdminHelper {
             card.setRadius(dp(16));
             card.setCardElevation(dp(1));
             ShabramantModelsAndUtils.applyCardTheme(activity, card);
+            if (hasVerReq) {
+                card.setStrokeWidth(dp(2));
+                card.setStrokeColor(Color.parseColor("#F59E0B"));
+            }
 
             LinearLayout inner = new LinearLayout(activity);
             inner.setOrientation(LinearLayout.VERTICAL);
@@ -3169,6 +3251,18 @@ public class ShabramantOwnerAdminHelper {
                 infoCol.addView(tvEmail);
             }
 
+            if (hasVerReq && prof != null) {
+                String vPhone = prof.optString("verificationPhone");
+                String vNote = prof.optString("verificationNote");
+                TextView tvReqInfo = new TextView(activity);
+                tvReqInfo.setText("بيانات طلب التوثيق: " + vPhone + (vNote.isEmpty() ? "" : " • " + vNote));
+                tvReqInfo.setTextSize(11.5f);
+                tvReqInfo.setTypeface(null, Typeface.BOLD);
+                tvReqInfo.setTextColor(Color.parseColor("#B45309"));
+                tvReqInfo.setPadding(0, dp(2), 0, 0);
+                infoCol.addView(tvReqInfo);
+            }
+
             String lastSeen = ShabramantDynamicHelper.formatReportFriendlyDate(u.lastSeenAt);
             if (!lastSeen.isEmpty()) {
                 TextView tvSeen = new TextView(activity);
@@ -3181,17 +3275,27 @@ public class ShabramantOwnerAdminHelper {
             inner.addView(topRow);
 
             // شارة الحالة
+            HorizontalScrollView bScroll = new HorizontalScrollView(activity);
+            bScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout badges = new LinearLayout(activity);
             badges.setOrientation(LinearLayout.HORIZONTAL);
             badges.setPadding(0, dp(8), 0, 0);
+            bScroll.addView(badges);
             if (u.isSuperAdmin) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مدير عام ★", "#E1F5EE", "#0F6E56"));
             } else if (u.isAdmin) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مشرف نشط ✓", "#DCFCE7", "#166534"));
+            } else if (isVerAny) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "حساب موثّق ✓", "#DBEAFE", "#1D4ED8"));
+            } else if (hasVerReq) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "طلب توثيق جديد 🔔", "#FEF3C7", "#92400E"));
             } else {
-                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مستخدم جوجل", "#E5E7EB", "#1F2937"));
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "غير موثّق للنشر", "#E5E7EB", "#1F2937"));
             }
-            inner.addView(badges);
+            if (isBlocked) {
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مجمّد إدارياً", "#FEE2E2", "#991B1B"));
+            }
+            inner.addView(bScroll);
 
             // أزرار التحكم
             HorizontalScrollView hs = new HorizontalScrollView(activity);
@@ -3199,6 +3303,17 @@ public class ShabramantOwnerAdminHelper {
             LinearLayout actRow = new LinearLayout(activity);
             actRow.setOrientation(LinearLayout.HORIZONTAL);
             actRow.setPadding(0, dp(8), 0, 0);
+
+            if (!u.isAdmin) {
+                boolean nextVer = !isMemberVerified;
+                MaterialButton bVer = ShabramantModelsAndUtils.createActionButton(
+                        activity,
+                        nextVer ? "توثيق العضو ✓" : "إلغاء التوثيق",
+                        nextVer ? "#1D4ED8" : "#FEE2E2",
+                        nextVer ? "#FFFFFF" : "#991B1B");
+                bVer.setOnClickListener(v -> toggleUserVerified(u, nextVer));
+                actRow.addView(bVer);
+            }
 
             if (!u.isMainSuperAdmin) {
                 if (!u.isAdmin) {
@@ -3264,6 +3379,10 @@ public class ShabramantOwnerAdminHelper {
         etBio.setMinLines(2);
         EditText etAdminNote = ShabramantModelsAndUtils.createInput(activity, "ملاحظة إدارية داخلية");
 
+        CheckBox cbVerified = new CheckBox(activity);
+        cbVerified.setText("حساب موثّق ✓ (يُسمح له بالنشر والتعليق ورفع الصور)");
+        cbVerified.setTextColor(Color.parseColor("#1D4ED8"));
+
         CheckBox cbBlocked = new CheckBox(activity);
         cbBlocked.setText("تجميد حساب المستخدم إدارياً (تقييد مؤقت)");
         cbBlocked.setTextColor(ShabramantModelsAndUtils.dangerTextColor(activity));
@@ -3274,9 +3393,17 @@ public class ShabramantOwnerAdminHelper {
         form.addView(etPhone);
         form.addView(etBio);
         form.addView(etAdminNote);
+        form.addView(cbVerified);
         form.addView(cbBlocked);
 
         final JSONObject[] baseProfile = {new JSONObject()};
+        JSONObject preCached = cachedUserProfilesMap.get(u.uid);
+        if (preCached != null) {
+            baseProfile[0] = preCached;
+            cbVerified.setChecked(preCached.optBoolean("verifiedMember", false));
+            cbBlocked.setChecked(preCached.optBoolean("blocked", false));
+        }
+
         AlertDialog dlg = new AlertDialog.Builder(activity)
                 .setTitle("إدارة ملف المستخدم: " + u.displayName)
                 .setView(sv)
@@ -3292,20 +3419,27 @@ public class ShabramantOwnerAdminHelper {
                     ShabramantCommunityCoreHelper.putSafe(updated, "phone", etPhone.getText().toString().trim());
                     ShabramantCommunityCoreHelper.putSafe(updated, "bio", etBio.getText().toString().trim());
                     ShabramantCommunityCoreHelper.putSafe(updated, "adminNote", etAdminNote.getText().toString().trim());
+                    ShabramantCommunityCoreHelper.putSafe(updated, "verifiedMember", cbVerified.isChecked());
+                    ShabramantCommunityCoreHelper.putSafe(updated, "verificationRequested",
+                            cbVerified.isChecked() ? false : baseProfile[0].optBoolean("verificationRequested", false));
                     ShabramantCommunityCoreHelper.putSafe(updated, "blocked", cbBlocked.isChecked());
                     ShabramantCommunityCoreHelper.putSafe(updated, "bloodType",
                             baseProfile[0].optString("bloodType", "غير محدد"));
                     ShabramantCommunityCoreHelper.putSafe(updated, "coverIdx",
                             baseProfile[0].optInt("coverIdx", 0));
+                    ShabramantCommunityCoreHelper.putSafe(updated, "coverPhotoUrl",
+                            baseProfile[0].optString("coverPhotoUrl"));
                     ShabramantCommunityCoreHelper.putSafe(updated, "photoUrl",
                             ShabramantModelsAndUtils.firstNonEmpty(baseProfile[0].optString("photoUrl"), u.photoUrl));
                     ShabramantCommunityCoreHelper.putSafe(updated, "updatedAtMs", System.currentTimeMillis());
 
+                    cachedUserProfilesMap.put(u.uid, updated);
                     ShabramantCommunityCoreHelper.upsertDocInCloud(
                             ShabramantSocialProfileHelper.COL_USER_PROFILES, u.uid, updated);
                     toast(cbBlocked.isChecked()
                             ? "تم تحديث الملف وتجميد الحساب بنجاح ✓"
-                            : "تم حفظ تعديلات ملف المستخدم بنجاح ✓");
+                            : (cbVerified.isChecked() ? "تم حفظ الملف وتوثيق الحساب بنجاح ✓" : "تم حفظ تعديلات ملف المستخدم بنجاح ✓"));
+                    renderFilteredAdminUsers();
                 })
                 .create();
         dlg.show();
@@ -3329,6 +3463,7 @@ public class ShabramantOwnerAdminHelper {
                         etPhone.setText(loaded.optString("phone"));
                         etBio.setText(loaded.optString("bio"));
                         etAdminNote.setText(loaded.optString("adminNote"));
+                        cbVerified.setChecked(loaded.optBoolean("verifiedMember", false));
                         cbBlocked.setChecked(loaded.optBoolean("blocked", false));
                     });
         } catch (Throwable ignored) {}

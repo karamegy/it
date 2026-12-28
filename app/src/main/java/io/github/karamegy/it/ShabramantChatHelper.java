@@ -392,13 +392,26 @@ public final class ShabramantChatHelper {
                 MaterialButton bLock = ShabramantModelsAndUtils.createActionButton(
                         activity,
                         r.locked ? "فك التجميد" : "تجميد المحادثة",
-                        r.locked ? "#DCFCE7" : "#FEE2E2",
-                        r.locked ? "#166534" : "#991B1B");
+                        r.locked ? "#DCFCE7" : "#FEF3C7",
+                        r.locked ? "#166534" : "#92400E");
                 bLock.setOnClickListener(v -> toggleRoomLock(r, () -> {
                     parentSheet.dismiss();
                     showAdminChatsModerationDialog();
                 }));
                 row.addView(bLock);
+
+                MaterialButton bDelRoom = ShabramantModelsAndUtils.createActionButton(
+                        activity, "حذف المحادثة 🗑️", "#FEE2E2", "#991B1B");
+                bDelRoom.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setTitle("حذف المحادثة نهائياً")
+                        .setMessage("هل تريد حذف محادثة «" + heading + "» نهائياً؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف نهائي", (d, w) -> deleteRoomAsAdmin(r, () -> {
+                            parentSheet.dismiss();
+                            showAdminChatsModerationDialog();
+                        }))
+                        .show());
+                row.addView(bDelRoom);
                 inner.addView(row);
             } else {
                 card.setOnClickListener(v -> {
@@ -700,16 +713,25 @@ public final class ShabramantChatHelper {
             tvTs.setPadding(0, dp(3), 0, 0);
             bubble.addView(tvTs);
 
-            if (adminMode) {
-                bubble.setOnLongClickListener(v -> {
-                    new AlertDialog.Builder(activity)
-                            .setTitle("حذف رسالة مخالفة")
-                            .setMessage("هل تريد حذف هذه الرسالة من المحادثة؟")
-                            .setNegativeButton("إلغاء", null)
-                            .setPositiveButton("حذف", (d, w) -> deleteMessageAsAdmin(chatId, m.id))
-                            .show();
-                    return true;
-                });
+            boolean canDelMsg = adminMode || callbacks.isAdmin();
+            if (canDelMsg) {
+                TextView tvDelMsg = makeText("حذف 🗑️", 10.5f, true,
+                        isMine ? Color.parseColor("#FECACA") : Color.parseColor("#B91C1C"));
+                tvDelMsg.setPadding(0, dp(4), 0, 0);
+                tvDelMsg.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setTitle("حذف رسالة")
+                        .setMessage("هل تريد حذف هذه الرسالة نهائياً من المحادثة؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف", (d, w) -> {
+                            deleteMessageAsAdmin(chatId, m.id);
+                            List<ChatMsg> remaining = new ArrayList<>();
+                            for (ChatMsg item : msgs) {
+                                if (!item.id.equals(m.id)) remaining.add(item);
+                            }
+                            renderMessages(msgBox, msgScroll, remaining, myUid, adminMode, chatId);
+                        })
+                        .show());
+                bubble.addView(tvDelMsg);
             }
 
             wrap.addView(bubble, new LinearLayout.LayoutParams(
@@ -734,6 +756,42 @@ public final class ShabramantChatHelper {
         } catch (Throwable ignored) {
         }
         toast(nextLock ? "تم تجميد المحادثة بنجاح ✓" : "تم فك تجميد المحادثة ✓");
+        onDone.run();
+    }
+
+    private void deleteRoomAsAdmin(@NonNull ChatRoom r, @NonNull Runnable onDone) {
+        List<ChatRoom> all = readAllLocalRooms();
+        JSONArray arr = new JSONArray();
+        for (ChatRoom item : all) {
+            if (item.chatId.equals(r.chatId)) continue;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("chatId", item.chatId);
+                o.put("serviceId", item.serviceId);
+                o.put("serviceName", item.serviceName);
+                o.put("buyerUid", item.buyerUid);
+                o.put("buyerName", item.buyerName);
+                o.put("sellerUid", item.sellerUid);
+                o.put("sellerName", item.sellerName);
+                o.put("lastMessage", item.lastMessage);
+                o.put("updatedAtMs", item.updatedAtMs);
+                o.put("locked", item.locked);
+                arr.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        prefs.edit()
+                .putString("rooms_index", arr.toString())
+                .remove("msgs_" + r.chatId)
+                .apply();
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection(COL_CHATS)
+                    .document(r.chatId)
+                    .delete();
+        } catch (Throwable ignored) {
+        }
+        toast("تم حذف المحادثة بنجاح ✓");
         onDone.run();
     }
 

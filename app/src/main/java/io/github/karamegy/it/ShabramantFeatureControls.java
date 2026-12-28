@@ -33,6 +33,7 @@ public final class ShabramantFeatureControls {
     public static final String FLAG_EDU_HUB = "enable_edu_hub";
     public static final String FLAG_CARPOOL_RIDES = "enable_carpool_rides";
     public static final String FLAG_PUBLIC_GROUP = "enable_public_group";
+    public static final String FLAG_VERIFIED_ONLY_PUBLISH = "require_verified_publish";
 
     public static final String UTIL_ELECTRICITY = "util_electricity";
     public static final String UTIL_WATER = "util_water";
@@ -46,6 +47,7 @@ public final class ShabramantFeatureControls {
     public static final String BROADCAST_STYLE = "broadcast_style"; // emerald | amber | crimson | royal
 
     public static final String[][] FEATURE_TOGGLES = {
+            {FLAG_VERIFIED_ONLY_PUBLISH, "قصر النشر على الأشخاص الموثّقين فقط ✓", "منع أي عضو غير موثّق من النشر أو التعليق أو رفع الصور في التطبيق"},
             {FLAG_PRIVATE_CHAT, "الشات الخاص بين المشتري والبائع", "تفعيل أو إيقاف المحادثات الخاصة داخل البروفايل"},
             {FLAG_PUBLIC_GROUP, "الجروب العام وحالات أهالي شبرامنت", "منشورات وصور وحالات ومشاركة المنتجات في الجروب العام"},
             {FLAG_FLASH_DEALS, "ستوري عروض اليوم (24 ساعة)", "شريط العروض السريعة في واجهة التطبيق"},
