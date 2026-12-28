@@ -332,11 +332,16 @@ public final class ShabramantCommerceHelper {
     }
 
     public void openFlashDealSubmitForm(boolean asAdmin) {
-        if (!asAdmin && !callbacks.isSignedInWithGoogle()) {
-            callbacks.onRequireGoogleSignIn(() -> openFlashDealSubmitForm(false));
+        if (asAdmin) {
+            dynamicHelper.openAdFormForBusiness("", "", "", "", "", true);
             return;
         }
-        dynamicHelper.openAdFormForBusiness("", "", "", "", "", asAdmin);
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity,
+                callbacks.isSignedInWithGoogle(),
+                callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> dynamicHelper.openAdFormForBusiness("", "", "", "", "", false));
     }
 
     // ==================== 2) كوبونات خصم شبرامنت الرقمية (QR Coupon) ====================
@@ -354,8 +359,22 @@ public final class ShabramantCommerceHelper {
         box.setPadding(dp(16), dp(4), dp(16), dp(18));
 
         List<ShabramantDynamicHelper.SectionItem> list = new ArrayList<>(cachedCoupons);
-        // إضافة كوبونات محلية محفوظة إن لم تُنشر بعد على السيرفر
-        list.addAll(readLocalCoupons());
+        java.util.Set<String> seenKeys = new java.util.HashSet<>();
+        for (ShabramantDynamicHelper.SectionItem existing : list) {
+            if (existing != null) {
+                if (existing.id != null && !existing.id.isEmpty()) seenKeys.add(existing.id);
+                if (existing.title != null && !existing.title.isEmpty()) seenKeys.add(existing.title.trim());
+            }
+        }
+        // إضافة كوبونات محلية محفوظة إن لم تُنشر بعد على السيرفر بدون تكرار
+        for (ShabramantDynamicHelper.SectionItem local : readLocalCoupons()) {
+            if (local == null) continue;
+            boolean dup = (local.id != null && !local.id.isEmpty() && seenKeys.contains(local.id))
+                    || (local.title != null && !local.title.isEmpty() && seenKeys.contains(local.title.trim()));
+            if (!dup) {
+                list.add(local);
+            }
+        }
 
         BottomSheetDialog[] ref = new BottomSheetDialog[1];
 

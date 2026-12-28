@@ -171,6 +171,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private ShabramantCommunityCoreHelper communityCoreHelper;
     private ShabramantCommunityServicesHelper communityServicesHelper;
     private ShabramantSocialProfileHelper socialProfileHelper;
+    private ShabramantKaramAiHelper karamAiHelper;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private SharedPreferences prefs;
@@ -433,6 +434,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri == null) return;
+                if (karamAiHelper != null && karamAiHelper.isWaitingForPhoto()) {
+                    karamAiHelper.handlePickedPhotoUri(uri);
+                    return;
+                }
                 if (socialProfileHelper != null && socialProfileHelper.handlePickedImage(uri)) {
                     return;
                 }
@@ -1178,6 +1183,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             @Override public void onOpenPublicGroupModule() {
                 if (socialProfileHelper != null) socialProfileHelper.showPublicGroupSheet();
             }
+            @Override public void onOpenKaramAiModule() {
+                if (karamAiHelper != null) karamAiHelper.showKaramAiSheet();
+            }
             @Override public void onOpenLostFoundModule() {
                 if (communityServicesHelper != null) communityServicesHelper.showLostFoundMapSheet();
             }
@@ -1275,6 +1283,29 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 imagePickerLauncher.launch("image/*");
             }
         });
+
+        karamAiHelper = new ShabramantKaramAiHelper(this, new ShabramantKaramAiHelper.Callbacks() {
+            @Override public boolean isAdmin() { return isAdminUser(auth.getCurrentUser()); }
+            @Override public void onSendBackendRequest(@NonNull JSONObject payload, boolean requireToken,
+                                                       @NonNull ShabramantModelsAndUtils.BackendCallback callback) {
+                sendBackendRequest(payload, requireToken, callback);
+            }
+            @Override public void onRequestPhotoPick() {
+                if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
+                if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
+                imagePickerLauncher.launch("image/*");
+            }
+            @Override public void onSpeakText(@NonNull String text) {
+                if (tts != null) {
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karam_ai_tts");
+                }
+            }
+            @Override public void onStopSpeaking() {
+                if (tts != null) tts.stop();
+            }
+        });
     }
 
     private void openCommunityPrivateChat(@NonNull String roomKey, @NonNull String targetUid, @NonNull String title) {
@@ -1289,6 +1320,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void openCommunityModuleByKey(@NonNull String key) {
         switch (key) {
+            case "karam_ai":
+                if (karamAiHelper != null) karamAiHelper.showKaramAiSheet();
+                break;
             case "public_group":
                 if (socialProfileHelper != null) socialProfileHelper.showPublicGroupSheet();
                 break;
@@ -2225,6 +2259,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding.btnFeatCommunityHub.setOnClickListener(v -> {
             closeDrawerIfOpen();
             openCommunityModuleByKey("hub");
+        });
+        binding.btnFeatKaramAi.setOnClickListener(v -> {
+            closeDrawerIfOpen();
+            openCommunityModuleByKey("karam_ai");
         });
         binding.btnFeatPublicGroup.setOnClickListener(v -> {
             closeDrawerIfOpen();
@@ -5245,39 +5283,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     @NonNull
     private String inferScreenFromNotificationType(@NonNull String type) {
-        if (type.startsWith("admin") || "new_business".equals(type) || "pending_review".equals(type)) {
-            return "admin_pending";
-        }
-        if ("citizen_report".equals(type) || "report".equals(type)) {
-            return "admin_reports";
-        }
-        if (type.startsWith("business") || "approved".equals(type) || "rejected".equals(type) || "verified".equals(type)) {
-            return "my_business";
-        }
-        if ("city_alert".equals(type) || "alert".equals(type)) {
-            return "alerts";
-        }
-        if ("market_price".equals(type) || "price".equals(type)) {
-            return "market_prices";
-        }
-        if ("blood_request".equals(type) || "blood".equals(type)) {
-            return "blood_requests";
-        }
-        return "home";
+        return ShabramantDeepLinkHelper.inferScreenFromNotificationType(type);
     }
 
     @NonNull
     private String readIntentExtra(@NonNull Bundle extras, @NonNull String... keys) {
-        for (String key : keys) {
-            if (key == null || !extras.containsKey(key)) continue;
-            Object raw = extras.get(key);
-            if (raw == null) continue;
-            String val = String.valueOf(raw).trim();
-            if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) {
-                return val;
-            }
-        }
-        return "";
+        return ShabramantDeepLinkHelper.readIntentExtra(extras, keys);
     }
 
     // ==================== روابط المشاركة العميقة (App Links / Deep Links) ====================
@@ -5285,43 +5296,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void handleDeepLinkIntent(Intent intent) {
         if (intent == null || isFinishing() || isDestroyed()) return;
         if (intent.getBooleanExtra(EXTRA_DEEPLINK_HANDLED, false)) return;
-        Uri data = intent.getData();
-        if (data == null) return;
-
-        String scheme = data.getScheme() == null ? "" : data.getScheme().toLowerCase(Locale.ROOT);
-        String host = data.getHost() == null ? "" : data.getHost().toLowerCase(Locale.ROOT);
-        String path = data.getPath() == null ? "" : data.getPath();
-
-        boolean isWebAppLink = ("https".equals(scheme) || "http".equals(scheme))
-                && "karamegy.github.io".equals(host)
-                && (path.startsWith("/it/share") || path.startsWith("/it/s"));
-        boolean isCustomScheme = "shabramantlive".equals(scheme);
-        if (!isWebAppLink && !isCustomScheme) return;
+        ShabramantDeepLinkHelper.ParsedLink parsed = ShabramantDeepLinkHelper.parseDeepLinkUri(intent.getData());
+        if (!parsed.valid) return;
 
         intent.putExtra(EXTRA_DEEPLINK_HANDLED, true);
 
-        String serviceId = data.getQueryParameter("id");
-        String reportId = data.getQueryParameter("report");
-        String category = data.getQueryParameter("category");
-
-        if (serviceId == null) serviceId = "";
-        if (reportId == null) reportId = "";
-        if (category == null) category = "";
-
-        if (serviceId.isEmpty() && reportId.isEmpty()) {
-            List<String> segs = data.getPathSegments();
-            if (isWebAppLink && segs != null && segs.size() >= 3 && "s".equals(segs.get(1))) {
-                serviceId = segs.get(2);
-            } else if (isCustomScheme && segs != null && !segs.isEmpty()) {
-                if ("report".equals(host)) {
-                    reportId = segs.get(0);
-                } else if ("service".equals(host) || "business".equals(host)) {
-                    serviceId = segs.get(0);
-                } else if ("category".equals(host)) {
-                    category = segs.get(0);
-                }
-            }
-        }
+        String serviceId = parsed.serviceId;
+        String reportId = parsed.reportId;
+        String category = parsed.category;
 
         final String finalServiceId = serviceId.trim();
         final String finalReportId = reportId.trim();

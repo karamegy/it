@@ -458,7 +458,10 @@ public final class ShabramantSocialProfileHelper {
         MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "👍 تفاعل", "#FFF1F2", "#BE123C");
         Runnable syncStoryBtn = () -> applyReactionButtonStyle(bLike, st, ShabramantCommunityCoreHelper.currentUid(), stNight);
         syncStoryBtn.run();
-        bLike.setOnClickListener(v -> openReactionPickerGuarded(COL_GROUP_STORIES, id, st, syncStoryBtn));
+        bLike.setOnClickListener(v -> openReactionPickerGuarded(COL_GROUP_STORIES, id, st, () -> {
+            syncStoryBtn.run();
+            if (onModified != null) onModified.run();
+        }));
         acts.addView(bLike);
 
         AlertDialog.Builder bld = new AlertDialog.Builder(activity)
@@ -1950,10 +1953,16 @@ public final class ShabramantSocialProfileHelper {
 
         // رفع صورة غلاف البروفايل من المعرض
         f.addView(ShabramantCommunityCoreHelper.createFieldLabel(activity, "صورة غلاف البروفايل (اختياري — من المعرض):"));
-        PhotoPickerBlock pbCover = ShabramantCommunityCoreHelper.createPhotoPickerBlock(activity, () -> {
-            waitingForSocialPhoto = true;
-            callbacks.onRequestPhotoPick();
-        });
+        PhotoPickerBlock pbCover = ShabramantCommunityCoreHelper.createPhotoPickerBlock(activity, () ->
+                ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                        activity,
+                        callbacks.isSignedInWithGoogle(),
+                        callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> {
+                            waitingForSocialPhoto = true;
+                            callbacks.onRequestPhotoPick();
+                        }));
         pbCover.btnPick.setText("اختر صورة غلاف من المعرض 📷");
         pendingPhotoUrlInput = pbCover.etUrl;
         pendingPhotoPreview = pbCover.ivPreview;

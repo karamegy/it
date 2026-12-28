@@ -1263,17 +1263,22 @@ public class ShabramantSheetsHelper {
                         } catch (Exception ignored) {}
                     }
                     communityPrefs().edit().putString("reviews_" + serviceId, arr.toString()).apply();
-                    // حذف من Firestore
+                    // حذف من Firestore مع انتظار الاكتمال قبل تحديث القائمة
                     try {
                         FirebaseFirestore.getInstance()
                                 .collection("services")
                                 .document(serviceId)
                                 .collection("reviews")
                                 .document(rev.uid)
-                                .delete();
-                    } catch (Throwable ignored) {}
-                    Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
-                    onDeleted.run();
+                                .delete()
+                                .addOnCompleteListener(t -> {
+                                    Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
+                                    onDeleted.run();
+                                });
+                    } catch (Throwable ignored) {
+                        Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
+                        onDeleted.run();
+                    }
                 })
                 .show();
     }

@@ -477,12 +477,17 @@ public class ShabramantDynamicHelper {
     }
 
     public void openAdFormForBusiness(String bizName, String phone, String whatsapp, String address, String coverUrl, boolean asAdmin) {
-        if (!asAdmin && !isSignedInWithGoogle()) {
-            callbacks.onRequestGoogleSignIn(() -> openAdFormForBusiness(bizName, phone, whatsapp, address, coverUrl, false));
+        Runnable open = () -> showSponsoredAdFormDialog(bizName, phone, whatsapp, address, coverUrl, asAdmin);
+        if (asAdmin) {
+            ensureAdsSectionRegistered(open);
             return;
         }
-        Runnable open = () -> showSponsoredAdFormDialog(bizName, phone, whatsapp, address, coverUrl, asAdmin);
-        if (asAdmin) ensureAdsSectionRegistered(open); else open.run();
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity,
+                isSignedInWithGoogle(),
+                callbacks.isLocalAdmin(),
+                callbacks::onRequestGoogleSignIn,
+                open);
     }
 
     private void showSponsoredAdFormDialog(String bizName, String phone, String whatsapp, String address, String coverUrl, boolean asAdmin) {
@@ -2426,10 +2431,15 @@ public class ShabramantDynamicHelper {
     }
 
     private void showSubmitSectionItemDialog(@NonNull CategoryEntry section) {
-        if (!section.allowAnonSubmit && !isSignedInWithGoogle()) {
-            callbacks.onRequestGoogleSignIn(() -> showSubmitSectionItemDialog(section));
-            return;
-        }
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity,
+                isSignedInWithGoogle(),
+                callbacks.isLocalAdmin(),
+                callbacks::onRequestGoogleSignIn,
+                () -> showSubmitSectionItemDialogInternal(section));
+    }
+
+    private void showSubmitSectionItemDialogInternal(@NonNull CategoryEntry section) {
         ScrollView scroll = new ScrollView(activity);
         LinearLayout form = paddedVerticalLayout(20, 12);
         scroll.addView(form);

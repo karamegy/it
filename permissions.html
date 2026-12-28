@@ -208,14 +208,27 @@
 
     <div class="perm-card">
       <div class="perm-header">
-        <span class="perm-title">🖼️ الصور والوسائط</span>
-        <span class="tag tag-optional">اختياري — عند رفع صورة</span>
+        <span class="perm-title">🔔 الإشعارات والتنبيهات</span>
+        <span class="tag tag-optional">اختياري — أندرويد 13+</span>
       </div>
       <p style="margin: 4px 0;">
-        الإذن التقني: <code>READ_MEDIA_IMAGES</code> (أو منتقي الصور الآمن بالنظام)
+        الإذن التقني: <code>POST_NOTIFICATIONS</code>
       </p>
       <p style="margin: 6px 0 0;">
-        <strong>سبب الاستخدام:</strong> يُستخدم فقط عندما يختار صاحب النشاط التجاري رفع صورة شعار أو غلاف لمحله. لا يصل التطبيق إلى باقي صور جهازك أو ملفاتك الشخصية.
+        <strong>سبب الاستخدام:</strong> يُستخدم لإرسال تنبيهات البلاغات العاجلة، عروض المحلات، وردود الشات الخاص وحالة طلباتك. يمكنك إيقافه في أي وقت من إعدادات الهاتف.
+      </p>
+    </div>
+
+    <div class="perm-card">
+      <div class="perm-header">
+        <span class="perm-title">🖼️ الصور والوسائط</span>
+        <span class="tag tag-optional">اختياري — منتقي النظام الآمن فقط</span>
+      </div>
+      <p style="margin: 4px 0;">
+        الآلية التقنية: <code>Android System Photo Picker</code> (لا يطلب التطبيق إذن <code>READ_MEDIA_IMAGES</code>)
+      </p>
+      <p style="margin: 6px 0 0;">
+        <strong>سبب الاستخدام:</strong> يُستخدم فقط عندما تختار صورة محددة لرفعها (شعار/غلاف نشاط، منشور، أو تحليل صورة في كرم AI). لا يصل التطبيق إلى باقي صور جهازك أو ملفاتك الشخصية.
       </p>
     </div>
 
@@ -292,14 +305,27 @@
 
       <div class="perm-card">
         <div class="perm-header">
-          <span class="perm-title">🖼️ Photos &amp; Media</span>
-          <span class="tag tag-optional">Optional — Upload Only</span>
+          <span class="perm-title">🔔 Notifications</span>
+          <span class="tag tag-optional">Optional — Android 13+</span>
         </div>
         <p style="margin: 4px 0;">
-          Permission: <code>READ_MEDIA_IMAGES</code> (or Android System Photo Picker)
+          Permission: <code>POST_NOTIFICATIONS</code>
         </p>
         <p style="margin: 6px 0 0;">
-          <strong>Purpose:</strong> Used solely when a business owner selects a logo or cover photo to upload for their listing. The app does not scan or access other personal photos.
+          <strong>Purpose:</strong> Used to deliver urgent local alerts, business offers, private chat replies, and request status updates. Can be disabled anytime in system settings.
+        </p>
+      </div>
+
+      <div class="perm-card">
+        <div class="perm-header">
+          <span class="perm-title">🖼️ Photos &amp; Media</span>
+          <span class="tag tag-optional">Optional — System Photo Picker Only</span>
+        </div>
+        <p style="margin: 4px 0;">
+          Mechanism: <code>Android System Photo Picker</code> (does NOT request <code>READ_MEDIA_IMAGES</code>)
+        </p>
+        <p style="margin: 6px 0 0;">
+          <strong>Purpose:</strong> Used solely when you explicitly pick an image to upload (business logo/cover, community post, or Karam AI image analysis). The app never scans or accesses other personal photos.
         </p>
       </div>
 

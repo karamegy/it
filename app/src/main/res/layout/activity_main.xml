@@ -1103,6 +1103,11 @@
                             android:text="المجتمع الخدمي ★" />
 
                         <com.google.android.material.chip.Chip
+                            android:id="@+id/btn_feat_karam_ai"
+                            style="@style/CitySuperFeatureChip"
+                            android:text="كرم AI الذكي ✦" />
+
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/btn_feat_public_group"
                             style="@style/CitySuperFeatureChip"
                             android:text="الجروب العام والحالات" />

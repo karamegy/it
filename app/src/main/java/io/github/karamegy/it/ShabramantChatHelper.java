@@ -562,9 +562,15 @@ public final class ShabramantChatHelper {
         final List<ChatMsg> localMsgs = readLocalMessages(room.chatId);
         renderMessages(msgBox, msgScroll, localMsgs, myUid, openedAsAdmin, room.chatId);
 
+        final boolean[] liveLocked = {room.locked};
+
         btnSend.setOnClickListener(v -> {
             String text = etMsg.getText().toString().trim();
-            if (text.isEmpty() || room.locked) return;
+            if (text.isEmpty()) return;
+            if (liveLocked[0]) {
+                toast("هذه المحادثة مجمّدة حالياً من الإدارة.");
+                return;
+            }
             etMsg.setText("");
 
             long now = System.currentTimeMillis();
@@ -575,11 +581,11 @@ public final class ShabramantChatHelper {
             ChatRoom updatedRoom = new ChatRoom(
                     room.chatId, room.serviceId, room.serviceName,
                     room.buyerUid, room.buyerName, room.sellerUid, room.sellerName,
-                    text, now, room.locked);
+                    text, now, liveLocked[0]);
             saveLocalRoom(updatedRoom);
             renderMessages(msgBox, msgScroll, localMsgs, myUid, openedAsAdmin, room.chatId);
 
-            // حفظ الغرفة والرسالة في Firestore للتزامن اللحظي بين المشتري والبائع
+            // حفظ الغرفة والرسالة في Firestore بدمج آمن دون مسح حالة التجميد locked
             try {
                 FirebaseFirestore db = FirebaseFirestore.getInstance();
                 Map<String, Object> roomData = new HashMap<>();
@@ -593,9 +599,9 @@ public final class ShabramantChatHelper {
                 roomData.put("participants", Arrays.asList(room.buyerUid, room.sellerUid));
                 roomData.put("lastMessage", text);
                 roomData.put("updatedAtMs", now);
-                roomData.put("locked", room.locked);
 
-                db.collection(COL_CHATS).document(room.chatId).set(roomData);
+                db.collection(COL_CHATS).document(room.chatId)
+                        .set(roomData, com.google.firebase.firestore.SetOptions.merge());
 
                 Map<String, Object> msgData = new HashMap<>();
                 msgData.put("senderUid", myUid);
@@ -608,7 +614,7 @@ public final class ShabramantChatHelper {
             }
         });
 
-        final ListenerRegistration[] regHolder = new ListenerRegistration[1];
+        final ListenerRegistration[] regHolder = new ListenerRegistration[2];
         try {
             regHolder[0] = FirebaseFirestore.getInstance()
                     .collection(COL_CHATS)
@@ -630,20 +636,35 @@ public final class ShabramantChatHelper {
                                     txt,
                                     ts != null ? ts : 0L));
                         }
-                        if (!liveList.isEmpty()) {
+                        if (!liveList.isEmpty() || !snap.getMetadata().isFromCache()) {
                             localMsgs.clear();
                             localMsgs.addAll(liveList);
                             saveLocalMessages(room.chatId, liveList);
                             renderMessages(msgBox, msgScroll, liveList, myUid, openedAsAdmin, room.chatId);
                         }
                     });
+            regHolder[1] = FirebaseFirestore.getInstance()
+                    .collection(COL_CHATS)
+                    .document(room.chatId)
+                    .addSnapshotListener((doc, err) -> {
+                        if (!isAlive() || !sheet.isShowing() || doc == null || !doc.exists()) return;
+                        Boolean lk = doc.getBoolean("locked");
+                        if (lk != null) {
+                            liveLocked[0] = lk;
+                            etMsg.setEnabled(!lk);
+                            btnSend.setEnabled(!lk);
+                            if (lk) etMsg.setHint("هذه المحادثة مجمّدة من الإدارة");
+                        }
+                    });
         } catch (Throwable ignored) {
         }
 
         sheet.setOnDismissListener(d -> {
-            if (regHolder[0] != null) {
-                try { regHolder[0].remove(); } catch (Throwable ignored) {}
-                regHolder[0] = null;
+            for (int i = 0; i < regHolder.length; i++) {
+                if (regHolder[i] != null) {
+                    try { regHolder[i].remove(); } catch (Throwable ignored) {}
+                    regHolder[i] = null;
+                }
             }
         });
 
@@ -724,11 +745,8 @@ public final class ShabramantChatHelper {
                         .setNegativeButton("إلغاء", null)
                         .setPositiveButton("حذف", (d, w) -> {
                             deleteMessageAsAdmin(chatId, m.id);
-                            List<ChatMsg> remaining = new ArrayList<>();
-                            for (ChatMsg item : msgs) {
-                                if (!item.id.equals(m.id)) remaining.add(item);
-                            }
-                            renderMessages(msgBox, msgScroll, remaining, myUid, adminMode, chatId);
+                            msgs.removeIf(item -> item.id.equals(m.id));
+                            renderMessages(msgBox, msgScroll, msgs, myUid, adminMode, chatId);
                         })
                         .show());
                 bubble.addView(tvDelMsg);
@@ -785,13 +803,21 @@ public final class ShabramantChatHelper {
                 .remove("msgs_" + r.chatId)
                 .apply();
         try {
-            FirebaseFirestore.getInstance()
-                    .collection(COL_CHATS)
-                    .document(r.chatId)
-                    .delete();
+            FirebaseFirestore db = FirebaseFirestore.getInstance();
+            db.collection(COL_CHATS).document(r.chatId).collection(SUB_MESSAGES)
+                    .get()
+                    .addOnSuccessListener(snap -> {
+                        if (snap != null) {
+                            for (DocumentSnapshot doc : snap.getDocuments()) {
+                                doc.getReference().delete();
+                            }
+                        }
+                        db.collection(COL_CHATS).document(r.chatId).delete();
+                    })
+                    .addOnFailureListener(e -> db.collection(COL_CHATS).document(r.chatId).delete());
         } catch (Throwable ignored) {
         }
-        toast("تم حذف المحادثة بنجاح ✓");
+        toast("تم حذف المحادثة ورسائلها نهائياً ✓");
         onDone.run();
     }
 

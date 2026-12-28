@@ -7,8 +7,8 @@ on:
 
 env:
   APP_PACKAGE: io.github.karamegy.it
-  VERSION_CODE: '8015'
-  VERSION_NAME: '8.0.1.5'
+  VERSION_CODE: '8016'
+  VERSION_NAME: '8.0.1.6'
   MIN_SDK: '24'
   COMPILE_SDK: '36'
   TARGET_SDK: '36'
@@ -246,6 +246,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_MAPS_API_KEY: ${{ secrets.API_KEY }}
         run: |
+          if [ -z "${ORG_GRADLE_PROJECT_MAPS_API_KEY:-}" ]; then
+            echo "::error::السر API_KEY (مفتاح خرائط جوجل) ناقص أو فارغ في GitHub Secrets!"
+            exit 1
+          fi
           set +e
           mkdir -p app/src/main/java/io/github/karamegy/it
           if [ -d "app/src/main/java/com/shabramant/live" ]; then

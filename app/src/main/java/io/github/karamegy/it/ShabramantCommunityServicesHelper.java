@@ -1847,8 +1847,13 @@ public final class ShabramantCommunityServicesHelper {
                 .setPositiveButton("حفظ التعديلات ✓", (d, w) -> {
                     String newTitle = etTitle.getText().toString().trim();
                     String newBody = etBody.getText().toString().trim();
-                    if (!newTitle.isEmpty()) ShabramantCommunityCoreHelper.putSafe(o, titleKey, newTitle);
-                    ShabramantCommunityCoreHelper.putSafe(o, bodyKey, newBody);
+                    if (titleKey.equals(bodyKey)) {
+                        String combined = !newBody.isEmpty() ? newBody : newTitle;
+                        ShabramantCommunityCoreHelper.putSafe(o, titleKey, combined);
+                    } else {
+                        if (!newTitle.isEmpty()) ShabramantCommunityCoreHelper.putSafe(o, titleKey, newTitle);
+                        ShabramantCommunityCoreHelper.putSafe(o, bodyKey, newBody);
+                    }
                     if (ShabramantSocialProfileHelper.COL_PUBLIC_GROUP.equals(col) && !newBody.isEmpty()) {
                         ShabramantCommunityCoreHelper.putSafe(o, "text", newBody);
                     }

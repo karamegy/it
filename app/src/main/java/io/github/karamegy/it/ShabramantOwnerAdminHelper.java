@@ -1740,6 +1740,10 @@ public class ShabramantOwnerAdminHelper {
                         R.drawable.ic_call, "#DC2626", this::showQuickEmergencyAndAlertsChooser),
                 new ExecTile("إعدادات التطبيق و Gemini", "الموديل • الأقسام • الفئات",
                         R.drawable.ic_admin_control, "#475569", () -> {
+                    if (!callbacks.hasAdminPermission("config")) {
+                        toast("هذه الصلاحية مخصصة للمدير العام أو مشرف الإعدادات فقط.");
+                        return;
+                    }
                     activeAdminTab = "config";
                     renderAdminTabsAndControls();
                     renderAdminConfigHubTab();
@@ -3400,6 +3404,12 @@ public class ShabramantOwnerAdminHelper {
         JSONObject preCached = cachedUserProfilesMap.get(u.uid);
         if (preCached != null) {
             baseProfile[0] = preCached;
+            if (!preCached.optString("displayName").isEmpty()) etName.setText(preCached.optString("displayName"));
+            etProf.setText(preCached.optString("profession"));
+            etArea.setText(preCached.optString("neighborhood"));
+            etPhone.setText(preCached.optString("phone"));
+            etBio.setText(preCached.optString("bio"));
+            etAdminNote.setText(preCached.optString("adminNote"));
             cbVerified.setChecked(preCached.optBoolean("verifiedMember", false));
             cbBlocked.setChecked(preCached.optBoolean("blocked", false));
         }
@@ -3414,6 +3424,8 @@ public class ShabramantOwnerAdminHelper {
                     JSONObject updated = new JSONObject();
                     ShabramantCommunityCoreHelper.putSafe(updated, "uid", u.uid);
                     ShabramantCommunityCoreHelper.putSafe(updated, "displayName", name);
+                    String email = ShabramantModelsAndUtils.firstNonEmpty(baseProfile[0].optString("email"), u.email);
+                    if (!email.isEmpty()) ShabramantCommunityCoreHelper.putSafe(updated, "email", email);
                     ShabramantCommunityCoreHelper.putSafe(updated, "profession", etProf.getText().toString().trim());
                     ShabramantCommunityCoreHelper.putSafe(updated, "neighborhood", etArea.getText().toString().trim());
                     ShabramantCommunityCoreHelper.putSafe(updated, "phone", etPhone.getText().toString().trim());
@@ -3422,6 +3434,15 @@ public class ShabramantOwnerAdminHelper {
                     ShabramantCommunityCoreHelper.putSafe(updated, "verifiedMember", cbVerified.isChecked());
                     ShabramantCommunityCoreHelper.putSafe(updated, "verificationRequested",
                             cbVerified.isChecked() ? false : baseProfile[0].optBoolean("verificationRequested", false));
+                    if (!baseProfile[0].optString("verificationPhone").isEmpty()) {
+                        ShabramantCommunityCoreHelper.putSafe(updated, "verificationPhone", baseProfile[0].optString("verificationPhone"));
+                    }
+                    if (!baseProfile[0].optString("verificationNote").isEmpty()) {
+                        ShabramantCommunityCoreHelper.putSafe(updated, "verificationNote", baseProfile[0].optString("verificationNote"));
+                    }
+                    if (baseProfile[0].optLong("verificationRequestedAtMs", 0L) > 0L) {
+                        ShabramantCommunityCoreHelper.putSafe(updated, "verificationRequestedAtMs", baseProfile[0].optLong("verificationRequestedAtMs", 0L));
+                    }
                     ShabramantCommunityCoreHelper.putSafe(updated, "blocked", cbBlocked.isChecked());
                     ShabramantCommunityCoreHelper.putSafe(updated, "bloodType",
                             baseProfile[0].optString("bloodType", "غير محدد"));

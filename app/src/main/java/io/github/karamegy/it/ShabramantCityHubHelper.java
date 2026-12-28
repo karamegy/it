@@ -514,27 +514,37 @@ public final class ShabramantCityHubHelper {
                         return;
                     }
                     String craft = crafts[Math.max(0, spCraft.getSelectedItemPosition())];
-                    JSONObject pl = new JSONObject();
-                    try {
-                        pl.put("action", "submit_item");
-                        pl.put("section", "city_reports");
-                        pl.put("type", "طلب صنايعي: " + craft);
-                        pl.put("title", "مطلوب " + craft + " في " + street);
-                        pl.put("details", issue + "\nالشارع: " + street);
-                        pl.put("body", issue);
-                        pl.put("location", street);
-                        pl.put("phone", phone);
-                    } catch (Exception ignored) {}
-                    dynamicHelper.postAction(pl, true, new ShabramantDynamicHelper.JsonCallback() {
-                        @Override public void onSuccess(@NonNull JSONObject json) {
-                            if (ref[0] != null) ref[0].dismiss();
-                            toast("تم إرسال طلب الـ " + craft + " بنجاح! سيتواصل معك أقرب فني ✓");
-                            callbacks.onOpenCategory("crafts");
-                        }
-                        @Override public void onError(@NonNull String message) {
-                            toast("تعذر إرسال الطلب: " + message);
-                        }
-                    });
+                    ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                            activity,
+                            com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
+                                    && !com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().isAnonymous(),
+                            callbacks.isAdmin(),
+                            afterLogin -> {
+                                toast("يرجى تسجيل الدخول بحساب Google أولاً لإرسال طلب صنايعي");
+                            },
+                            () -> {
+                                JSONObject pl = new JSONObject();
+                                try {
+                                    pl.put("action", "submit_item");
+                                    pl.put("section", "city_reports");
+                                    pl.put("type", "طلب صنايعي: " + craft);
+                                    pl.put("title", "مطلوب " + craft + " في " + street);
+                                    pl.put("details", issue + "\nالشارع: " + street);
+                                    pl.put("body", issue);
+                                    pl.put("location", street);
+                                    pl.put("phone", phone);
+                                } catch (Exception ignored) {}
+                                dynamicHelper.postAction(pl, true, new ShabramantDynamicHelper.JsonCallback() {
+                                    @Override public void onSuccess(@NonNull JSONObject json) {
+                                        if (ref[0] != null) ref[0].dismiss();
+                                        toast("تم إرسال طلب الـ " + craft + " بنجاح! سيتواصل معك أقرب فني ✓");
+                                        callbacks.onOpenCategory("crafts");
+                                    }
+                                    @Override public void onError(@NonNull String message) {
+                                        toast("تعذر إرسال الطلب: " + message);
+                                    }
+                                });
+                            });
                 });
     }
 

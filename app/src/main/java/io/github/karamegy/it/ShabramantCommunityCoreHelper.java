@@ -90,6 +90,7 @@ public final class ShabramantCommunityCoreHelper {
         void onOpenCarpoolModule();
         void onOpenAdminModeration();
         default void onOpenPublicGroupModule() {}
+        default void onOpenKaramAiModule() {}
     }
 
     static final String CACHE_PREFS = "shabramant_community_ecosystem_cache";
@@ -185,6 +186,9 @@ public final class ShabramantCommunityCoreHelper {
                 new ModuleTile(ShabramantFeatureControls.FLAG_PUBLIC_GROUP, "الجروب العام",
                         "الجروب العام والحالات", "تواصل عام، حالات 24س، ومشاركة المنتجات",
                         R.drawable.ic_public_group, "#0D9488", callbacks::onOpenPublicGroupModule),
+                new ModuleTile(ShabramantFeatureControls.FLAG_KARAM_AI, "كرم AI ✦",
+                        "مساعد كرم AI الذكي", "مرجع الطلاب وأصحاب الأنشطة وتوليد الصور",
+                        R.drawable.ic_karam_ai, "#6D28D9", callbacks::onOpenKaramAiModule),
                 new ModuleTile(ShabramantFeatureControls.FLAG_USED_MARKET, "سوق الجيران",
                         "سوق المستعمل والمقايضة", "بيع وتبديل بالصور والشات الخاص",
                         R.drawable.ic_market_swap, "#0F6E56", this::showUsedMarketSheet),
@@ -2214,7 +2218,6 @@ public final class ShabramantCommunityCoreHelper {
             Collections.synchronizedSet(new java.util.HashSet<>());
 
     public static void updateVerifiedBusinessOwners(@NonNull List<ShabramantModelsAndUtils.ServiceItem> services) {
-        VERIFIED_OWNER_UIDS.clear();
         for (ShabramantModelsAndUtils.ServiceItem s : services) {
             if (s != null && s.verified && "approved".equals(s.status) && !TextUtils.isEmpty(s.ownerUid)) {
                 VERIFIED_OWNER_UIDS.add(s.ownerUid);
@@ -2592,7 +2595,7 @@ public final class ShabramantCommunityCoreHelper {
                             if (o.optString("id").isEmpty()) putSafe(o, "id", d.getId());
                             loaded.add(o);
                         }
-                        if (!loaded.isEmpty()) {
+                        if (!loaded.isEmpty() || !snap.getMetadata().isFromCache()) {
                             saveCachedCollection(prefs, col, loaded);
                             cb.onLoaded(loaded);
                         }
@@ -2609,7 +2612,7 @@ public final class ShabramantCommunityCoreHelper {
             FirebaseFirestore.getInstance()
                     .collection(col)
                     .document(docId)
-                    .set(jsonToMap(obj));
+                    .set(jsonToMap(obj), com.google.firebase.firestore.SetOptions.merge());
         } catch (Throwable ignored) {}
     }
 
