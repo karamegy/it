@@ -2337,7 +2337,7 @@ public final class ShabramantCommunityCoreHelper {
         ScrollView sv = new ScrollView(act);
         LinearLayout form = new LinearLayout(act);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(act, 20), dp(act, 12), dp(act, 20), dp(8));
+        form.setPadding(dp(act, 20), dp(act, 12), dp(act, 20), dp(act, 8));
         sv.addView(form);
 
         FirebaseUser fu = FirebaseAuth.getInstance().getCurrentUser();
