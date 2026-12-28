@@ -1132,7 +1132,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             @Override
             public void onSpeakText(@NonNull String arabicText) {
                 if (ttsReady && tts != null) {
-                    tts.speak(arabicText, TextToSpeech.QUEUE_FLUSH, null, "shabramant_voice_action");
+                    String spoken = formatTextForTts(arabicText);
+                    if (!spoken.isEmpty()) {
+                        tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "shabramant_voice_action");
+                    }
                 }
             }
 
@@ -4351,13 +4354,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         || (secArr != null && secArr.length() > 0);
                 boolean hasCommunity = communityBundle.hasMatches();
 
-                // إذا لم يجد الدليل التجاري نتيجة ووجدنا نتائج حية في الـ 8 أقسام أو الجروب العام، نعرضها برد ذكي
-                if (places.isEmpty() && !hasExtras && hasCommunity
-                        && !communityBundle.syntheticReplyAr.isEmpty()) {
-                    reply = communityBundle.syntheticReplyAr;
-                } else if (hasCommunity && !communityBundle.syntheticReplyAr.isEmpty()
-                        && !reply.contains("مجتمع")) {
-                    reply = reply + "\n\n" + communityBundle.syntheticReplyAr;
+                // إذا لم يجد الدليل التجاري نتيجة ووجدنا نتائج حية في الـ 8 أقسام أو الجروب العام، نعرض ملخصاً مختصراً بدون تكرار البطاقات
+                if (places.isEmpty() && !hasExtras && hasCommunity) {
+                    reply = buildCompactCommunityNote(communityBundle.matches.size(), false);
+                } else if (hasCommunity && !reply.contains("أقسام مجتمع") && !reply.contains("أقسام المجتمع")) {
+                    reply = reply + "\n\n" + buildCompactCommunityNote(communityBundle.matches.size(), true);
                 }
 
                 appendHistory("user", cleanQuery);
@@ -4391,7 +4392,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     favoritesOnlyMode = false;
                     lastAssistantExtrasJson = null;
                     applyLocalFiltersAndRender();
-                    showAssistantReply(communityBundle.syntheticReplyAr, null,
+                    showAssistantReply(buildCompactCommunityNote(communityBundle.matches.size(), false), null,
                             "نتائج حية من أقسام المجتمع الـ 8 (" + communityBundle.matches.size() + ")");
                 } else {
                     showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
@@ -4446,12 +4447,61 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         binding.tvAssistantReply.setText(reply);
 
         if (ttsReady && tts != null) {
-            tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "shabramant_reply");
+            String spokenReply = formatTextForTts(reply);
+            if (!spokenReply.isEmpty()) {
+                tts.speak(spokenReply, TextToSpeech.QUEUE_FLUSH, null, "shabramant_reply");
+            }
         }
         if (target != null) {
             binding.motionRoot.transitionToStart();
             flyCameraTo(target, 17.5f, 55f, 20f);
         }
+    }
+
+    private String buildCompactCommunityNote(int count, boolean isAppend) {
+        String prefix = isAppend ? "ولقيتلك كمان " : "لقيتلك ";
+        if (count <= 1) {
+            return prefix + "نتيجة مطابقة في أقسام مجتمع شبرامنت والجروب العام بالأسفل.";
+        } else if (count == 2) {
+            return prefix + "نتيجتين مطابقتين في أقسام مجتمع شبرامنت والجروب العام بالأسفل.";
+        } else if (count <= 10) {
+            return prefix + count + " نتائج مطابقة في أقسام مجتمع شبرامنت والجروب العام بالأسفل.";
+        } else {
+            return prefix + count + " نتيجة مطابقة في أقسام مجتمع شبرامنت والجروب العام بالأسفل.";
+        }
+    }
+
+    private static String formatTextForTts(String text) {
+        if (text == null) return "";
+        String cleaned = text
+                .replace("•", " ")
+                .replace("✦", " ")
+                .replace("★", " ")
+                .replace("✓", " ")
+                .replaceAll("[\\r\\n]+", ". ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (cleaned.isEmpty()) return "";
+        // فصل أرقام التليفونات (من 8 إلى 13 رقم) بمسافات للنطق الصوتي رقم رقم بدون المساس بالأسعار
+        java.util.regex.Pattern phonePattern = java.util.regex.Pattern.compile(
+                "(?<![0-9\\u0660-\\u0669.,])[0-9\\u0660-\\u0669]{8,13}(?![0-9\\u0660-\\u0669.,])");
+        java.util.regex.Matcher matcher = phonePattern.matcher(cleaned);
+        StringBuffer sb = new StringBuffer();
+        while (matcher.find()) {
+            String rawPhone = matcher.group();
+            StringBuilder spaced = new StringBuilder();
+            for (int i = 0; i < rawPhone.length(); i++) {
+                char c = rawPhone.charAt(i);
+                if (c >= '\u0660' && c <= '\u0669') {
+                    c = (char) ('0' + (c - '\u0660'));
+                }
+                if (i > 0) spaced.append(' ');
+                spaced.append(c);
+            }
+            matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(spaced.toString()));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
     }
 
     // ==================== أدوات الموقع والاختصارات ====================
