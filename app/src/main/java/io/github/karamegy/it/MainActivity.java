@@ -4296,12 +4296,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             binding.tvStatus.setText("تم تنفيذ الأمر المباشر: " + cleanQuery);
             return;
         }
-        binding.tvStatus.setText("جاري سؤال Gemini في دليل شبرامنت وأقسام المجتمع الـ 8: " + cleanQuery);
+        binding.tvStatus.setText("جاري سؤال Gemini: " + cleanQuery);
         TransitionManager.beginDelayedTransition(binding.sheetCard, new AutoTransition());
         binding.cardAssistantReply.setVisibility(View.VISIBLE);
-        binding.tvAssistantReply.setText("جاري البحث في الدليل وأقسام المجتمع الـ 8 والجروب العام...");
+        binding.tvAssistantReply.setText("جاري التواصل مع Gemini...");
 
-        // بحث فوري في الأقسام الـ 8 والجروب العام لتزويد Gemini بالبيانات الحية
+        // تجهيز نتائج المجتمع محلياً دون حقنها في history (لا تُعرض إلا إذا قرر Gemini أن السؤال بحث داخل التطبيق)
         final ShabramantGeminiCommunityBridge.SearchBundle communityBundle =
                 ShabramantGeminiCommunityBridge.searchCommunityEcosystem(this, cleanQuery);
 
@@ -4316,14 +4316,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             attachUserLocation(payload);
             JSONArray histArr = new JSONArray();
             for (JSONObject msg : chatHistory) histArr.put(msg);
-            if (communityBundle.hasMatches() && !communityBundle.contextSummaryForGemini.isEmpty()) {
-                JSONObject ctxMsg = new JSONObject();
-                ctxMsg.put("role", "assistant");
-                ctxMsg.put("text", communityBundle.contextSummaryForGemini.length() > 380
-                        ? communityBundle.contextSummaryForGemini.substring(0, 380)
-                        : communityBundle.contextSummaryForGemini);
-                histArr.put(ctxMsg);
-            }
             if (histArr.length() > 0) {
                 payload.put("history", histArr);
             }
@@ -4337,8 +4329,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             public void onSuccess(JSONObject json) {
                 captureAdminFlag(json);
                 String reply = json.optString("reply_ar", "مفيش نتيجة مطابقة دلوقتي في الدليل.");
+                boolean isChat = json.optBoolean("is_chat", false);
+
                 LatLng target = null;
-                if (!json.isNull("lat") && !json.isNull("lng")) {
+                if (!isChat && !json.isNull("lat") && !json.isNull("lng")) {
                     double lat = json.optDouble("lat");
                     double lng = json.optDouble("lng");
                     if (ShabramantModelsAndUtils.isFiniteCompat(lat)
@@ -4347,24 +4341,31 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     }
                 }
 
-                List<ServiceItem> places = ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
-                JSONArray mpArr = json.optJSONArray("market_prices");
-                JSONArray secArr = json.optJSONArray("section_items");
-                boolean hasExtras = (mpArr != null && mpArr.length() > 0)
-                        || (secArr != null && secArr.length() > 0);
-                boolean hasCommunity = communityBundle.hasMatches();
+                List<ServiceItem> places = isChat
+                        ? Collections.emptyList()
+                        : ShabramantModelsAndUtils.parsePlacesArray(json.optJSONArray("places"));
+                JSONArray mpArr = isChat ? null : json.optJSONArray("market_prices");
+                JSONArray secArr = isChat ? null : json.optJSONArray("section_items");
+                boolean hasExtras = !isChat && ((mpArr != null && mpArr.length() > 0)
+                        || (secArr != null && secArr.length() > 0));
+                boolean hasCommunity = !isChat && communityBundle.hasMatches();
 
-                // إذا لم يجد الدليل التجاري نتيجة ووجدنا نتائج حية في الـ 8 أقسام أو الجروب العام، نعرض ملخصاً مختصراً بدون تكرار البطاقات
-                if (places.isEmpty() && !hasExtras && hasCommunity) {
-                    reply = buildCompactCommunityNote(communityBundle.matches.size(), false);
-                } else if (hasCommunity && !reply.contains("أقسام مجتمع") && !reply.contains("أقسام المجتمع")) {
-                    reply = reply + "\n\n" + buildCompactCommunityNote(communityBundle.matches.size(), true);
+                // عند الدردشة أو السؤال العام أو الطلب الخاص نُبقي رد Gemini كما هو دون أي تعديل أو بطاقات بحث
+                if (!isChat && hasCommunity) {
+                    boolean mentionsNotFound = reply.trim().isEmpty()
+                            || reply.contains("غير مسجل")
+                            || reply.contains("مفيش نتيجة");
+                    if (places.isEmpty() && !hasExtras && mentionsNotFound) {
+                        reply = buildCompactCommunityNote(communityBundle.matches.size(), false);
+                    } else if (!reply.contains("أقسام مجتمع") && !reply.contains("أقسام المجتمع")) {
+                        reply = reply + "\n\n" + buildCompactCommunityNote(communityBundle.matches.size(), true);
+                    }
                 }
 
                 appendHistory("user", cleanQuery);
                 appendHistory("assistant", reply);
 
-                if (!places.isEmpty() || hasExtras || hasCommunity) {
+                if (!isChat && (!places.isEmpty() || hasExtras || hasCommunity)) {
                     assistantPlaces.clear();
                     assistantPlaces.addAll(places);
                     lastGeminiCommunityMatches.clear();
@@ -4377,26 +4378,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     applyLocalFiltersAndRender();
                     showAssistantReply(reply, target, null);
                 } else {
-                    clearAssistantExtras();
-                    showAssistantReply(reply, target, "تم الرد من Gemini • لا توجد بطاقات مطابقة في الدليل");
+                    if (showingAssistantResults) {
+                        showingAssistantResults = false;
+                        assistantPlaces.clear();
+                        clearAssistantExtras();
+                        applyLocalFiltersAndRender();
+                    } else {
+                        clearAssistantExtras();
+                    }
+                    showAssistantReply(reply, target,
+                            isChat ? "رد Gemini" : "تم الرد من Gemini • لا توجد بطاقات مطابقة في الدليل");
                 }
             }
 
             @Override
             public void onError(String message) {
-                if (communityBundle.hasMatches()) {
-                    assistantPlaces.clear();
-                    lastGeminiCommunityMatches.clear();
-                    lastGeminiCommunityMatches.addAll(communityBundle.matches);
-                    showingAssistantResults = true;
-                    favoritesOnlyMode = false;
-                    lastAssistantExtrasJson = null;
-                    applyLocalFiltersAndRender();
-                    showAssistantReply(buildCompactCommunityNote(communityBundle.matches.size(), false), null,
-                            "نتائج حية من أقسام المجتمع الـ 8 (" + communityBundle.matches.size() + ")");
-                } else {
-                    showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
-                }
+                showAssistantReply(message, null, "تعذر التواصل مع Gemini — حاول مرة أخرى");
             }
         });
     }
