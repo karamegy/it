@@ -640,7 +640,7 @@ public final class ShabramantChatHelper {
                             localMsgs.clear();
                             localMsgs.addAll(liveList);
                             saveLocalMessages(room.chatId, liveList);
-                            renderMessages(msgBox, msgScroll, liveList, myUid, openedAsAdmin, room.chatId);
+                            renderMessages(msgBox, msgScroll, localMsgs, myUid, openedAsAdmin, room.chatId);
                         }
                     });
             regHolder[1] = FirebaseFirestore.getInstance()
@@ -653,7 +653,7 @@ public final class ShabramantChatHelper {
                             liveLocked[0] = lk;
                             etMsg.setEnabled(!lk);
                             btnSend.setEnabled(!lk);
-                            if (lk) etMsg.setHint("هذه المحادثة مجمّدة من الإدارة");
+                            etMsg.setHint(lk ? "هذه المحادثة مجمّدة من الإدارة" : "اكتب رسالتك هنا...");
                         }
                     });
         } catch (Throwable ignored) {
@@ -812,13 +812,23 @@ public final class ShabramantChatHelper {
                                 doc.getReference().delete();
                             }
                         }
-                        db.collection(COL_CHATS).document(r.chatId).delete();
+                        db.collection(COL_CHATS).document(r.chatId).delete()
+                                .addOnCompleteListener(t -> {
+                                    if (!isAlive()) return;
+                                    toast("تم حذف المحادثة ورسائلها نهائياً ✓");
+                                    onDone.run();
+                                });
                     })
-                    .addOnFailureListener(e -> db.collection(COL_CHATS).document(r.chatId).delete());
+                    .addOnFailureListener(e -> db.collection(COL_CHATS).document(r.chatId).delete()
+                            .addOnCompleteListener(t -> {
+                                if (!isAlive()) return;
+                                toast("تم حذف المحادثة بنجاح ✓");
+                                onDone.run();
+                            }));
         } catch (Throwable ignored) {
+            toast("تم حذف المحادثة بنجاح ✓");
+            onDone.run();
         }
-        toast("تم حذف المحادثة ورسائلها نهائياً ✓");
-        onDone.run();
     }
 
     private void deleteMessageAsAdmin(@NonNull String chatId, @NonNull String msgId) {

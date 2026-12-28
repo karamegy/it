@@ -2214,19 +2214,38 @@ public final class ShabramantCommunityCoreHelper {
         }
     }
 
-    private static final java.util.Set<String> VERIFIED_OWNER_UIDS =
-            Collections.synchronizedSet(new java.util.HashSet<>());
+    private static final java.util.Map<String, java.util.Set<String>> VERIFIED_OWNERS_BY_CAT =
+            Collections.synchronizedMap(new java.util.HashMap<>());
 
     public static void updateVerifiedBusinessOwners(@NonNull List<ShabramantModelsAndUtils.ServiceItem> services) {
+        java.util.Map<String, java.util.Set<String>> byCat = new java.util.HashMap<>();
         for (ShabramantModelsAndUtils.ServiceItem s : services) {
-            if (s != null && s.verified && "approved".equals(s.status) && !TextUtils.isEmpty(s.ownerUid)) {
-                VERIFIED_OWNER_UIDS.add(s.ownerUid);
+            if (s == null) continue;
+            String cat = TextUtils.isEmpty(s.category) ? "_all" : s.category;
+            java.util.Set<String> set = byCat.get(cat);
+            if (set == null) {
+                set = new java.util.HashSet<>();
+                byCat.put(cat, set);
+            }
+            if (s.verified && "approved".equals(s.status) && !TextUtils.isEmpty(s.ownerUid)) {
+                set.add(s.ownerUid);
+            }
+        }
+        synchronized (VERIFIED_OWNERS_BY_CAT) {
+            for (java.util.Map.Entry<String, java.util.Set<String>> entry : byCat.entrySet()) {
+                VERIFIED_OWNERS_BY_CAT.put(entry.getKey(), entry.getValue());
             }
         }
     }
 
     public static boolean isVerifiedBusinessOwnerUid(String uid) {
-        return !TextUtils.isEmpty(uid) && VERIFIED_OWNER_UIDS.contains(uid);
+        if (TextUtils.isEmpty(uid)) return false;
+        synchronized (VERIFIED_OWNERS_BY_CAT) {
+            for (java.util.Set<String> set : VERIFIED_OWNERS_BY_CAT.values()) {
+                if (set != null && set.contains(uid)) return true;
+            }
+        }
+        return false;
     }
 
     /**

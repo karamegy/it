@@ -135,25 +135,7 @@ public class ShabramantMessagingService extends FirebaseMessagingService {
 
     @NonNull
     private String inferScreenFromType(@NonNull String type) {
-        if (type.startsWith("admin") || "new_business".equals(type) || "pending_review".equals(type)) {
-            return "admin_pending";
-        }
-        if ("citizen_report".equals(type) || "report".equals(type)) {
-            return "admin_pending";
-        }
-        if (type.startsWith("business") || "approved".equals(type) || "rejected".equals(type) || "verified".equals(type)) {
-            return "my_business";
-        }
-        if ("city_alert".equals(type) || "alert".equals(type)) {
-            return "alerts";
-        }
-        if ("market_price".equals(type) || "price".equals(type)) {
-            return "market_prices";
-        }
-        if ("blood_request".equals(type) || "blood".equals(type)) {
-            return "blood_requests";
-        }
-        return "home";
+        return ShabramantDeepLinkHelper.inferScreenFromNotificationType(type);
     }
 
     @NonNull

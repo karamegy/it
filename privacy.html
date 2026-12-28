@@ -134,34 +134,36 @@
 
     <h2>1. البيانات التي يقدمها المستخدم اختيارياً</h2>
     <ul>
-      <li><strong>تسجيل الأنشطة التجارية:</strong> عند إضافة محل أو خدمة أو حرفة، يتم حفظ اسم النشاط، القسم، رقم الهاتف، العنوان، مواعيد العمل، المنتجات والأسعار، وصورة الشعار أو الغلاف لعرضها للجمهور بعد المراجعة الإدارية.</li>
-      <li><strong>بلاغات المواطنين والتنبيهات:</strong> عند إرسال بلاغ (مثل انقطاع مياه أو عطل مرافق)، يتم إرسال تفاصيل البلاغ والموقع المحدد، ورقم هاتف اختياري للمتابعة، ولا يُنشر البلاغ إلا بعد مراجعته واعتماده.</li>
-      <li><strong>المعرفات التقنية:</strong> لا يجمع التطبيق كلمات مرور المستخدمين؛ قد يُستخدم معرف تقني فريد (مثل Firebase UID) لضبط الصلاحيات وحماية الخدمة.</li>
+      <li><strong>تسجيل الدخول بحساب جوجل (Google Sign-In):</strong> عند تسجيل الدخول اختيارياً لنشر محتوى أو إدارة نشاطك أو المحادثات، يتم حفظ الاسم الظاهر، البريد الإلكتروني، وصورة الحساب مع معرّف تقني فريد (Firebase UID). لا يجمع التطبيق كلمات مرور المستخدمين.</li>
+      <li><strong>الأنشطة التجارية والمجتمع الخدمي:</strong> عند إضافة نشاط تجاري أو منشور أو حالة في الجروب العام أو سوق الجيران أو تقييم أو محادثة خاصة، يتم حفظ المحتوى والصورة المختارة والمعلومات التي تدخلها لعرضها وفق قواعد النشر والتوثيق.</li>
+      <li><strong>بلاغات المواطنين والتنبيهات:</strong> عند إرسال بلاغ (مثل انقطاع مياه أو عطل مرافق)، يتم إرسال تفاصيل البلاغ والموقع المحدد ورقم هاتف اختياري للمتابعة.</li>
+      <li><strong>استقرار التطبيق والتحليلات:</strong> نستخدم Firebase Crashlytics وFirebase Analytics لتحسين الأداء وإصلاح الأعطال التقنية (مع تعطيل جمع معرّف الإعلانات <code>AD_ID</code> بالكامل).</li>
     </ul>
 
     <h2>2. الأذونات المطلوبة وسبب استخدامها</h2>
     <ul>
       <li><strong>الموقع الجغرافي (GPS):</strong> يُستخدم فقط عند طلب المستخدم لتحديد موقع البلاغ على الخريطة أو عرض الاتجاهات للأنشطة القريبة. لا يقوم التطبيق بتتبع موقعك في الخلفية.</li>
       <li><strong>الميكروفون (البحث الصوتي):</strong> يُستخدم فقط عند الضغط على زر البحث الصوتي للسؤال عن المحلات أو الأسعار، ولا يتم تسجيل أو تخزين المقاطع الصوتية بشكل دائم.</li>
-      <li><strong>الصور والوسائط:</strong> يُستخدم فقط عند اختيار صاحب النشاط لرفع شعار أو صورة غلاف لنشاطه التجاري.</li>
+      <li><strong>الإشعارات (POST_NOTIFICATIONS):</strong> اختياري لإرسال تنبيهات البلاغات العاجلة وحالة طلباتك وردود المحادثات.</li>
+      <li><strong>الصور والوسائط:</strong> عبر منتقي الصور الآمن بالنظام (Android System Photo Picker) فقط عند اختيارك صورة لرفعها (شعار/غلاف نشاط، منشور، غلاف بروفايل، أو تحليل صورة في كرم AI)، ولا نطلب إذن <code>READ_MEDIA_IMAGES</code>.</li>
     </ul>
     <p>
       للاطلاع على التفاصيل التقنية الكاملة لكل إذن وكيفية إلغائه في أي وقت، تفضل بزيارة <a href="./permissions.html">صفحة أذونات التطبيق التفصيلية</a>.
     </p>
 
-    <h2>3. خدمات الطرف الثالث والذكاء الاصطناعي</h2>
+    <h2>3. خدمات الطرف الثالث والذكاء الاصطناعي (كرم AI)</h2>
     <p>
-      يعتمد التطبيق على خدمات موثوقة لتشغيل الخرائط وقاعدة البيانات والبحث الذكي، مثل <strong>Google Firebase</strong> و<strong>Google Maps SDK</strong> و<strong>Gemini AI</strong>. تُستخدم استعلامات البحث فقط لتقديم إجابات حول الأنشطة والأسعار في شبرامنت، وننصح بعدم إدخال بيانات شخصية حساسة داخل مربع البحث.
+      يعتمد التطبيق على خدمات موثوقة لتشغيل الخرائط وقاعدة البيانات والذكاء الاصطناعي، مثل <strong>Google Firebase</strong> و<strong>Google Maps SDK</strong> و<strong>Gemini AI</strong> و<strong>Cloudflare Workers</strong> (ومزودي توليد الصور بالذكاء الاصطناعي عند استخدام استوديو صور كرم AI). تُستخدم الاستعلامات والصور المرفقة في كرم AI فقط لتقديم الإجابات أو التصاميم المطلوبة، وننصح بعدم إدخال بيانات شخصية حساسة داخل المحادثات.
     </p>
 
     <h2>4. المحتوى المضاف من المستخدمين والإبلاغ عن المخالفات (UGC)</h2>
     <p>
-      تخضع جميع الأنشطة والبلاغات المرسلة من المستخدمين للمراجعة قبل النشر. في حال وجود أي نشاط غير صحيح أو محتوى مخالف أو رقم هاتف مضاف دون إذن، يمكنك الإبلاغ فوراً عبر واتساب أو البريد الإلكتروني الموضح أدناه، وسيتم مراجعته وحذفه خلال 24 ساعة.
+      تخضع الأنشطة التجارية الجديدة وبلاغات المواطنين للمراجعة الإدارية، كما يُقصر النشر الفوري في الجروب العام وأقسام المجتمع على الحسابات الموثّقة فقط مع صلاحيات حذف وتجميد إدارية فورية. يمكنك الإبلاغ عن أي محتوى مخالف فوراً عبر واتساب أو البريد الإلكتروني أدناه وسيتم التعامل معه وحذفه خلال 24 ساعة.
     </p>
 
-    <h2>5. طلب حذف البيانات أو تعديلها</h2>
+    <h2>5. طلب حذف الحساب أو البيانات</h2>
     <div class="box">
-      يحق لأي مستخدم أو صاحب نشاط طلب تعديل أو حذف بياناته أو نشاطه أو بلاغاته بالكامل في أي وقت عبر التواصل معنا على:
+      يمكنك حذف حسابك وبياناتك مباشرة من داخل التطبيق (من قائمة الحساب &larr; حذف الحساب)، أو طلب تعديل/حذف أي بيانات عبر التواصل معنا على:
       <br>📱 واتساب / هاتف: <a href="https://wa.me/201114099799">+201114099799</a>
       <br>📧 البريد الإلكتروني: <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
       <br>يتم تنفيذ طلبات الحذف نهائياً من قاعدة البيانات خلال مدة أقصاها 72 ساعة.
@@ -188,34 +190,36 @@
 
       <h2>1. Information Provided Voluntarily</h2>
       <ul>
-        <li><strong>Business Listings:</strong> Business name, category, phone/WhatsApp number, address, working hours, product prices, and optional logo/cover image submitted for public directory display after admin approval.</li>
-        <li><strong>Citizen Reports:</strong> Report details, selected map coordinates, and an optional phone number for follow-up. Reports are reviewed before being displayed publicly.</li>
-        <li><strong>Technical Identifiers:</strong> The app does not collect user passwords; technical identifiers (such as Firebase UID) may be used solely for app functionality and security.</li>
+        <li><strong>Google Sign-In:</strong> When you sign in optionally to publish content, manage a business, or chat, we store your display name, email address, profile photo URL, and Firebase UID. We never collect user passwords.</li>
+        <li><strong>Business Listings &amp; Community UGC:</strong> Business details, reviews, private chat messages, and community posts/stories you voluntarily submit are stored to provide the service according to verification and moderation rules.</li>
+        <li><strong>Citizen Reports:</strong> Report details, selected map coordinates, and an optional phone number for follow-up.</li>
+        <li><strong>Diagnostics &amp; Analytics:</strong> We use Firebase Crashlytics and Firebase Analytics solely to fix crashes and improve reliability, with Advertising ID (<code>AD_ID</code>) collection explicitly disabled.</li>
       </ul>
 
       <h2>2. App Permissions</h2>
       <ul>
         <li><strong>Location (GPS):</strong> Used only when explicitly triggered by the user to attach coordinates to a report or view map directions. We do not track background location.</li>
         <li><strong>Microphone:</strong> Used only when tapping voice search to query local shops or prices. Audio is not permanently stored.</li>
-        <li><strong>Photos / Media:</strong> Accessed only when a user selects an image to upload as a business logo or cover photo.</li>
+        <li><strong>Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Optional permission on Android 13+ for local alerts, request updates, and chat replies.</li>
+        <li><strong>Photos / Media:</strong> Handled via the Android System Photo Picker only when you choose an image to upload (business logo/cover, community post, profile cover, or Karam AI image analysis). The app does not request <code>READ_MEDIA_IMAGES</code>.</li>
       </ul>
       <p>
         For the complete breakdown of technical permissions and how to manage or revoke them, please see our <a href="./permissions.html">App Permissions Guide</a>.
       </p>
 
-      <h2>3. Third-Party Services &amp; AI</h2>
+      <h2>3. Third-Party Services &amp; AI (Karam AI)</h2>
       <p>
-        The app integrates <strong>Google Firebase</strong>, <strong>Google Maps SDK</strong>, and <strong>Gemini AI</strong> to power local directory data, maps, and smart search. Users should avoid entering sensitive personal details in search prompts.
+        The app integrates <strong>Google Firebase</strong>, <strong>Google Maps SDK</strong>, <strong>Gemini AI</strong>, and <strong>Cloudflare Workers</strong> (plus AI media generation providers when using Karam AI Media Studio) to power directory data, maps, smart search, and Karam AI features. Users should avoid entering sensitive personal details in AI prompts.
       </p>
 
       <h2>4. User-Generated Content (UGC) &amp; Reporting Abuse</h2>
       <p>
-        All user submissions are moderated before publication. Users can report inaccurate, unauthorized, or violating listings/reports directly via our contact channels below, and violating content will be removed promptly within 24 hours.
+        New business listings and citizen reports undergo admin review, and community posting is restricted to verified accounts with active admin moderation (delete/freeze controls). Users can report violating content via our contact channels below, and violating content will be removed within 24 hours.
       </p>
 
-      <h2>5. Data Deletion Requests</h2>
+      <h2>5. Account &amp; Data Deletion Requests</h2>
       <div class="box">
-        You may request deletion of any submitted business listing, report, or associated data at any time by contacting us:
+        You can delete your account directly inside the app (Account menu &rarr; Delete Account) or request deletion of any submitted data at any time by contacting us:
         <br>📱 WhatsApp / Phone: <a href="https://wa.me/201114099799">+201114099799</a>
         <br>📧 Email: <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
         <br>Verified deletion requests are permanently processed within 72 hours.

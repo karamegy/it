@@ -2431,6 +2431,11 @@ public class ShabramantDynamicHelper {
     }
 
     private void showSubmitSectionItemDialog(@NonNull CategoryEntry section) {
+        if (section.allowAnonSubmit
+                && !ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_VERIFIED_ONLY_PUBLISH)) {
+            showSubmitSectionItemDialogInternal(section);
+            return;
+        }
         ShabramantCommunityCoreHelper.requireVerifiedToPublish(
                 activity,
                 isSignedInWithGoogle(),

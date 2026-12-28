@@ -433,7 +433,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private final ActivityResultLauncher<String> imagePickerLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri == null) return;
+                if (uri == null) {
+                    if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
+                    if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
+                    if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
+                    if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
+                    if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
+                    return;
+                }
                 if (karamAiHelper != null && karamAiHelper.isWaitingForPhoto()) {
                     karamAiHelper.handlePickedPhotoUri(uri);
                     return;
@@ -691,6 +698,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         applyAdminSession(isAdmin, isSuperAdmin, role, permissions);
                     }
                     @Override public void onRequestImagePick() {
+                        if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
                         if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                         if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
                         if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
@@ -893,6 +901,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                     @Override
                     public void launchImagePicker() {
+                        if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
                         if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
                         if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                         if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
@@ -1105,6 +1114,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
 
             @Override
+            public void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {
+                requireGoogleSignIn(afterLogin);
+            }
+
+            @Override
             public void onStartInAppRoute(@NonNull LatLng dest, @NonNull String label, @NonNull Runnable externalMaps) {
                 startInAppRoute(dest, label, externalMaps);
             }
@@ -1172,6 +1186,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 sendBackendRequest(payload, requireToken, callback);
             }
             @Override public void onRequestPhotoPick() {
+                if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
                 if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
                 if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                 if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
@@ -1227,6 +1242,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 sendBackendRequest(payload, requireToken, callback);
             }
             @Override public void onRequestPhotoPick() {
+                if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
                 if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
                 if (socialProfileHelper != null) socialProfileHelper.clearPendingPhotoPick();
                 if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
@@ -1277,6 +1293,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 sendBackendRequest(payload, requireToken, callback);
             }
             @Override public void onRequestPhotoPick() {
+                if (karamAiHelper != null) karamAiHelper.clearPendingPhotoPick();
                 if (dynamicHelper != null) dynamicHelper.clearPendingImagePick();
                 if (communityCoreHelper != null) communityCoreHelper.clearPendingPhotoPick();
                 if (communityServicesHelper != null) communityServicesHelper.clearPendingPhotoPick();
@@ -1298,8 +1315,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 imagePickerLauncher.launch("image/*");
             }
             @Override public void onSpeakText(@NonNull String text) {
-                if (tts != null) {
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karam_ai_tts");
+                if (tts != null && ttsReady && !isFinishing() && !isDestroyed()) {
+                    String spoken = formatTextForTts(text);
+                    int maxLen = Math.max(500, TextToSpeech.getMaxSpeechInputLength() - 50);
+                    if (spoken.length() > maxLen) spoken = spoken.substring(0, maxLen);
+                    if (!spoken.isEmpty()) {
+                        tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "karam_ai_tts");
+                    }
                 }
             }
             @Override public void onStopSpeaking() {
@@ -5134,6 +5156,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
 
+        if ("karam_ai".equals(screen) || "karam_ai".equals(type)) {
+            if (karamAiHelper != null) karamAiHelper.showKaramAiSheet();
+            return;
+        }
+
         if (!serviceId.isEmpty()) {
             openServiceById(serviceId, route.title, route.body);
             return;
@@ -5524,6 +5551,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             ShabramantModelsAndUtils.persistFavorites(prefs, favoriteIds, savedFavoriteItems);
             NotificationHelper.clearHistory(this);
             getSharedPreferences("shabramant_community_prefs", MODE_PRIVATE).edit().clear().apply();
+            getSharedPreferences(ShabramantCommunityCoreHelper.CACHE_PREFS, MODE_PRIVATE).edit().clear().apply();
+            getSharedPreferences("shabramant_private_chats_v1", MODE_PRIVATE).edit().clear().apply();
+            ShabramantKaramAiHelper.clearAllLocalData(this);
             resetLocalAdminSessionState();
             pendingNotificationRoute = null;
             if (dynamicHelper != null) dynamicHelper.resetAdminState();
@@ -5804,6 +5834,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         unregisterNotifUpdatedReceiver();
         stopLiveNavigation(false);
         if (dynamicHelper != null) dynamicHelper.stopAdAutoRotate();
+        if (karamAiHelper != null) karamAiHelper.cleanupOnDestroy();
         stopSmartMapThemeMonitoring();
         super.onDestroy();
         if (speechRecognizer != null) {

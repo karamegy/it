@@ -1272,8 +1272,13 @@ public class ShabramantSheetsHelper {
                                 .document(rev.uid)
                                 .delete()
                                 .addOnCompleteListener(t -> {
-                                    Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
-                                    onDeleted.run();
+                                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                                    if (t.isSuccessful()) {
+                                        Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();
+                                        onDeleted.run();
+                                    } else {
+                                        Toast.makeText(activity, "تعذر حذف التقييم من الخادم، حاول مجدداً", Toast.LENGTH_SHORT).show();
+                                    }
                                 });
                     } catch (Throwable ignored) {
                         Toast.makeText(activity, "تم حذف التقييم نهائياً ✓", Toast.LENGTH_SHORT).show();

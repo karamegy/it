@@ -63,6 +63,7 @@ public final class ShabramantCityHubHelper {
         void onOpenReportDetails(@NonNull ShabramantDynamicHelper.SectionItem report);
         void onOpenAllReports();
         void onStartInAppRoute(@NonNull LatLng dest, @NonNull String label, @NonNull Runnable externalMaps);
+        default void onRequireGoogleSignIn(@NonNull Runnable afterLogin) {}
         void onOpenBusinessProfile(@NonNull ServiceItem item);
         void onStartPrivateChat(@NonNull ServiceItem item);
         void onOpenMyChats();
@@ -519,9 +520,7 @@ public final class ShabramantCityHubHelper {
                             com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser() != null
                                     && !com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().isAnonymous(),
                             callbacks.isAdmin(),
-                            afterLogin -> {
-                                toast("يرجى تسجيل الدخول بحساب Google أولاً لإرسال طلب صنايعي");
-                            },
+                            callbacks::onRequireGoogleSignIn,
                             () -> {
                                 JSONObject pl = new JSONObject();
                                 try {

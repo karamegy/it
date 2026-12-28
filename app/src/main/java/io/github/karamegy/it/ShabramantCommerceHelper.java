@@ -332,16 +332,7 @@ public final class ShabramantCommerceHelper {
     }
 
     public void openFlashDealSubmitForm(boolean asAdmin) {
-        if (asAdmin) {
-            dynamicHelper.openAdFormForBusiness("", "", "", "", "", true);
-            return;
-        }
-        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
-                activity,
-                callbacks.isSignedInWithGoogle(),
-                callbacks.isAdmin(),
-                callbacks::onRequireGoogleSignIn,
-                () -> dynamicHelper.openAdFormForBusiness("", "", "", "", "", false));
+        dynamicHelper.openAdFormForBusiness("", "", "", "", "", asAdmin);
     }
 
     // ==================== 2) كوبونات خصم شبرامنت الرقمية (QR Coupon) ====================

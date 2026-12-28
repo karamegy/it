@@ -12,7 +12,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.text.TextUtils;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -28,6 +27,9 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.bumptech.glide.Glide;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -39,6 +41,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,11 +56,11 @@ import okhttp3.Response;
 
 /**
  * القسم العاشر المتكامل: مساعد كرم AI الذكي (Karam AI) داخل تطبيق شبرامنت لايف.
- * مصمم ليكون مرجعاً متكاملاً للطلاب وأصحاب الأنشطة التجارية مع دعم:
+ * مرجع متكامل للطلاب وأصحاب الأنشطة التجارية:
  * - 4 أوضاع متخصصة (الطلاب، أصحاب الأنشطة، البرمجة، المحادثة العامة)
- * - تحليل الصور المرفقة (صفحات الكتب، الواجبات، منتجات المحلات)
- * - استوديو الصور والستوري بورد بالذكاء الاصطناعي عبر karam-media Worker
- * - نطق الردود صوتياً (TTS) + نسخ ومشاركة فورية + سجل محادثة محلي محفوظ
+ * - تحليل الصور المرفقة بضغط آمن (inSampleSize) لمنع استهلاك الذاكرة
+ * - استوديو الصور والستوري بورد بالذكاء الاصطناعي عبر karam-media Worker مع تخزين محلي خفيف للملفات
+ * - نطق الردود صوتياً (TTS) + نسخ ومشاركة فورية + دعم كامل لـ Edge-to-Edge ولوحة المفاتيح
  */
 public final class ShabramantKaramAiHelper {
 
@@ -69,13 +73,13 @@ public final class ShabramantKaramAiHelper {
         void onStopSpeaking();
     }
 
-    private static final String PREFS = "shabramant_karam_ai_v1";
+    static final String PREFS = "shabramant_karam_ai_v1";
     private static final String KEY_HISTORY_PREFIX = "history_";
     private static final String KEY_TTS_ENABLED = "tts_enabled";
+    private static final String MEDIA_CACHE_DIR = "karam_ai_media";
     private static final String KARAM_MEDIA_WORKER_URL = "https://karam-media.eelkady188.workers.dev/";
     private static final String KARAM_GAS_FALLBACK_URL =
             "https://script.google.com/macros/s/AKfycbyqy1lsQ98qXetXpyHldTGrFOEMoADgwwH17SDvwS0B1JxuACZK6z0DBlJ3UiwQM8wj/exec";
-    private static final MediaType JSON_MEDIA = MediaType.parse("application/json; charset=utf-8");
     private static final MediaType TEXT_MEDIA = MediaType.parse("text/plain; charset=utf-8");
 
     private final AppCompatActivity activity;
@@ -84,9 +88,9 @@ public final class ShabramantKaramAiHelper {
     private final OkHttpClient mediaClient;
 
     private String currentMode = "student";
-    private boolean waitingForPhoto = false;
-    private String pendingImageBase64 = "";
-    private String pendingImageMime = "image/jpeg";
+    private volatile boolean waitingForPhoto = false;
+    private volatile String pendingImageBase64 = "";
+    private volatile String pendingImageMime = "image/jpeg";
     @Nullable private TextView tvPendingAttachment;
     @Nullable private LinearLayout messagesContainer;
     @Nullable private ScrollView messagesScroll;
@@ -108,36 +112,109 @@ public final class ShabramantKaramAiHelper {
         return waitingForPhoto;
     }
 
+    public void clearPendingPhotoPick() {
+        waitingForPhoto = false;
+    }
+
+    public void cleanupOnDestroy() {
+        waitingForPhoto = false;
+        pendingImageBase64 = "";
+        try {
+            mediaClient.dispatcher().cancelAll();
+        } catch (Throwable ignored) {}
+        if (activeSheet != null) {
+            try {
+                if (activeSheet.isShowing()) activeSheet.dismiss();
+            } catch (Throwable ignored) {}
+            activeSheet = null;
+        }
+        messagesContainer = null;
+        messagesScroll = null;
+        tvPendingAttachment = null;
+    }
+
+    public static void clearAllLocalData(@NonNull Context ctx) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        try {
+            File dir = new File(ctx.getCacheDir(), MEDIA_CACHE_DIR);
+            if (dir.exists() && dir.isDirectory()) {
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public void handlePickedPhotoUri(@NonNull Uri uri) {
         waitingForPhoto = false;
         new Thread(() -> {
-            try (InputStream is = activity.getContentResolver().openInputStream(uri)) {
-                if (is == null) return;
-                Bitmap raw = BitmapFactory.decodeStream(is);
-                if (raw == null) return;
+            Bitmap raw = null;
+            Bitmap scaled = null;
+            try {
+                // قراءة الأبعاد أولاً لحساب inSampleSize ومنع OOM مع صور الكاميرا عالية الدقة
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream is1 = activity.getContentResolver().openInputStream(uri)) {
+                    if (is1 == null) return;
+                    BitmapFactory.decodeStream(is1, null, bounds);
+                }
                 int maxSide = 900;
+                int inSample = 1;
+                if (bounds.outWidth > maxSide || bounds.outHeight > maxSide) {
+                    int halfW = bounds.outWidth / 2;
+                    int halfH = bounds.outHeight / 2;
+                    while ((halfW / inSample) >= maxSide && (halfH / inSample) >= maxSide) {
+                        inSample *= 2;
+                    }
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = Math.max(1, inSample);
+                try (InputStream is2 = activity.getContentResolver().openInputStream(uri)) {
+                    if (is2 == null) return;
+                    raw = BitmapFactory.decodeStream(is2, null, opts);
+                }
+                if (raw == null) return;
+
                 int w = raw.getWidth();
                 int h = raw.getHeight();
-                Bitmap scaled = raw;
                 if (w > maxSide || h > maxSide) {
                     float ratio = Math.min((float) maxSide / w, (float) maxSide / h);
                     scaled = Bitmap.createScaledBitmap(raw, Math.max(1, Math.round(w * ratio)),
                             Math.max(1, Math.round(h * ratio)), true);
+                } else {
+                    scaled = raw;
                 }
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 scaled.compress(Bitmap.CompressFormat.JPEG, 78, out);
                 byte[] bytes = out.toByteArray();
-                pendingImageBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
-                pendingImageMime = "image/jpeg";
+                String b64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                int kb = Math.max(1, bytes.length / 1024);
+
                 activity.runOnUiThread(() -> {
+                    if (!isAlive()) return;
+                    pendingImageBase64 = b64;
+                    pendingImageMime = "image/jpeg";
                     if (tvPendingAttachment != null) {
                         tvPendingAttachment.setVisibility(View.VISIBLE);
-                        tvPendingAttachment.setText("📎 صورة مرفقة جاهزة للتحليل (" + (bytes.length / 1024) + " KB) — اضغط للإزالة ✕");
+                        tvPendingAttachment.setText("📎 صورة مرفقة جاهزة للتحليل (" + kb + " KB) — اضغط للإزالة ✕");
                     }
                     toast("تم إرفاق الصورة لكرم AI ✓ اكتب سؤالك عنها الآن");
                 });
             } catch (Throwable t) {
-                activity.runOnUiThread(() -> toast("تعذر قراءة الصورة المختارة"));
+                activity.runOnUiThread(() -> {
+                    if (isAlive()) toast("تعذر قراءة الصورة المختارة");
+                });
+            } finally {
+                if (scaled != null && scaled != raw && !scaled.isRecycled()) {
+                    scaled.recycle();
+                }
+                if (raw != null && !raw.isRecycled()) {
+                    raw.recycle();
+                }
             }
         }).start();
     }
@@ -149,6 +226,12 @@ public final class ShabramantKaramAiHelper {
             toast("قسم كرم AI متوقف مؤقتاً من الإدارة");
             return;
         }
+        if (activeSheet != null) {
+            try {
+                if (activeSheet.isShowing()) activeSheet.dismiss();
+            } catch (Throwable ignored) {}
+            activeSheet = null;
+        }
 
         boolean night = ShabramantModelsAndUtils.isNightMode(activity);
         BottomSheetDialog sheet = new BottomSheetDialog(activity);
@@ -157,6 +240,13 @@ public final class ShabramantKaramAiHelper {
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(night ? Color.parseColor("#0B1120") : Color.parseColor("#F8FAFC"));
+
+        // دعم Edge-to-Edge وحماية شريط الكتابة من التداخل مع شريط التنقل أو لوحة المفاتيح (targetSdk 36)
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            v.setPadding(0, 0, 0, sys.bottom);
+            return insets;
+        });
 
         // 1) الهيدر الملكي لكرم AI
         LinearLayout header = new LinearLayout(activity);
@@ -223,10 +313,12 @@ public final class ShabramantKaramAiHelper {
         quickScroll.addView(quickRow);
         root.addView(quickScroll);
 
-        // 4) منطقة المحادثة
+        // 4) منطقة المحادثة (ارتفاع مرن متجاوب مع الشاشة ولوحة المفاتيح)
+        int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+        int chatH = Math.max(dp(240), Math.min(dp(380), (int) (screenH * 0.44f)));
         ScrollView msgScroll = new ScrollView(activity);
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
+                ViewGroup.LayoutParams.MATCH_PARENT, chatH);
         msgScroll.setLayoutParams(scLp);
         LinearLayout msgBox = new LinearLayout(activity);
         msgBox.setOrientation(LinearLayout.VERTICAL);
@@ -237,13 +329,18 @@ public final class ShabramantKaramAiHelper {
         this.messagesContainer = msgBox;
         this.messagesScroll = msgScroll;
 
-        // 5) شريط المرفق
+        // 5) شريط المرفق (يُزامَن مع أي صورة مرفقة مسبقاً)
         TextView tvAttach = new TextView(activity);
-        tvAttach.setVisibility(View.GONE);
         tvAttach.setTextSize(11.5f);
         tvAttach.setTextColor(Color.WHITE);
         tvAttach.setBackgroundColor(Color.parseColor("#6D28D9"));
         tvAttach.setPadding(dp(12), dp(6), dp(12), dp(6));
+        if (!pendingImageBase64.isEmpty()) {
+            tvAttach.setVisibility(View.VISIBLE);
+            tvAttach.setText("📎 صورة مرفقة جاهزة للتحليل — اضغط للإزالة ✕");
+        } else {
+            tvAttach.setVisibility(View.GONE);
+        }
         tvAttach.setOnClickListener(v -> {
             pendingImageBase64 = "";
             tvAttach.setVisibility(View.GONE);
@@ -358,7 +455,10 @@ public final class ShabramantKaramAiHelper {
         });
 
         btnSend.setOnClickListener(v -> {
-            if (isSending) return;
+            if (isSending) {
+                toast("كرم AI يعمل على طلبك الحالي، انتظر لحظة...");
+                return;
+            }
             String q = etPrompt.getText().toString().trim();
             if (q.isEmpty() && pendingImageBase64.isEmpty()) return;
             if (q.isEmpty()) q = "اشرح وحلّل هذه الصورة بالتفصيل.";
@@ -367,7 +467,7 @@ public final class ShabramantKaramAiHelper {
             String imgMime = pendingImageMime;
             pendingImageBase64 = "";
             if (tvPendingAttachment != null) tvPendingAttachment.setVisibility(View.GONE);
-            sendChatMessage(q, imgB64, imgMime, ttsOn[0]);
+            sendChatMessage(currentMode, q, imgB64, imgMime, ttsOn[0]);
         });
 
         refreshModesAndQuick[0].run();
@@ -383,13 +483,24 @@ public final class ShabramantKaramAiHelper {
             }
         });
         sheet.setOnDismissListener(d -> {
+            waitingForPhoto = false;
+            pendingImageBase64 = "";
             callbacks.onStopSpeaking();
-            activeSheet = null;
+            if (activeSheet == sheet) {
+                activeSheet = null;
+                messagesContainer = null;
+                messagesScroll = null;
+                tvPendingAttachment = null;
+            }
         });
         sheet.show();
     }
 
     private void showGenerateMediaDialog(@NonNull String action) {
+        if (isSending) {
+            toast("انتظر اكتمال الطلب الحالي أولاً...");
+            return;
+        }
         boolean isStory = "storyboard".equals(action);
         EditText et = ShabramantModelsAndUtils.createInput(activity,
                 isStory ? "اكتب فكرة الفيديو أو الإعلان (مثال: إعلان لمطعم مشويات في شبرامنت)"
@@ -400,6 +511,7 @@ public final class ShabramantKaramAiHelper {
         box.setPadding(dp(18), dp(12), dp(18), dp(8));
         box.addView(et);
 
+        final String targetMode = currentMode;
         new AlertDialog.Builder(activity)
                 .setTitle(isStory ? "🎬 استوديو ستوري بورد كرم AI" : "🎨 توليد صورة بالذكاء الاصطناعي (كرم AI)")
                 .setView(box)
@@ -410,16 +522,19 @@ public final class ShabramantKaramAiHelper {
                         toast("اكتب وصفاً أولاً");
                         return;
                     }
-                    runKaramMediaGeneration(action, p);
+                    runKaramMediaGeneration(targetMode, action, p);
                 })
                 .show();
     }
 
-    private void runKaramMediaGeneration(@NonNull String action, @NonNull String prompt) {
-        if (isSending) return;
+    private void runKaramMediaGeneration(@NonNull String targetMode, @NonNull String action, @NonNull String prompt) {
+        if (isSending) {
+            toast("كرم AI يعمل على طلب آخر، انتظر لحظة...");
+            return;
+        }
         isSending = true;
         boolean isStory = "storyboard".equals(action);
-        appendMessage(currentMode, "user", (isStory ? "🎬 طلب ستوري بورد: " : "🎨 طلب صورة AI: ") + prompt, "");
+        appendMessage(targetMode, "user", (isStory ? "🎬 طلب ستوري بورد: " : "🎨 طلب صورة AI: ") + prompt, "");
         appendTempStatus(isStory ? "جاري تصميم مشاهد الستوري بورد عبر كرم AI..." : "جاري توليد الصورة بالذكاء الاصطناعي عبر محرك كرم...");
 
         new Thread(() -> {
@@ -441,76 +556,140 @@ public final class ShabramantKaramAiHelper {
                     String raw = resp.body() != null ? resp.body().string() : "";
                     JSONObject res = new JSONObject(raw);
                     if (!resp.isSuccessful() || !res.optBoolean("ok", false)) {
-                        String err = res.optString("error", "تعذر توليد الوسائط حالياً");
+                        String err = extractWorkerError(res, "تعذر توليد الوسائط حالياً");
                         activity.runOnUiThread(() -> {
                             isSending = false;
-                            appendMessage(currentMode, "model", "تعذر التوليد حالياً: " + err, "");
+                            appendMessage(targetMode, "model", "تعذر التوليد حالياً: " + err, "");
                         });
                         return;
                     }
                     if (isStory) {
                         JSONArray scenes = res.optJSONArray("scenes");
                         StringBuilder sb = new StringBuilder("🎬 تم تجهيز ستوري بورد ذكي:\n\n");
-                        String firstImg = "";
+                        String firstImgSource = "";
                         if (scenes != null) {
                             for (int i = 0; i < scenes.length(); i++) {
                                 JSONObject sc = scenes.optJSONObject(i);
                                 if (sc == null) continue;
                                 sb.append("• المشهد ").append(sc.optInt("sceneNumber", i + 1))
                                         .append(": ").append(sc.optString("narration")).append("\n");
-                                if (firstImg.isEmpty()) {
-                                    firstImg = sc.optString("imageDataUrl");
+                                if (firstImgSource.isEmpty()) {
+                                    firstImgSource = sc.optString("imageDataUrl");
                                 }
                             }
                         }
+                        final String savedPath = persistImageSourceToCache(firstImgSource);
                         final String textOut = sb.toString().trim();
-                        final String imgOut = firstImg;
                         activity.runOnUiThread(() -> {
                             isSending = false;
-                            appendMessage(currentMode, "model", textOut, imgOut);
+                            appendMessage(targetMode, "model", textOut, savedPath);
                         });
                     } else {
-                        String dataUrl = res.optString("dataUrl");
-                        if (dataUrl.isEmpty()) {
+                        String imgSource = res.optString("dataUrl");
+                        if (imgSource.isEmpty()) {
                             String b64 = res.optString("imageBase64");
                             String mime = res.optString("mimeType", "image/png");
-                            if (!b64.isEmpty()) dataUrl = "data:" + mime + ";base64," + b64;
-                            else dataUrl = res.optString("imageUrl");
+                            if (!b64.isEmpty()) imgSource = "data:" + mime + ";base64," + b64;
+                            else imgSource = res.optString("imageUrl");
                         }
+                        final String savedPath = persistImageSourceToCache(imgSource);
                         String provider = res.optString("provider", "Karam Media AI");
-                        final String finalImg = dataUrl;
                         activity.runOnUiThread(() -> {
                             isSending = false;
-                            appendMessage(currentMode, "model",
-                                    "✨ تم توليد الصورة بنجاح عبر (" + provider + ")", finalImg);
+                            appendMessage(targetMode, "model",
+                                    "✨ تم توليد الصورة بنجاح عبر (" + provider + ")", savedPath);
                         });
                     }
                 }
             } catch (Throwable t) {
                 activity.runOnUiThread(() -> {
                     isSending = false;
-                    appendMessage(currentMode, "model", "حدث خطأ أثناء الاتصال بمحرك صور كرم AI، حاول مرة أخرى.", "");
+                    appendMessage(targetMode, "model", "حدث خطأ أثناء الاتصال بمحرك صور كرم AI، حاول مرة أخرى.", "");
                 });
             }
         }).start();
     }
 
-    private void sendChatMessage(@NonNull String userText, @NonNull String imgB64,
-                                 @NonNull String imgMime, boolean speakReply) {
+    private String extractWorkerError(@NonNull JSONObject res, @NonNull String fallback) {
+        JSONObject errObj = res.optJSONObject("error");
+        if (errObj != null) {
+            String msg = errObj.optString("message").trim();
+            if (!msg.isEmpty()) return msg;
+        }
+        String errStr = res.optString("error").trim();
+        if (!errStr.isEmpty() && !errStr.startsWith("{")) return errStr;
+        String msg = res.optString("message").trim();
+        return msg.isEmpty() ? fallback : msg;
+    }
+
+    /**
+     * يحفظ الصورة المولّدة كملف داخل مجلد cache (بدلاً من تخزين Base64 ضخم داخل SharedPreferences)
+     * أو يرجع رابط https مباشرة لتحميله عبر Glide بدون حظر الخيط الرئيسي.
+     */
+    @NonNull
+    private String persistImageSourceToCache(@NonNull String imgSource) {
+        if (imgSource.isEmpty()) return "";
+        if (imgSource.startsWith("https://") || imgSource.startsWith("http://")) {
+            return imgSource;
+        }
+        if (!imgSource.startsWith("data:")) return "";
+        try {
+            int comma = imgSource.indexOf(',');
+            if (comma <= 0) return "";
+            byte[] decoded = Base64.decode(imgSource.substring(comma + 1), Base64.DEFAULT);
+            if (decoded == null || decoded.length == 0) return "";
+            File dir = new File(activity.getCacheDir(), MEDIA_CACHE_DIR);
+            if (!dir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+            }
+            pruneCacheDir(dir, 20);
+            File outFile = new File(dir, "ai_" + System.currentTimeMillis() + ".jpg");
+            Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+            if (bmp != null) {
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 86, fos);
+                } finally {
+                    if (!bmp.isRecycled()) bmp.recycle();
+                }
+                return outFile.getAbsolutePath();
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private void pruneCacheDir(@NonNull File dir, int maxFiles) {
+        try {
+            File[] files = dir.listFiles();
+            if (files == null || files.length <= maxFiles) return;
+            java.util.Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (int i = 0; i < files.length - maxFiles; i++) {
+                //noinspection ResultOfMethodCallIgnored
+                files[i].delete();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void sendChatMessage(@NonNull String targetMode, @NonNull String userText,
+                                 @NonNull String imgB64, @NonNull String imgMime, boolean speakReply) {
         isSending = true;
+        // قراءة السجل السابق قبل إضافة الرسالة الجديدة لتفادي إرسال دور user مكرر لـ Gemini
+        final List<JSONObject> prevHistory = loadHistory(targetMode);
+
         String displayUser = imgB64.isEmpty() ? userText : ("📷 [صورة مرفقة]\n" + userText);
-        appendMessage(currentMode, "user", displayUser, "");
+        appendMessage(targetMode, "user", displayUser, "");
         appendTempStatus("كرم AI يكتب الإجابة الآن...");
 
-        List<JSONObject> hist = loadHistory(currentMode);
         JSONArray histArr = new JSONArray();
-        int start = Math.max(0, hist.size() - 8);
-        for (int i = start; i < hist.size(); i++) {
-            JSONObject h = hist.get(i);
+        int start = Math.max(0, prevHistory.size() - 6);
+        for (int i = start; i < prevHistory.size(); i++) {
+            JSONObject h = prevHistory.get(i);
+            String t = h.optString("text", "").trim();
+            if (t.isEmpty()) continue;
             try {
                 JSONObject item = new JSONObject();
-                item.put("role", h.optString("role", "user"));
-                item.put("text", h.optString("text", ""));
+                item.put("role", "model".equals(h.optString("role")) ? "model" : "user");
+                item.put("text", t);
                 histArr.put(item);
             } catch (Exception ignored) {}
         }
@@ -518,9 +697,8 @@ public final class ShabramantKaramAiHelper {
         JSONObject payload = new JSONObject();
         try {
             payload.put("action", "karam_ai_chat");
-            payload.put("mode", currentMode);
+            payload.put("mode", targetMode);
             payload.put("prompt", userText);
-            payload.put("system_instruction", buildSystemPrompt(currentMode));
             payload.put("history", histArr);
             if (!imgB64.isEmpty()) {
                 payload.put("imageBase64", imgB64);
@@ -533,36 +711,47 @@ public final class ShabramantKaramAiHelper {
             public void onSuccess(@NonNull JSONObject json) {
                 String reply = json.optString("reply", json.optString("answer", "")).trim();
                 if (!reply.isEmpty() && json.optBoolean("ok", true)) {
-                    finishChatSuccess(reply, speakReply);
+                    finishChatSuccess(targetMode, reply, speakReply);
                 } else {
-                    callKaramGasFallback(userText, imgB64, imgMime, hist, speakReply);
+                    callKaramGasFallback(targetMode, userText, imgB64, imgMime, prevHistory, speakReply);
                 }
             }
 
             @Override
             public void onError(@NonNull String message) {
-                callKaramGasFallback(userText, imgB64, imgMime, hist, speakReply);
+                callKaramGasFallback(targetMode, userText, imgB64, imgMime, prevHistory, speakReply);
             }
         });
     }
 
-    private void callKaramGasFallback(@NonNull String userText, @NonNull String imgB64,
-                                      @NonNull String imgMime, @NonNull List<JSONObject> hist,
-                                      boolean speakReply) {
+    private void callKaramGasFallback(@NonNull String targetMode, @NonNull String userText,
+                                      @NonNull String imgB64, @NonNull String imgMime,
+                                      @NonNull List<JSONObject> prevHistory, boolean speakReply) {
         new Thread(() -> {
             try {
                 JSONArray contents = new JSONArray();
-                int start = Math.max(0, hist.size() - 6);
-                for (int i = start; i < hist.size(); i++) {
-                    JSONObject h = hist.get(i);
+                String lastRole = "";
+                int start = Math.max(0, prevHistory.size() - 6);
+                for (int i = start; i < prevHistory.size(); i++) {
+                    JSONObject h = prevHistory.get(i);
                     String txt = h.optString("text").trim();
                     if (txt.isEmpty()) continue;
+                    String role = "model".equals(h.optString("role")) ? "model" : "user";
+                    if (role.equals(lastRole)) continue; // منع تكرار نفس الدور متتالياً
                     JSONObject c = new JSONObject();
-                    c.put("role", "model".equals(h.optString("role")) ? "model" : "user");
+                    c.put("role", role);
                     JSONArray parts = new JSONArray();
                     parts.put(new JSONObject().put("text", txt));
                     c.put("parts", parts);
                     contents.put(c);
+                    lastRole = role;
+                }
+                // لو انتهى السجل بدور user، أضف رد model مختصر للحفاظ على تناوب الأدوار
+                if ("user".equals(lastRole)) {
+                    JSONObject filler = new JSONObject();
+                    filler.put("role", "model");
+                    filler.put("parts", new JSONArray().put(new JSONObject().put("text", "حسناً.")));
+                    contents.put(filler);
                 }
 
                 JSONObject lastMsg = new JSONObject();
@@ -580,7 +769,7 @@ public final class ShabramantKaramAiHelper {
 
                 JSONObject body = new JSONObject();
                 body.put("model", "gemini-3.5-flash-lite");
-                body.put("systemInstruction", buildSystemPrompt(currentMode));
+                body.put("systemInstruction", buildSystemPrompt(targetMode));
                 body.put("contents", contents);
 
                 Request req = new Request.Builder()
@@ -596,26 +785,27 @@ public final class ShabramantKaramAiHelper {
                     if (reply.isEmpty()) {
                         activity.runOnUiThread(() -> {
                             isSending = false;
-                            appendMessage(currentMode, "model", "تعذر الحصول على رد الآن، تأكد من الاتصال بالإنترنت وحاول مجدداً.", "");
+                            appendMessage(targetMode, "model", "تعذر الحصول على رد الآن، تأكد من الاتصال بالإنترنت وحاول مجدداً.", "");
                         });
                     } else {
                         final String finalReply = reply;
-                        activity.runOnUiThread(() -> finishChatSuccess(finalReply, speakReply));
+                        activity.runOnUiThread(() -> finishChatSuccess(targetMode, finalReply, speakReply));
                     }
                 }
             } catch (Throwable t) {
                 activity.runOnUiThread(() -> {
                     isSending = false;
-                    appendMessage(currentMode, "model", "تعذر الاتصال بمحرك كرم AI حالياً، حاول مرة أخرى بعد لحظات.", "");
+                    appendMessage(targetMode, "model", "تعذر الاتصال بمحرك كرم AI حالياً، حاول مرة أخرى بعد لحظات.", "");
                 });
             }
         }).start();
     }
 
-    private void finishChatSuccess(@NonNull String reply, boolean speakReply) {
+    private void finishChatSuccess(@NonNull String targetMode, @NonNull String reply, boolean speakReply) {
         isSending = false;
-        appendMessage(currentMode, "model", reply, "");
-        if (speakReply) {
+        appendMessage(targetMode, "model", reply, "");
+        if (speakReply && isAlive() && activeSheet != null && activeSheet.isShowing()
+                && targetMode.equals(currentMode)) {
             callbacks.onSpeakText(reply);
         }
     }
@@ -630,7 +820,9 @@ public final class ShabramantKaramAiHelper {
             if (parts == null) return "";
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < parts.length(); i++) {
-                String t = parts.optJSONObject(i).optString("text");
+                JSONObject p = parts.optJSONObject(i);
+                if (p == null || p.optBoolean("thought", false)) continue;
+                String t = p.optString("text");
                 if (!t.isEmpty()) sb.append(t);
             }
             return sb.toString().trim();
@@ -667,14 +859,14 @@ public final class ShabramantKaramAiHelper {
     }
 
     private void appendMessage(@NonNull String mode, @NonNull String role,
-                               @NonNull String text, @NonNull String imageData) {
+                               @NonNull String text, @NonNull String imageRef) {
         List<JSONObject> list = loadHistory(mode);
         JSONObject item = new JSONObject();
         try {
             item.put("role", role);
             item.put("text", text);
-            if (!imageData.isEmpty() && imageData.length() < 600_000) {
-                item.put("imageData", imageData);
+            if (!imageRef.isEmpty() && !imageRef.startsWith("data:")) {
+                item.put("imageRef", imageRef);
             }
             item.put("ts", System.currentTimeMillis());
         } catch (Exception ignored) {}
@@ -683,10 +875,6 @@ public final class ShabramantKaramAiHelper {
         saveHistory(mode, list);
         if (mode.equals(currentMode)) {
             renderMessages();
-            if (!imageData.isEmpty() && imageData.length() >= 600_000) {
-                // عرض الصورة الكبيرة فورياً حتى لو لم تُخزّن في SharedPreferences
-                renderImageBubble(imageData);
-            }
         }
     }
 
@@ -719,7 +907,7 @@ public final class ShabramantKaramAiHelper {
         for (JSONObject m : list) {
             boolean isUser = "user".equals(m.optString("role"));
             String text = m.optString("text");
-            String imgData = m.optString("imageData");
+            String imgRef = m.optString("imageRef");
 
             LinearLayout wrap = new LinearLayout(activity);
             wrap.setOrientation(LinearLayout.VERTICAL);
@@ -749,8 +937,8 @@ public final class ShabramantKaramAiHelper {
             tvBody.setTextIsSelectable(true);
             bubble.addView(tvBody);
 
-            if (!imgData.isEmpty()) {
-                ImageView iv = buildGeneratedImageView(imgData);
+            if (!imgRef.isEmpty()) {
+                ImageView iv = buildGeneratedImageView(imgRef);
                 if (iv != null) bubble.addView(iv);
             }
 
@@ -789,32 +977,21 @@ public final class ShabramantKaramAiHelper {
         scrollToBottom();
     }
 
-    private void renderImageBubble(@NonNull String imgData) {
-        if (messagesContainer == null || !isAlive()) return;
-        ImageView iv = buildGeneratedImageView(imgData);
-        if (iv != null) {
-            messagesContainer.addView(iv);
-            scrollToBottom();
-        }
-    }
-
     @Nullable
-    private ImageView buildGeneratedImageView(@NonNull String imgData) {
+    private ImageView buildGeneratedImageView(@NonNull String imgRef) {
+        if (!isAlive() || imgRef.isEmpty()) return null;
         try {
             ImageView iv = new ImageView(activity);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(240), dp(240));
             lp.topMargin = dp(8);
             iv.setLayoutParams(lp);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if (imgData.startsWith("data:")) {
-                int comma = imgData.indexOf(',');
-                if (comma > 0) {
-                    byte[] decoded = Base64.decode(imgData.substring(comma + 1), Base64.DEFAULT);
-                    Bitmap bmp = BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
-                    if (bmp != null) iv.setImageBitmap(bmp);
-                }
+            if (imgRef.startsWith("https://") || imgRef.startsWith("http://")) {
+                Glide.with(activity).load(imgRef).centerCrop().into(iv);
             } else {
-                Glide.with(activity).load(imgData).centerCrop().into(iv);
+                File f = new File(imgRef);
+                if (!f.exists()) return null;
+                Glide.with(activity).load(f).centerCrop().into(iv);
             }
             return iv;
         } catch (Throwable ignored) {
@@ -886,7 +1063,9 @@ public final class ShabramantKaramAiHelper {
 
     private void scrollToBottom() {
         if (messagesScroll != null) {
-            messagesScroll.post(() -> messagesScroll.fullScroll(View.FOCUS_DOWN));
+            messagesScroll.post(() -> {
+                if (messagesScroll != null) messagesScroll.fullScroll(View.FOCUS_DOWN);
+            });
         }
     }
 
