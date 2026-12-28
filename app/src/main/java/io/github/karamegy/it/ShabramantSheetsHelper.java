@@ -1303,11 +1303,17 @@ public class ShabramantSheetsHelper {
     private void showAddReviewDialog(@NonNull ServiceItem item,
                                      @NonNull BottomSheetBusinessProfileBinding sb) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> openAddReviewDialogVerified(item, sb));
+    }
+
+    private void openAddReviewDialogVerified(@NonNull ServiceItem item,
+                                             @NonNull BottomSheetBusinessProfileBinding sb) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user == null || user.isAnonymous()) {
-            callbacks.onRequireGoogleSignIn(() -> showAddReviewDialog(item, sb));
-            return;
-        }
+        if (user == null || user.isAnonymous()) return;
 
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);

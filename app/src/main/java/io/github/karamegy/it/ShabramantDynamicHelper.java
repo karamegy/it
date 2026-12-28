@@ -1913,6 +1913,16 @@ public class ShabramantDynamicHelper {
     // ==================== 6) بلاغات المواطنين (submit_item -> city_reports) ====================
 
     public void showCitizenReportDialog(@NonNull String title) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        boolean signedIn = !ShabramantCommunityCoreHelper.currentUid().isEmpty();
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, signedIn, callbacks.isLocalAdmin(),
+                callbacks::onRequestGoogleSignIn,
+                () -> openCitizenReportDialogVerified(title));
+    }
+
+    private void openCitizenReportDialogVerified(@NonNull String title) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         ScrollView scroll = new ScrollView(activity);
         LinearLayout form = paddedVerticalLayout(20, 12);
         scroll.addView(form);

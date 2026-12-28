@@ -478,13 +478,10 @@ public final class ShabramantCommunityCoreHelper {
             }
         };
 
-        btnAdd.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showAddMarketListingDialog(items, render[0]));
-            } else {
-                showAddMarketListingDialog(items, render[0]);
-            }
-        });
+        btnAdd.setOnClickListener(v -> requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showAddMarketListingDialog(items, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -537,7 +534,13 @@ public final class ShabramantCommunityCoreHelper {
             Glide.with(activity).load(photoUrl).centerCrop().into(iv);
             thumbCard.addView(iv);
             thumbCard.setOnClickListener(v -> showFullPhotoDialog(activity, title,
-                    price.isEmpty() ? "للمقايضة / للتبديل" : price + " جنيه", photoUrl));
+                    price.isEmpty() ? "للمقايضة / للتبديل" : price + " جنيه", photoUrl,
+                    isAdmin || isMine, () -> {
+                        putSafe(o, "photoUrl", "");
+                        upsertDocInCloud(COL_USED_MARKET, id, o);
+                        toast("تم حذف صورة الإعلان بنجاح ✓");
+                        onChanged.run();
+                    }));
             top.addView(thumbCard);
         }
 
@@ -792,13 +795,10 @@ public final class ShabramantCommunityCoreHelper {
             }
         };
 
-        btnRegister.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showRegisterClinicDialog(clinics, render[0]));
-            } else {
-                showRegisterClinicDialog(clinics, render[0]);
-            }
-        });
+        btnRegister.setOnClickListener(v -> requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showRegisterClinicDialog(clinics, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -1197,13 +1197,10 @@ public final class ShabramantCommunityCoreHelper {
             }
         };
 
-        btnPost.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showPostJobDialog(jobs, render[0]));
-            } else {
-                showPostJobDialog(jobs, render[0]);
-            }
-        });
+        btnPost.setOnClickListener(v -> requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showPostJobDialog(jobs, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -1499,13 +1496,10 @@ public final class ShabramantCommunityCoreHelper {
 
                 MaterialButton bReg = ShabramantModelsAndUtils.createActionButton(activity, "+ سجّل كمتبرع بالدم", "#0F6E56", "#FFFFFF");
                 bReg.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1f));
-                bReg.setOnClickListener(v -> {
-                    if (!callbacks.isSignedInWithGoogle()) {
-                        callbacks.onRequireGoogleSignIn(() -> showRegisterBloodDonorDialog(entries, render[0]));
-                    } else {
-                        showRegisterBloodDonorDialog(entries, render[0]);
-                    }
-                });
+                bReg.setOnClickListener(v -> requireVerifiedToPublish(
+                        activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> showRegisterBloodDonorDialog(entries, render[0])));
 
                 MaterialButton bUrg = ShabramantModelsAndUtils.createActionButton(activity, "نداء دم عاجل!", "#DC2626", "#FFFFFF");
                 LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
@@ -1569,13 +1563,10 @@ public final class ShabramantCommunityCoreHelper {
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
                 aLp.bottomMargin = dp(10);
                 bAdd.setLayoutParams(aLp);
-                bAdd.setOnClickListener(v -> {
-                    if (!callbacks.isSignedInWithGoogle()) {
-                        callbacks.onRequireGoogleSignIn(() -> showAddCharityDialog(entries, render[0]));
-                    } else {
-                        showAddCharityDialog(entries, render[0]);
-                    }
-                });
+                bAdd.setOnClickListener(v -> requireVerifiedToPublish(
+                        activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> showAddCharityDialog(entries, render[0])));
                 contentHost.addView(bAdd);
 
                 int shown = 0;
@@ -2219,7 +2210,205 @@ public final class ShabramantCommunityCoreHelper {
         }
     }
 
+    private static final java.util.Set<String> VERIFIED_OWNER_UIDS =
+            Collections.synchronizedSet(new java.util.HashSet<>());
+
+    public static void updateVerifiedBusinessOwners(@NonNull List<ShabramantModelsAndUtils.ServiceItem> services) {
+        VERIFIED_OWNER_UIDS.clear();
+        for (ShabramantModelsAndUtils.ServiceItem s : services) {
+            if (s != null && s.verified && "approved".equals(s.status) && !TextUtils.isEmpty(s.ownerUid)) {
+                VERIFIED_OWNER_UIDS.add(s.ownerUid);
+            }
+        }
+    }
+
+    public static boolean isVerifiedBusinessOwnerUid(String uid) {
+        return !TextUtils.isEmpty(uid) && VERIFIED_OWNER_UIDS.contains(uid);
+    }
+
+    /**
+     * بوابة التوثيق الإلزامية قبل نشر أي محتوى أو تعليق أو صورة أو إعلان في التطبيق.
+     * - المدير والمشرفون مسموح لهم دائماً.
+     * - الحسابات المجمّدة إدارياً ممنوعة دائماً.
+     * - عند تفعيل قصر النشر على الموثّقين: يُسمح فقط لمن يملك شارة التوثيق (verifiedMember) من الأدمن أو نشاط تجاري موثّق.
+     */
+    public static void requireVerifiedToPublish(
+            @NonNull AppCompatActivity act,
+            boolean isSignedInWithGoogle,
+            boolean isAdmin,
+            @NonNull java.util.function.Consumer<Runnable> requireGoogleSignIn,
+            @NonNull Runnable onAllowed) {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        String uid = currentUid();
+        if (!isSignedInWithGoogle || TextUtils.isEmpty(uid)) {
+            requireGoogleSignIn.accept(() -> requireVerifiedToPublish(act, true, isAdmin, requireGoogleSignIn, onAllowed));
+            return;
+        }
+        if (isAdmin) {
+            onAllowed.run();
+            return;
+        }
+        SharedPreferences cachePrefs = act.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE);
+        Runnable evaluateCached = () -> {
+            if (act.isFinishing() || act.isDestroyed()) return;
+            JSONObject cached = readCachedUserProfile(cachePrefs, uid);
+            evaluateVerificationAndProceed(act, cachePrefs, uid, cached, onAllowed);
+        };
+
+        try {
+            FirebaseFirestore.getInstance()
+                    .collection(ShabramantSocialProfileHelper.COL_USER_PROFILES)
+                    .document(uid)
+                    .get()
+                    .addOnSuccessListener(doc -> {
+                        if (act.isFinishing() || act.isDestroyed()) return;
+                        JSONObject prof = readCachedUserProfile(cachePrefs, uid);
+                        if (doc != null && doc.exists() && doc.getData() != null) {
+                            prof = mapToJson(doc.getData());
+                            cachePrefs.edit().putString("profile_" + uid, prof.toString()).apply();
+                        }
+                        evaluateVerificationAndProceed(act, cachePrefs, uid, prof, onAllowed);
+                    })
+                    .addOnFailureListener(e -> evaluateCached.run());
+        } catch (Throwable t) {
+            evaluateCached.run();
+        }
+    }
+
+    private static JSONObject readCachedUserProfile(@NonNull SharedPreferences prefs, @NonNull String uid) {
+        String raw = prefs.getString("profile_" + uid, "");
+        if (!raw.isEmpty()) {
+            try { return new JSONObject(raw); } catch (Exception ignored) {}
+        }
+        return new JSONObject();
+    }
+
+    private static void evaluateVerificationAndProceed(
+            @NonNull AppCompatActivity act,
+            @NonNull SharedPreferences cachePrefs,
+            @NonNull String uid,
+            @NonNull JSONObject prof,
+            @NonNull Runnable onAllowed) {
+        if (prof.optBoolean("blocked", false)) {
+            Toast.makeText(act, "حسابك مجمّد مؤقتاً من الإدارة ولا يمكنك النشر حالياً.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!ShabramantFeatureControls.isEnabled(act, ShabramantFeatureControls.FLAG_VERIFIED_ONLY_PUBLISH)) {
+            onAllowed.run();
+            return;
+        }
+        boolean isVerified = prof.optBoolean("verifiedMember", false) || isVerifiedBusinessOwnerUid(uid);
+        if (isVerified) {
+            onAllowed.run();
+            return;
+        }
+        showVerificationRequiredDialog(act, cachePrefs, uid, prof);
+    }
+
+    public static void showVerificationRequiredDialog(
+            @NonNull AppCompatActivity act,
+            @NonNull SharedPreferences cachePrefs,
+            @NonNull String uid,
+            @NonNull JSONObject existingProf) {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        boolean alreadyRequested = existingProf.optBoolean("verificationRequested", false);
+        String msg = alreadyRequested
+                ? "تم إرسال طلب توثيق حسابك بنجاح وهو قيد المراجعة حالياً من قِبل المدير العام ⏳.\n\nبمجرد اعتماد التوثيق، ستتمكن من النشر والتعليق ورفع الصور في الجروب العام وكل أقسام شبرامنت لايف."
+                : "للحفاظ على أمان وموثوقية مجتمع شبرامنت لايف، يُسمح بالنشر أو التعليق أو رفع الصور للأشخاص الموثّقين فقط ✓.\n\nاضغط «طلب توثيق حسابي» لإرسال بياناتك للمدير العام لتفعيل شارة التوثيق لحسابك فوراً.";
+
+        AlertDialog.Builder b = new AlertDialog.Builder(act)
+                .setTitle("النشر متاح للأشخاص الموثّقين فقط 🛡️")
+                .setMessage(msg)
+                .setNegativeButton("حسناً", null);
+        if (!alreadyRequested) {
+            b.setPositiveButton("طلب توثيق حسابي ✓", (d, w) -> showRequestVerificationForm(act, cachePrefs, uid, existingProf));
+        } else {
+            b.setNeutralButton("تحديث بيانات الطلب", (d, w) -> showRequestVerificationForm(act, cachePrefs, uid, existingProf));
+        }
+        b.show();
+    }
+
+    public static void showRequestVerificationForm(
+            @NonNull AppCompatActivity act,
+            @NonNull SharedPreferences cachePrefs,
+            @NonNull String uid,
+            @NonNull JSONObject existingProf) {
+        if (act.isFinishing() || act.isDestroyed() || TextUtils.isEmpty(uid)) return;
+        ScrollView sv = new ScrollView(act);
+        LinearLayout form = new LinearLayout(act);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(act, 20), dp(act, 12), dp(act, 20), dp(act, 8));
+        sv.addView(form);
+
+        FirebaseUser fu = FirebaseAuth.getInstance().getCurrentUser();
+        String defName = existingProf.optString("displayName");
+        if (defName.isEmpty() && fu != null && !TextUtils.isEmpty(fu.getDisplayName())) {
+            defName = fu.getDisplayName().trim();
+        }
+        EditText etName = ShabramantModelsAndUtils.createInput(act, "الاسم الحقيقي الثلاثي *");
+        etName.setText(defName);
+
+        EditText etPhone = ShabramantModelsAndUtils.createInput(act, "رقم هاتف / واتساب للتأكيد *");
+        etPhone.setInputType(InputType.TYPE_CLASS_PHONE);
+        etPhone.setText(existingProf.optString("verificationPhone", existingProf.optString("phone")));
+
+        EditText etArea = ShabramantModelsAndUtils.createInput(act, "المنطقة داخل شبرامنت (مثال: طريق المريوطية)");
+        etArea.setText(existingProf.optString("neighborhood"));
+
+        EditText etNote = ShabramantModelsAndUtils.createInput(act, "المهنة أو ملاحظة تعريفية للمدير العام");
+        etNote.setText(existingProf.optString("verificationNote", existingProf.optString("profession")));
+
+        form.addView(etName);
+        form.addView(etPhone);
+        form.addView(etArea);
+        form.addView(etNote);
+
+        AlertDialog dlg = new AlertDialog.Builder(act)
+                .setTitle("طلب توثيق الحساب ✓")
+                .setView(sv)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إرسال الطلب للإدارة ✓", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = etName.getText().toString().trim();
+            String phone = etPhone.getText().toString().trim();
+            if (name.isEmpty()) { etName.setError("اكتب اسمك الحقيقي"); return; }
+            if (phone.length() < 8) { etPhone.setError("أدخل رقم هاتف صحيح"); return; }
+
+            JSONObject updated = existingProf;
+            putSafe(updated, "uid", uid);
+            putSafe(updated, "displayName", name);
+            putSafe(updated, "phone", phone);
+            putSafe(updated, "verificationPhone", phone);
+            putSafe(updated, "neighborhood", etArea.getText().toString().trim());
+            putSafe(updated, "verificationNote", etNote.getText().toString().trim());
+            if (updated.optString("profession").isEmpty()) {
+                putSafe(updated, "profession", etNote.getText().toString().trim());
+            }
+            if (fu != null && !TextUtils.isEmpty(fu.getEmail())) {
+                putSafe(updated, "email", fu.getEmail());
+            }
+            if (fu != null && fu.getPhotoUrl() != null && updated.optString("photoUrl").isEmpty()) {
+                putSafe(updated, "photoUrl", fu.getPhotoUrl().toString());
+            }
+            putSafe(updated, "verificationRequested", true);
+            putSafe(updated, "verificationRequestedAtMs", System.currentTimeMillis());
+            putSafe(updated, "updatedAtMs", System.currentTimeMillis());
+
+            cachePrefs.edit().putString("profile_" + uid, updated.toString()).apply();
+            upsertDocInCloud(ShabramantSocialProfileHelper.COL_USER_PROFILES, uid, updated);
+            dlg.dismiss();
+            Toast.makeText(act, "تم إرسال طلب توثيق حسابك للمدير العام بنجاح ✓", Toast.LENGTH_LONG).show();
+        });
+    }
+
     static void showFullPhotoDialog(@NonNull AppCompatActivity act, String title, String subtitle, String url) {
+        showFullPhotoDialog(act, title, subtitle, url, false, null);
+    }
+
+    static void showFullPhotoDialog(@NonNull AppCompatActivity act, String title, String subtitle, String url,
+                                    boolean canDeletePhoto, Runnable onDeletePhoto) {
         if (act.isFinishing() || act.isDestroyed() || TextUtils.isEmpty(url)) return;
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -2250,7 +2439,18 @@ public final class ShabramantCommunityCoreHelper {
             tvS.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(act));
             root.addView(tvS);
         }
-        new AlertDialog.Builder(act).setView(root).setPositiveButton("إغلاق", null).show();
+        AlertDialog.Builder bld = new AlertDialog.Builder(act)
+                .setView(root)
+                .setPositiveButton("إغلاق", null);
+        if (canDeletePhoto && onDeletePhoto != null) {
+            bld.setNegativeButton("حذف الصورة 🗑️", (d, w) -> new AlertDialog.Builder(act)
+                    .setTitle("تأكيد حذف الصورة")
+                    .setMessage("هل تريد حذف هذه الصورة نهائياً؟")
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حذف نهائي", (d2, w2) -> onDeletePhoto.run())
+                    .show());
+        }
+        bld.show();
     }
 
     static void buildFilterChipsRow(@NonNull AppCompatActivity act,

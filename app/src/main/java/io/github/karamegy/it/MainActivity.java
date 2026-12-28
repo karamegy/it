@@ -2445,6 +2445,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void applyLoadedServices(List<ServiceItem> items, boolean updateSyncTime) {
         loadedServices.clear();
         loadedServices.addAll(items);
+        ShabramantCommunityCoreHelper.updateVerifiedBusinessOwners(loadedServices);
         // ترتيب الموثق أولاً ثم المفتوح حالياً
         Collections.sort(loadedServices, (a, b) -> {
             if (a.verified != b.verified) return a.verified ? -1 : 1;

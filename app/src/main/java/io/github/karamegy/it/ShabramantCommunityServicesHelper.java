@@ -197,13 +197,10 @@ public final class ShabramantCommunityServicesHelper {
             }
         };
 
-        btnAdd.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showAddLostFoundDialog(items, render[0]));
-            } else {
-                showAddLostFoundDialog(items, render[0]);
-            }
-        });
+        btnAdd.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showAddLostFoundDialog(items, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -256,7 +253,13 @@ public final class ShabramantCommunityServicesHelper {
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             Glide.with(activity).load(photoUrl).centerCrop().into(iv);
             tc.addView(iv);
-            tc.setOnClickListener(v -> ShabramantCommunityCoreHelper.showFullPhotoDialog(activity, title, place, photoUrl));
+            tc.setOnClickListener(v -> ShabramantCommunityCoreHelper.showFullPhotoDialog(
+                    activity, title, place, photoUrl, isAdmin || isMine, () -> {
+                        ShabramantCommunityCoreHelper.putSafe(o, "photoUrl", "");
+                        ShabramantCommunityCoreHelper.upsertDocInCloud(ShabramantCommunityCoreHelper.COL_LOST_FOUND, id, o);
+                        toast("تم حذف صورة البلاغ بنجاح ✓");
+                        onChanged.run();
+                    }));
             top.addView(tc);
         }
 
@@ -508,13 +511,10 @@ public final class ShabramantCommunityServicesHelper {
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
                 nLp.bottomMargin = dp(10);
                 bNew.setLayoutParams(nLp);
-                bNew.setOnClickListener(v -> {
-                    if (!callbacks.isSignedInWithGoogle()) {
-                        callbacks.onRequireGoogleSignIn(() -> showNewDeliveryOrderDialog(records, render[0]));
-                    } else {
-                        showNewDeliveryOrderDialog(records, render[0]);
-                    }
-                });
+                bNew.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                        activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> showNewDeliveryOrderDialog(records, render[0])));
                 contentHost.addView(bNew);
 
                 int shown = 0;
@@ -541,13 +541,10 @@ public final class ShabramantCommunityServicesHelper {
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
                 nLp.bottomMargin = dp(10);
                 bRegRider.setLayoutParams(nLp);
-                bRegRider.setOnClickListener(v -> {
-                    if (!callbacks.isSignedInWithGoogle()) {
-                        callbacks.onRequireGoogleSignIn(() -> showRegisterRiderDialog(records, render[0]));
-                    } else {
-                        showRegisterRiderDialog(records, render[0]);
-                    }
-                });
+                bRegRider.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                        activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> showRegisterRiderDialog(records, render[0])));
                 contentHost.addView(bRegRider);
 
                 int shown = 0;
@@ -951,13 +948,10 @@ public final class ShabramantCommunityServicesHelper {
             }
         };
 
-        btnAdd.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showAddEduDialog(items, render[0]));
-            } else {
-                showAddEduDialog(items, render[0]);
-            }
-        });
+        btnAdd.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showAddEduDialog(items, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -1192,13 +1186,10 @@ public final class ShabramantCommunityServicesHelper {
             }
         };
 
-        btnAdd.setOnClickListener(v -> {
-            if (!callbacks.isSignedInWithGoogle()) {
-                callbacks.onRequireGoogleSignIn(() -> showAddCarpoolDialog(trips, render[0]));
-            } else {
-                showAddCarpoolDialog(trips, render[0]);
-            }
-        });
+        btnAdd.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> showAddCarpoolDialog(trips, render[0])));
 
         render[0].run();
         h.dialog.show();
@@ -1607,7 +1598,39 @@ public final class ShabramantCommunityServicesHelper {
                     });
                     acts.addView(bApp);
                 }
+                String itemPhoto = ShabramantModelsAndUtils.firstNonEmpty(
+                        o.optString("photoUrl"), o.optString("sharedProductImage"));
+                if (!itemPhoto.isEmpty()) {
+                    MaterialButton bDelImg = ShabramantModelsAndUtils.createActionButton(
+                            activity, "حذف الصورة فقط 🗑️", "#FFEDD5", "#9A3412");
+                    bDelImg.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                            .setTitle("حذف الصورة")
+                            .setMessage("هل تريد حذف الصورة المرفقة بهذا المنشور نهائياً؟")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف الصورة", (d, w) -> {
+                                ShabramantCommunityCoreHelper.putSafe(o, "photoUrl", "");
+                                ShabramantCommunityCoreHelper.putSafe(o, "sharedProductImage", "");
+                                ShabramantCommunityCoreHelper.upsertDocInCloud(curCol, id, o);
+                                ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
+                                toast("تم حذف الصورة نهائياً ✓");
+                                renderList[0].run();
+                            })
+                            .show());
+                    acts.addView(bDelImg);
+                }
+
                 if (isPublicGroup) {
+                    org.json.JSONArray cArr = o.optJSONArray("comments");
+                    int cCnt = cArr == null ? 0 : cArr.length();
+                    if (cCnt > 0) {
+                        MaterialButton bCmts = ShabramantModelsAndUtils.createActionButton(
+                                activity, "التعليقات (" + cCnt + ") 💬", "#EDE9FE", "#5B21B6");
+                        bCmts.setOnClickListener(v -> showAdminCommentsModerationDialog(curCol, o, () -> {
+                            ShabramantCommunityCoreHelper.saveCachedCollection(prefs, curCol, currentItems);
+                            renderList[0].run();
+                        }));
+                        acts.addView(bCmts);
+                    }
                     MaterialButton bPin = ShabramantModelsAndUtils.createActionButton(
                             activity, pinned ? "إلغاء التثبيت" : "تثبيت 📌", "#FEF3C7", "#92400E");
                     bPin.setOnClickListener(v -> {
@@ -1684,6 +1707,89 @@ public final class ShabramantCommunityServicesHelper {
 
         loadSelectedModule[0].run();
         h.dialog.show();
+    }
+
+    private void showAdminCommentsModerationDialog(@NonNull String col, @NonNull JSONObject post, @NonNull Runnable onChanged) {
+        ScrollView sv = new ScrollView(activity);
+        LinearLayout listBox = new LinearLayout(activity);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        listBox.setPadding(dp(16), dp(10), dp(16), dp(8));
+        sv.addView(listBox);
+
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            listBox.removeAllViews();
+            org.json.JSONArray arr = post.optJSONArray("comments");
+            if (arr == null || arr.length() == 0) {
+                ShabramantCommunityCoreHelper.addEmptyState(activity, listBox, "لا توجد تعليقات على هذا المنشور.");
+                return;
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                final int idx = i;
+                JSONObject c = arr.optJSONObject(i);
+                if (c == null) continue;
+                MaterialCardView card = ShabramantCommunityCoreHelper.createItemCard(activity);
+                LinearLayout inner = new LinearLayout(activity);
+                inner.setOrientation(LinearLayout.VERTICAL);
+                inner.setPadding(dp(12), dp(8), dp(12), dp(8));
+                card.addView(inner);
+
+                LinearLayout top = new LinearLayout(activity);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                TextView tvA = new TextView(activity);
+                tvA.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                tvA.setText(c.optString("authorName", "عضو") + " • "
+                        + ShabramantCommunityCoreHelper.formatRelativeTimeAr(c.optLong("atMs", System.currentTimeMillis())));
+                tvA.setTextSize(12f);
+                tvA.setTypeface(null, Typeface.BOLD);
+                tvA.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
+                top.addView(tvA);
+
+                TextView tvDel = new TextView(activity);
+                tvDel.setText("حذف 🗑️");
+                tvDel.setTextSize(11f);
+                tvDel.setTypeface(null, Typeface.BOLD);
+                tvDel.setTextColor(Color.parseColor("#B91C1C"));
+                tvDel.setPadding(dp(8), dp(2), dp(8), dp(2));
+                tvDel.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#FEE2E2"));
+                tvDel.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                        .setTitle("حذف التعليق")
+                        .setMessage("هل تريد حذف هذا التعليق نهائياً؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف نهائي", (d2, w2) -> {
+                            org.json.JSONArray curArr = post.optJSONArray("comments");
+                            org.json.JSONArray rebuilt = new org.json.JSONArray();
+                            if (curArr != null) {
+                                for (int k = 0; k < curArr.length(); k++) {
+                                    if (k != idx) rebuilt.put(curArr.opt(k));
+                                }
+                            }
+                            ShabramantCommunityCoreHelper.putSafe(post, "comments", rebuilt);
+                            ShabramantCommunityCoreHelper.upsertDocInCloud(col, post.optString("id"), post);
+                            toast("تم حذف التعليق ✓");
+                            render[0].run();
+                            onChanged.run();
+                        })
+                        .show());
+                top.addView(tvDel);
+                inner.addView(top);
+
+                TextView tvBody = new TextView(activity);
+                tvBody.setText(c.optString("text"));
+                tvBody.setTextSize(13.5f);
+                tvBody.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+                tvBody.setPadding(0, dp(4), 0, 0);
+                inner.addView(tvBody);
+                listBox.addView(card);
+            }
+        };
+        render[0].run();
+        new AlertDialog.Builder(activity)
+                .setTitle("رقابة وحذف تعليقات المنشور 🛡️")
+                .setView(sv)
+                .setPositiveButton("إغلاق", null)
+                .show();
     }
 
     private void showAdminEditCommunityItemDialog(@NonNull String col, @NonNull JSONObject o, @NonNull Runnable onSaved) {

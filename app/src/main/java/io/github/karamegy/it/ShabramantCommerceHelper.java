@@ -470,10 +470,14 @@ public final class ShabramantCommerceHelper {
 
     public void showCreateCouponDialog(ServiceItem prefillBiz) {
         if (!isAlive()) return;
-        if (!callbacks.isSignedInWithGoogle()) {
-            callbacks.onRequireGoogleSignIn(() -> showCreateCouponDialog(prefillBiz));
-            return;
-        }
+        ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                callbacks::onRequireGoogleSignIn,
+                () -> openCreateCouponDialogVerified(prefillBiz));
+    }
+
+    private void openCreateCouponDialogVerified(ServiceItem prefillBiz) {
+        if (!isAlive()) return;
         ScrollView scroll = new ScrollView(activity);
         LinearLayout form = new LinearLayout(activity);
         form.setOrientation(LinearLayout.VERTICAL);
