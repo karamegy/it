@@ -648,13 +648,22 @@ async function handleKaramAiChat(body, env, cfg) {
   const prompt = sanitizeText(body?.prompt || body?.query || "", 2000);
   const rawMode = sanitizeText(body?.mode || "general", 32).toLowerCase();
   const mode = hasOwn(KARAM_AI_MODE_PROMPTS, rawMode) ? rawMode : "general";
-  const imgB64 = typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "";
-  const imgMime = typeof body?.imageMime === "string" && /^image\/(jpeg|png|webp)$/.test(body.imageMime) ? body.imageMime : "image/jpeg";
+  let imgB64 = typeof body?.imageBase64 === "string" ? body.imageBase64.trim() : "";
+  const dataUriMatch = imgB64.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+  let imgMime = typeof body?.imageMime === "string" && /^image\/(jpeg|png|webp)$/.test(body.imageMime) ? body.imageMime : "image/jpeg";
+  if (dataUriMatch) {
+    imgMime = dataUriMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataUriMatch[1].toLowerCase();
+    imgB64 = dataUriMatch[2].trim();
+  }
+  imgB64 = imgB64.replace(/\s+/g, "");
   if (!prompt && !imgB64) {
     return jsonRes({ ok: false, error: "يرجى إدخال سؤال أو إرفاق صورة." }, 400);
   }
   if (imgB64.length > 2.5 * 1024 * 1024) {
     return jsonRes({ ok: false, error: "حجم الصورة كبير جداً (الحد الأقصى 2MB)." }, 413);
+  }
+  if (imgB64 && !/^[A-Za-z0-9+/=]+$/.test(imgB64)) {
+    return jsonRes({ ok: false, error: "صيغة الصورة المرفقة غير صالحة." }, 400);
   }
   // نظام تعليمات محدد من الخادم فقط لمنع استغلال البروكسي بأوامر نظام مخصصة
   const sysText = KARAM_AI_MODE_PROMPTS[mode];
@@ -996,7 +1005,7 @@ async function handleAdminAction(action, body, env, idToken) {
   };
   const entry = decisions[decision];
   if (!entry) return jsonRes({ ok: false, reply_ar: "قرار المراجعة غير معروف." }, 400);
-  const updated = await patchDocFields(env, auth.idToken, "services", serviceId, entry[0], parseServiceDoc, "Firestore patch");
+  const updated = await patchDocFields(env, auth.idToken, "services", serviceId, entry[0], parseServiceDoc, "Firestore patch", true);
   if (!updated.doc) return jsonRes({ ok: false, error: updated.error, reply_ar: "تعذّر حفظ قرار الإدارة." }, updated.status === 403 ? 403 : 502);
   invalidateCache();
   return jsonRes({ ok: true, isAdmin: true, isSuperAdmin: auth.access.isSuperAdmin, reply_ar: entry[1], business: toAdminPlace(updated.doc) });
@@ -1234,7 +1243,7 @@ async function handleSectionAction(action, body, env, idToken, cfg) {
     if (fields.status === "approved") invalidateSectionsCache();
     return jsonRes({ ok: true, reply_ar: fields.status === "approved" ? "تم نشر مشاركتك بنجاح." : "تم استلام مشاركتك بنجاح وسيتم مراجعتها.", item: created.doc }, 201);
   }
-  const auth = await requireAdmin(env, idToken, isAll ? null : sectionRequiredPerm(section)); if (auth.errorResponse) return auth.errorResponse;
+  const auth = await requireAdmin(env, idToken, isAll ? "sections" : sectionRequiredPerm(section)); if (auth.errorResponse) return auth.errorResponse;
   if (action === "admin_list_items") {
     const res = isLegacy || isAll
       ? await runCollectionQuery(env, auth.idToken, targetCol, null, null, 300, (d) => parseGenericDoc(d, isLegacy ? section : ""))
@@ -1364,9 +1373,9 @@ async function fsDocRequest(url, options, label, parser = parseServiceDoc) {
   } catch (err) { return { doc: null, status: "exception", error: String(err) }; }
 }
 const readBusinessById = (env, idToken, id) => fsDocRequest(`${fsBaseUrl(env)}/services/${encodeURIComponent(id)}`, { headers: idToken ? { Authorization: `Bearer ${idToken}` } : {} }, "Firestore read");
-const patchDocFields = (env, idToken, col, id, fields, parser, label) => {
+const patchDocFields = (env, idToken, col, id, fields, parser, label, requireExists = false) => {
   const keys = Object.keys(fields); if (keys.length === 0) return Promise.resolve({ doc: null, status: 400, error: "empty_patch" });
-  const mask = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
+  const mask = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&") + (requireExists ? "&currentDocument.exists=true" : "");
   return fsDocRequest(`${fsBaseUrl(env)}/${col}/${encodeURIComponent(id)}?${mask}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ fields: encodeFields(fields) }) }, label, parser);
 };
 const CARD_THEMES = new Set(["standard", "nile_nature", "golden_sunset", "aurora_cyber", "ocean_breeze", "emerald_royal", "royal_obsidian", "rose_garden"]);
@@ -1377,13 +1386,16 @@ function parseServiceDoc(doc) {
   const lat = toCoord(d.lat, -90, 90), lng = toCoord(d.lng, -180, 180), okCoords = lat !== null && lng !== null && !(lat === 0 && lng === 0);
   const products = (Array.isArray(d.products) ? d.products : []).filter((p) => p && typeof p === "object" && String(p.name || "").trim()).map((p) => ({ name: String(p.name).trim(), price: toFinite(p.price), unit: String(p.unit || "").trim(), available: typeof p.available === "boolean" ? p.available : true }));
   const extraObj = d.extra && typeof d.extra === "object" && !Array.isArray(d.extra) ? d.extra : {};
-  const cardTheme = normalizeCardTheme(d.cardTheme || d.card_theme || extraObj.cardTheme || extraObj.card_theme || "standard");
+  const cardTheme = normalizeCardTheme(d.cardTheme || d.card_theme || "standard");
+  const rawRating = toFinite(d.rating), rawRatingCount = toFinite(d.ratingCount);
+  const rating = rawRating !== null && rawRating >= 0 && rawRating <= 5 ? Math.round(rawRating * 10) / 10 : 0;
+  const ratingCount = rawRatingCount !== null && rawRatingCount >= 0 ? Math.round(rawRatingCount) : 0;
   return {
     id: fullName.includes("/") ? fullName.split("/").pop() : `fs_${Math.random().toString(36).slice(2, 9)}`,
     name: String(d.name || "").trim(), category: normalizeSlug(d.category) || "all", phone: String(d.phone || "").trim(), whatsapp: String(d.whatsapp || "").trim(),
     address: String(d.address || "").trim(), hours: String(d.hours || "").trim(), description: String(d.description || "").trim(),
     logoUrl: sanitizeHttps(d.logoUrl || ""), coverUrl: sanitizeHttps(d.coverUrl || ""), isOpen: typeof d.isOpen === "boolean" ? d.isOpen : null,
-    hasDelivery: typeof d.hasDelivery === "boolean" ? d.hasDelivery : null, lat: okCoords ? lat : null, lng: okCoords ? lng : null, rating: 0, ratingCount: 0, keywords: parseStringList(d.keywords, 30, 40), products,
+    hasDelivery: typeof d.hasDelivery === "boolean" ? d.hasDelivery : null, lat: okCoords ? lat : null, lng: okCoords ? lng : null, rating, ratingCount, keywords: parseStringList(d.keywords, 30, 40), products,
     extra: extraObj, cardTheme,
     ownerUid: String(d.ownerUid || "").trim(), ownerName: String(d.ownerName || "").trim(), ownerEmail: String(d.ownerEmail || "").trim(),
     status: String(d.status || "approved").trim(), verified: d.verified === true, verifiedAt: d.verifiedAt || null, verifiedBy: String(d.verifiedBy || "").trim(), reviewedBy: String(d.reviewedBy || "").trim(), reviewedByEmail: String(d.reviewedByEmail || "").trim(), reviewedByName: String(d.reviewedByName || "").trim(),
@@ -1407,7 +1419,12 @@ function buildEditablePatch(body, cfg) {
   if (hasOwn(body, "lng")) patch.lng = toCoord(body.lng, -180, 180);
   if (hasOwn(body, "keywords")) patch.keywords = parseStringList(body.keywords, 30, 40);
   if (hasOwn(body, "products")) patch.products = sanitizeProducts(body.products);
-  if (hasOwn(body, "extra")) patch.extra = sanitizeExtra(body.extra);
+  if (hasOwn(body, "extra")) {
+    const safeExtra = sanitizeExtra(body.extra);
+    delete safeExtra.cardTheme;
+    delete safeExtra.card_theme;
+    patch.extra = safeExtra;
+  }
   return patch;
 }
 function sanitizeProducts(raw) {

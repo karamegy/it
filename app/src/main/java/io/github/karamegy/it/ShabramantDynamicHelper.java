@@ -1631,8 +1631,9 @@ public class ShabramantDynamicHelper {
                     showCitizenReportDialog("بلاغ مواطن");
                 },
                 (sheet, srl) -> {
-                    loadCityReports(true);
+                    loadCityReports(false);
                     srl.postDelayed(() -> {
+                        if (!isAlive()) return;
                         srl.setRefreshing(false);
                         if (sheet.isShowing()) sheet.dismiss();
                         showApprovedReportsListDialog(filterStatus);
@@ -4478,12 +4479,12 @@ public class ShabramantDynamicHelper {
                     if (anon != null) {
                         anon.getIdToken(false)
                                 .addOnSuccessListener(tok -> executePost(payload, tok.getToken(), true, true, callback))
-                                .addOnFailureListener(err -> callback.onError("تعذر تجهيز جلسة المصادقة"));
+                                .addOnFailureListener(err -> { if (isAlive()) callback.onError("تعذر تجهيز جلسة المصادقة"); });
                     } else {
-                        callback.onError("تعذر تسجيل الجلسة");
+                        if (isAlive()) callback.onError("تعذر تسجيل الجلسة");
                     }
                 })
-                .addOnFailureListener(e -> callback.onError("تعذر المصادقة — تأكد من الإنترنت وتفعيل Anonymous Auth"));
+                .addOnFailureListener(e -> { if (isAlive()) callback.onError("تعذر المصادقة — تأكد من الإنترنت وتفعيل Anonymous Auth"); });
     }
 
     private void executePost(JSONObject payload, String token, boolean requireToken,
@@ -4962,6 +4963,7 @@ public class ShabramantDynamicHelper {
     }
 
     private void showSimpleDialog(String title, String message) {
+        if (!isAlive()) return;
         new AlertDialog.Builder(activity)
                 .setTitle(title)
                 .setMessage(message)

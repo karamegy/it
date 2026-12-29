@@ -1200,7 +1200,7 @@
                                 android:paddingVertical="3dp"
                                 android:text="● مباشر"
                                 android:textAppearance="?attr/textAppearanceLabelSmall"
-                                android:textColor="#0F766E"
+                                android:textColor="#FFFFFF"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -1230,6 +1230,7 @@
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
                                 android:text="📊 بورصة الأسعار"
+                                android:textColor="#FFFFFF"
                                 android:textSize="12.5sp"
                                 app:backgroundTint="#0F766E"
                                 app:cornerRadius="14dp" />

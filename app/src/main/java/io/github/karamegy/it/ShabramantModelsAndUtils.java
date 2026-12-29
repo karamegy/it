@@ -199,15 +199,8 @@ public final class ShabramantModelsAndUtils {
         Double ratingObj = getDoubleSafe(doc, "rating");
         double rating = (ratingObj != null && isFiniteCompat(ratingObj)) ? ratingObj : 0.0;
         String mapsUrl = firstNonEmpty(doc.getString("mapsUrl"), doc.getString("maps_url"));
-        String extraTheme = "";
-        Object extraRaw = doc.get("extra");
-        if (extraRaw instanceof Map) {
-            Object t = ((Map<?, ?>) extraRaw).get("cardTheme");
-            if (t == null) t = ((Map<?, ?>) extraRaw).get("card_theme");
-            if (t != null) extraTheme = String.valueOf(t);
-        }
         String cardTheme = ShabramantCardThemes.normalizeKey(firstNonEmpty(
-                doc.getString("cardTheme"), doc.getString("card_theme"), extraTheme));
+                doc.getString("cardTheme"), doc.getString("card_theme")));
 
         return new ServiceItem(
                 doc.getId(), ownerUid, name.trim(), cat, phone, whatsapp, address,
@@ -248,12 +241,8 @@ public final class ShabramantModelsAndUtils {
             String coverUrl = firstNonEmpty(optCleanString(obj, "coverUrl"), optCleanString(obj, "cover_url"));
             String source = firstNonEmpty(optCleanString(obj, "source"), "firestore");
             String mapsUrl = firstNonEmpty(optCleanString(obj, "mapsUrl"), optCleanString(obj, "maps_url"));
-            JSONObject extraObj = obj.optJSONObject("extra");
-            String extraTheme = extraObj != null
-                    ? firstNonEmpty(optCleanString(extraObj, "cardTheme"), optCleanString(extraObj, "card_theme"))
-                    : "";
             String cardTheme = ShabramantCardThemes.normalizeKey(firstNonEmpty(
-                    optCleanString(obj, "cardTheme"), optCleanString(obj, "card_theme"), extraTheme));
+                    optCleanString(obj, "cardTheme"), optCleanString(obj, "card_theme")));
             Boolean isOpen = obj.isNull("isOpen") ? null : obj.optBoolean("isOpen");
             double rating = obj.optDouble("rating", 0.0);
             if (!isFiniteCompat(rating)) rating = 0.0;
@@ -517,6 +506,7 @@ public final class ShabramantModelsAndUtils {
                 obj.put("source", item.source);
                 obj.put("rating", item.rating);
                 obj.put("mapsUrl", item.mapsUrl);
+                obj.put("cardTheme", item.cardTheme);
                 JSONArray pArr = new JSONArray();
                 for (ProductEntry p : item.products) {
                     JSONObject pObj = new JSONObject();

@@ -2382,6 +2382,7 @@ public class ShabramantOwnerAdminHelper {
 
             @Override
             public void onError(String message) {
+                ShabramantCardThemes.clearOptimisticOverride(activity, item.id);
                 toast(message.isEmpty() ? "تعذر حفظ مظهر الكارت VIP" : message);
             }
         });

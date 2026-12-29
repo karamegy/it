@@ -4,9 +4,12 @@
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 -renamesourcefileattribute SourceFile
 
-# Keep app classes and ViewBinding classes safely
+# Keep app classes, ViewBinding, and WebView @JavascriptInterface bridges safely
 -keep class io.github.karamegy.it.** { *; }
 -keep class io.github.karamegy.it.databinding.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
 # Keep custom Views instantiated from XML
 -keepclasseswithmembers class * extends android.view.View {

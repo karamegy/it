@@ -260,9 +260,9 @@ public final class ShabramantLuxuryMediaUi {
         });
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            topScrim.setPadding(dp(act, 14), sys.top + dp(act, 12), dp(act, 14), dp(act, 16));
-            bottomScrim.setPadding(dp(act, 14), dp(act, 16), dp(act, 14), sys.bottom + dp(act, 16));
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            topScrim.setPadding(dp(act, 14) + sys.left, sys.top + dp(act, 12), dp(act, 14) + sys.right, dp(act, 16));
+            bottomScrim.setPadding(dp(act, 14) + sys.left, dp(act, 16), dp(act, 14) + sys.right, sys.bottom + dp(act, 16));
             return insets;
         });
 
@@ -622,15 +622,16 @@ public final class ShabramantLuxuryMediaUi {
         root.addView(botWrap);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            topWrap.setPadding(dp(act, 14), sys.top + dp(act, 12), dp(act, 14), dp(act, 18));
-            botWrap.setPadding(dp(act, 14), dp(act, 16), dp(act, 14), sys.bottom + dp(act, 16));
+            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            topWrap.setPadding(dp(act, 14) + sys.left, sys.top + dp(act, 12), dp(act, 14) + sys.right, dp(act, 18));
+            botWrap.setPadding(dp(act, 14) + sys.left, dp(act, 16), dp(act, 14) + sys.right, sys.bottom + dp(act, 16));
             return insets;
         });
 
         // أنيميشن شريط التقدم (يمتلئ بسلاسة خلال 8 ثوانٍ بدون إغلاق مفاجئ يزعج القارئ)
         final ValueAnimator[] animHolder = new ValueAnimator[1];
         track.post(() -> {
+            if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
             int fullW = track.getWidth();
             if (fullW <= 0) return;
             ValueAnimator va = ValueAnimator.ofInt(0, fullW);

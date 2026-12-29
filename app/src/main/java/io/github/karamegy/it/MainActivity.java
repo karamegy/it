@@ -473,14 +473,15 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.drawerLayout, (v, insets) -> {
-            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets sysBars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             binding.headerContainer.setPadding(
-                    dp(10), sysBars.top + dp(12), dp(10), dp(8));
+                    dp(10) + sysBars.left, sysBars.top + dp(12), dp(10) + sysBars.right, dp(8));
             binding.sheetCard.setContentPadding(0, 0, 0, sysBars.bottom);
             View drawerScroll = binding.navigationDrawer.getChildAt(0);
             if (drawerScroll != null) {
                 drawerScroll.setPadding(
-                        dp(16), sysBars.top + dp(16), dp(16), sysBars.bottom + dp(20));
+                        dp(16) + sysBars.left, sysBars.top + dp(16), dp(16) + sysBars.right, sysBars.bottom + dp(20));
             }
             if (lastAppliedBottomInset != sysBars.bottom) {
                 lastAppliedBottomInset = sysBars.bottom;
@@ -5285,11 +5286,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         Double ratingObj = getDoubleFromDoc(doc, "rating");
         double rating = (ratingObj != null && ShabramantModelsAndUtils.isFiniteCompat(ratingObj)) ? ratingObj : 0.0;
         String mapsUrl = ShabramantModelsAndUtils.firstNonEmpty(doc.getString("mapsUrl"), doc.getString("maps_url"));
+        String cardTheme = ShabramantCardThemes.normalizeKey(
+                ShabramantModelsAndUtils.firstNonEmpty(doc.getString("cardTheme"), doc.getString("card_theme")));
 
         return new ServiceItem(
                 doc.getId(), ownerUid, name.trim(), cat, phone, whatsapp, address,
                 description, workingHours, products, delivery, isOpen, verified,
-                status, rejectionReason, logoUrl, coverUrl, pos, "firestore", rating, mapsUrl);
+                status, rejectionReason, logoUrl, coverUrl, pos, "firestore", rating, mapsUrl, cardTheme);
     }
 
     private Double getDoubleFromDoc(@NonNull DocumentSnapshot doc, @NonNull String field) {

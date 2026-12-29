@@ -212,6 +212,12 @@ public final class ShabramantCardThemes {
         sp.edit().putString("t_" + serviceId, val).apply();
     }
 
+    public static void clearOptimisticOverride(@NonNull Context ctx, @Nullable String serviceId) {
+        if (TextUtils.isEmpty(serviceId)) return;
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().remove("t_" + serviceId).apply();
+    }
+
     @NonNull
     public static String resolveTheme(@NonNull Context ctx, @Nullable String serviceId, @Nullable String serverTheme) {
         String normalizedServer = normalizeKey(serverTheme);
