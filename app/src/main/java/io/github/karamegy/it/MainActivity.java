@@ -202,13 +202,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private boolean suppressChipListener = false;
     private int mapLayerStep = 0;
 
-    // إعدادات التبديل الرسمي المباشر للخريطة (ليل/نهار فلكي + دخول/خروج النفق بثبات تام)
-    private static final float OUTDOOR_DAYLIGHT_LUX = 400f;
-    private static final float TUNNEL_ENTER_LUX = 10f;
-    private static final float TUNNEL_EXIT_LUX = 80f;
-    private static final long TUNNEL_ENTER_DELAY_MS = 3500L;
-    private static final long TUNNEL_EXIT_DELAY_MS = 1500L;
-    private static final long TUNNEL_SWITCH_COOLDOWN_MS = 6000L;
+    // إعدادات التبديل الرسمي المباشر للخريطة (ليل/نهار فلكي ثابت + دخول النفق فقط أثناء القيادة الحية بسرعة مركبة)
+    private static final float OUTDOOR_DAYLIGHT_LUX = 3500f;
+    private static final float TUNNEL_ENTER_LUX = 4f;
+    private static final float TUNNEL_EXIT_LUX = 250f;
+    private static final float TUNNEL_MIN_VEHICLE_SPEED_MPS = 4.0f; // ~14.4 كم/س
+    private static final long TUNNEL_ENTER_DELAY_MS = 6000L;
+    private static final long TUNNEL_EXIT_DELAY_MS = 2500L;
+    private static final long TUNNEL_SWITCH_COOLDOWN_MS = 15_000L;
     private static final long TUNNEL_PAUSE_RESET_MS = 60_000L;
     private static final long MAP_RESUME_CONFIRM_DELAY_MS = 500L;
     private static final long MAP_SUN_CHECK_INTERVAL_MS = 60_000L;
@@ -218,6 +219,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final Handler mapThemeHandler = new Handler(Looper.getMainLooper());
     private boolean hasSeenOutdoorDaylight = false;
     private boolean tunnelDarkActive = false;
+    private float smoothedAmbientLux = -1f;
     private Boolean pendingTunnelDarkState = null;
     private Boolean lastAppliedMapDarkMode = null;
     private long lastTunnelSwitchElapsedMs = 0L;
@@ -3703,6 +3705,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         offRouteConsecutiveCount = 0;
         liveNavRemainingPoints.clear();
         stopLiveNavLocationUpdates();
+        if (tunnelDarkActive || pendingTunnelDarkState != null) {
+            tunnelDarkActive = false;
+            cancelPendingTunnelSwitch();
+            evaluateAndApplyMapTheme(false);
+        }
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         updateLiveNavButtonUi();
         syncRouteBannerHeaderMode();
@@ -4651,8 +4658,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void startSmartMapThemeMonitoring() {
         long nowElapsed = SystemClock.elapsedRealtime();
-        // نصفر حالة النفق دائماً عند الرجوع للتطبيق حتى لا تفتح الخريطة سوداء بالنهار
+        // نصفر حالة النفق وفلتر الإضاءة دائماً عند الرجوع للتطبيق حتى لا تفتح الخريطة سوداء بالنهار
         tunnelDarkActive = false;
+        smoothedAmbientLux = -1f;
         if (lastMapPausedElapsedMs > 0L && (nowElapsed - lastMapPausedElapsedMs) > TUNNEL_PAUSE_RESET_MS) {
             hasSeenOutdoorDaylight = false;
         }
@@ -4675,6 +4683,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         if (mapSensorManager != null) {
             mapSensorManager.unregisterListener(mapLightSensorListener);
         }
+        smoothedAmbientLux = -1f;
         cancelPendingTunnelSwitch();
         mapThemeHandler.removeCallbacks(mapResumeConfirmRunnable);
         mapThemeHandler.removeCallbacks(mapSunCheckRunnable);
@@ -4688,9 +4697,22 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         pendingTunnelDarkState = null;
     }
 
-    private void handleAmbientLightLux(float lux) {
-        if (isNightBySun()) {
+    private void handleAmbientLightLux(float rawLux) {
+        if (Float.isNaN(rawLux) || rawLux < 0f) return;
+
+        // فلتر تنعيم (EMA) لمنع قفزات الحساس المفاجئة بسبب مرور يد أو ظل عابر
+        smoothedAmbientLux = smoothedAmbientLux < 0f
+                ? rawLux
+                : (0.25f * rawLux + 0.75f * smoothedAmbientLux);
+        float lux = smoothedAmbientLux;
+
+        // وضع النفق بالحساس يعمل فقط أثناء القيادة الحية (التتبع الحي) بالنهار — يمنع تماماً التبديل العشوائي أثناء التصفح العادي
+        if (isNightBySun() || !liveNavActive) {
             cancelPendingTunnelSwitch();
+            if (tunnelDarkActive) {
+                tunnelDarkActive = false;
+                evaluateAndApplyMapTheme(false);
+            }
             return;
         }
 
@@ -4698,12 +4720,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             hasSeenOutdoorDaylight = true;
         }
 
+        boolean movingInVehicle = userLocation != null
+                && userLocation.hasSpeed()
+                && userLocation.getSpeed() >= TUNNEL_MIN_VEHICLE_SPEED_MPS;
+
         if (!tunnelDarkActive) {
-            if (hasSeenOutdoorDaylight && lux <= TUNNEL_ENTER_LUX) {
+            if (hasSeenOutdoorDaylight && movingInVehicle && lux <= TUNNEL_ENTER_LUX) {
                 if (!Boolean.TRUE.equals(pendingTunnelDarkState)) {
                     scheduleTunnelSwitch(true, TUNNEL_ENTER_DELAY_MS);
                 }
-            } else if (Boolean.TRUE.equals(pendingTunnelDarkState) && lux > TUNNEL_ENTER_LUX) {
+            } else if (Boolean.TRUE.equals(pendingTunnelDarkState) && (lux > TUNNEL_ENTER_LUX || !movingInVehicle)) {
                 cancelPendingTunnelSwitch();
             }
         } else {
@@ -4730,7 +4756,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             pendingTunnelRunnable = null;
             pendingTunnelDarkState = null;
             if (isFinishing() || isDestroyed()) return;
-            tunnelDarkActive = targetDark;
+            tunnelDarkActive = liveNavActive && targetDark;
             lastTunnelSwitchElapsedMs = SystemClock.elapsedRealtime();
             evaluateAndApplyMapTheme(false);
         };
@@ -4739,7 +4765,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void evaluateAndApplyMapTheme(boolean forceApply) {
         if (googleMap == null || isFinishing() || isDestroyed()) return;
-        boolean shouldBeDark = isNightBySun() || tunnelDarkActive;
+        boolean shouldBeDark = isNightBySun() || (liveNavActive && tunnelDarkActive);
         if (!forceApply && lastAppliedMapDarkMode != null && lastAppliedMapDarkMode == shouldBeDark) {
             return;
         }
