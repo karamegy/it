@@ -1,6 +1,7 @@
 package io.github.karamegy.it;
 
 import android.Manifest;
+import android.accounts.Account;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -54,6 +55,8 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.google.android.gms.auth.GoogleAuthUtil;
+import com.google.android.gms.auth.UserRecoverableAuthException;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.google.android.gms.auth.api.signin.GoogleSignInClient;
@@ -72,14 +75,18 @@ import org.json.JSONObject;
 
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * شاشة القسم العاشر الكاملة: كرم AI (Karam AI) الشامل داخل تطبيق شبرامنت لايف.
  * تشغّل تجربة Karam AI الرسمية الكاملة (https://karamegy.github.io/Ai/) بنفس نهج التطبيق الأصلي:
  * - تناسق كامل للأبعاد والشاشة (Edge-to-Edge مع استهلاك الحواف ومنع تضاعف المسافات وتثبيت TextZoom=100)
- * - تسجيل دخول أصلي بمكتبة جوجل (GoogleSignInClient) بدون فتح متصفح خارجي عبر جسر Capacitor الأصلي
+ * - تسجيل دخول أصلي بمكتبة جوجل (GoogleSignInClient + GoogleAuthUtil) مع استخراج Access Token حقيقي لـ Google Workspace
  * - محرك النطق الصوتي الأصلي الكامل (window.speechSynthesis -> Google TTS + UtteranceProgressListener)
  * - محرك التعرف الصوتي الأصلي الكامل (window.SpeechRecognition -> Android SpeechRecognizer)
  */
@@ -100,6 +107,12 @@ public final class KaramAiActivity extends AppCompatActivity {
     @Nullable private GoogleSignInClient googleSignInClient;
     @Nullable private String cachedWebClientId;
     @Nullable private String pendingAuthReqId;
+    @Nullable private List<String> pendingAuthScopes;
+    @Nullable private String pendingConsentReqId;
+    @Nullable private GoogleSignInAccount pendingConsentAccount;
+    @Nullable private List<String> pendingConsentScopes;
+    @Nullable private volatile String lastIssuedAccessToken;
+    private final ExecutorService authExecutor = Executors.newSingleThreadExecutor();
 
     // محرك النطق الصوتي الأصلي (مطابق لـ NativeTTSPlugin في تطبيق Karam AI)
     @Nullable private TextToSpeech nativeTts;
@@ -167,10 +180,28 @@ public final class KaramAiActivity extends AppCompatActivity {
                 }
             });
 
+    private final ActivityResultLauncher<Intent> workspaceConsentLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                String reqId = pendingConsentReqId;
+                GoogleSignInAccount account = pendingConsentAccount;
+                List<String> scopes = pendingConsentScopes;
+                pendingConsentReqId = null;
+                pendingConsentAccount = null;
+                pendingConsentScopes = null;
+
+                if (result.getResultCode() != RESULT_OK || account == null || scopes == null || scopes.isEmpty()) {
+                    resolveNativeAuth(reqId, null, "User cancelled sign-in (12501)");
+                    return;
+                }
+                fetchOAuthAccessTokenAndResolve(reqId, account, scopes, false);
+            });
+
     private final ActivityResultLauncher<Intent> googleSignInLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 String reqId = pendingAuthReqId;
+                List<String> scopes = pendingAuthScopes;
                 pendingAuthReqId = null;
+                pendingAuthScopes = null;
 
                 if (result.getResultCode() != RESULT_OK || result.getData() == null) {
                     resolveNativeAuth(reqId, null, "User cancelled sign-in (12501)");
@@ -184,10 +215,6 @@ public final class KaramAiActivity extends AppCompatActivity {
                         return;
                     }
                     String idToken = account.getIdToken() != null ? account.getIdToken() : "";
-                    String email = account.getEmail() != null ? account.getEmail() : "";
-                    String displayName = account.getDisplayName() != null ? account.getDisplayName() : "";
-                    String uid = account.getId() != null ? account.getId() : "";
-                    String photoUrl = account.getPhotoUrl() != null ? account.getPhotoUrl().toString() : "";
 
                     // مزامنة جلسة شبرامنت لايف أيضاً إذا لم يكن المستخدم مسجلاً بحساب جوجل بعد
                     if (!idToken.isEmpty()) {
@@ -201,23 +228,13 @@ public final class KaramAiActivity extends AppCompatActivity {
                         } catch (Throwable ignored) {}
                     }
 
-                    JSONObject credObj = new JSONObject();
-                    credObj.put("idToken", idToken);
-                    credObj.put("accessToken", "");
+                    // إذا كانت هناك صلاحيات Google Workspace مطلوبة، نستخرج OAuth2 Access Token الحقيقي في الخلفية
+                    if (scopes != null && !scopes.isEmpty()) {
+                        fetchOAuthAccessTokenAndResolve(reqId, account, scopes, true);
+                        return;
+                    }
 
-                    JSONObject userObj = new JSONObject();
-                    userObj.put("uid", uid);
-                    userObj.put("email", email);
-                    userObj.put("displayName", displayName);
-                    userObj.put("photoUrl", photoUrl);
-
-                    JSONObject payload = new JSONObject();
-                    payload.put("credential", credObj);
-                    payload.put("idToken", idToken);
-                    payload.put("accessToken", "");
-                    payload.put("user", userObj);
-
-                    resolveNativeAuth(reqId, payload, null);
+                    resolveNativeAuth(reqId, buildAuthPayload(account, ""), null);
                 } catch (ApiException e) {
                     int code = e.getStatusCode();
                     if (code == 12501 || code == 12502) {
@@ -1067,7 +1084,7 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "    try{window.dispatchEvent(new CustomEvent('karamAuthStateChanged',{detail:{loggedIn:true,uid:u.uid||u.email,email:u.email,isOwner:isOwner,chats:[]}}));}catch(e){}"
                 + "  };"
                 + "  window.__shabramantClearNativeProfile=function(){"
-                + "    try{localStorage.removeItem(NATIVE_USER_KEY);}catch(e){}"
+                + "    try{localStorage.removeItem(NATIVE_USER_KEY);localStorage.removeItem('karam_google_workspace_token');localStorage.removeItem('karam_google_workspace_token_time');sessionStorage.removeItem('karam_google_workspace_token');}catch(e){}"
                 + "    var lb=document.getElementById('login-google-btn');"
                 + "    var up=document.getElementById('user-profile');"
                 + "    if(lb)lb.style.display='flex';"
@@ -1080,6 +1097,15 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "    if(errMsg){if(p&&p.reject)p.reject(new Error(errMsg));return;}"
                 + "    try{"
                 + "      var parsed=JSON.parse(resJson||'{}');"
+                + "      var tok=(parsed&&parsed.credential&&parsed.credential.accessToken)||(parsed&&parsed.accessToken)||'';"
+                + "      if(tok){"
+                + "        try{"
+                + "          localStorage.setItem('karam_google_workspace_token',tok);"
+                + "          localStorage.setItem('karam_google_workspace_token_time',String(Date.now()));"
+                + "          sessionStorage.setItem('karam_google_workspace_token',tok);"
+                + "          if(window.KaramWorkspace&&window.KaramWorkspace.setToken)window.KaramWorkspace.setToken(tok);"
+                + "        }catch(e){}"
+                + "      }"
                 + "      if(parsed&&parsed.user&&parsed.user.email){"
                 + "        window.__shabramantLastNativeUser=parsed.user;"
                 + "        window.__shabramantLastNativeAuthTs=Date.now();"
@@ -1165,6 +1191,126 @@ public final class KaramAiActivity extends AppCompatActivity {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * ينقّي صلاحيات Google Workspace المطلوبة: يُبقي صلاحيات الإنتاجية الأساسية
+     * (التقويم، درايف، المستندات، الجداول، المهام، العروض) ويستبعد صلاحيات الإدارة الحساسة
+     * (cloud-platform و androidpublisher و drive.activity.readonly) في الطلبات المجمّعة لتقليل تحذيرات جوجل.
+     */
+    @NonNull
+    private List<String> sanitizeWorkspaceScopes(@Nullable String scopesJson) {
+        List<String> raw = new ArrayList<>();
+        if (!TextUtils.isEmpty(scopesJson) && !"[]".equals(scopesJson.trim())) {
+            try {
+                JSONArray arr = new JSONArray(scopesJson);
+                for (int i = 0; i < arr.length(); i++) {
+                    String sc = arr.optString(i, "").trim();
+                    if (!sc.isEmpty()) raw.add(sc);
+                }
+            } catch (Throwable ignored) {}
+        }
+        Set<String> clean = new LinkedHashSet<>();
+        boolean isBulk = raw.size() > 1;
+        for (String sc : raw) {
+            if (isBulk && ("https://www.googleapis.com/auth/cloud-platform".equals(sc)
+                    || "https://www.googleapis.com/auth/androidpublisher".equals(sc)
+                    || "https://www.googleapis.com/auth/drive.activity.readonly".equals(sc))) {
+                continue;
+            }
+            clean.add(sc);
+        }
+        return new ArrayList<>(clean);
+    }
+
+    @NonNull
+    private JSONObject buildAuthPayload(@NonNull GoogleSignInAccount account, @NonNull String accessToken) throws Exception {
+        String idToken = account.getIdToken() != null ? account.getIdToken() : "";
+        String email = account.getEmail() != null ? account.getEmail() : "";
+        String displayName = account.getDisplayName() != null ? account.getDisplayName() : "";
+        String uid = account.getId() != null ? account.getId() : "";
+        String photoUrl = account.getPhotoUrl() != null ? account.getPhotoUrl().toString() : "";
+
+        JSONObject credObj = new JSONObject();
+        credObj.put("idToken", idToken);
+        credObj.put("accessToken", accessToken);
+
+        JSONObject userObj = new JSONObject();
+        userObj.put("uid", uid);
+        userObj.put("email", email);
+        userObj.put("displayName", displayName);
+        userObj.put("photoUrl", photoUrl);
+
+        JSONObject payload = new JSONObject();
+        payload.put("credential", credObj);
+        payload.put("idToken", idToken);
+        payload.put("accessToken", accessToken);
+        payload.put("user", userObj);
+        return payload;
+    }
+
+    private void fetchOAuthAccessTokenAndResolve(@Nullable String reqId,
+                                                 @NonNull GoogleSignInAccount account,
+                                                 @NonNull List<String> scopes,
+                                                 boolean allowConsentRecovery) {
+        if (TextUtils.isEmpty(reqId)) return;
+        authExecutor.execute(() -> {
+            if (isFinishing() || isDestroyed()) {
+                resolveNativeAuth(reqId, null, "Activity closed");
+                return;
+            }
+            Account androidAccount = account.getAccount();
+            if (androidAccount == null && !TextUtils.isEmpty(account.getEmail())) {
+                androidAccount = new Account(account.getEmail(), "com.google");
+            }
+            if (androidAccount == null) {
+                resolveNativeAuth(reqId, null, "يرجى تسجيل الدخول بحساب جوجل أولاً.");
+                return;
+            }
+            String oauthScope = "oauth2:" + TextUtils.join(" ", scopes);
+            try {
+                String prevToken = lastIssuedAccessToken;
+                if (!TextUtils.isEmpty(prevToken)) {
+                    try {
+                        GoogleAuthUtil.clearToken(getApplicationContext(), prevToken);
+                    } catch (Throwable ignored) {}
+                    lastIssuedAccessToken = null;
+                }
+                String token = GoogleAuthUtil.getToken(getApplicationContext(), androidAccount, oauthScope);
+                if (TextUtils.isEmpty(token)) {
+                    resolveNativeAuth(reqId, null, "يرجى الموافقة على صلاحيات Google Workspace لإتمام هذا الطلب.");
+                    return;
+                }
+                lastIssuedAccessToken = token;
+                JSONObject payload = buildAuthPayload(account, token);
+                resolveNativeAuth(reqId, payload, null);
+            } catch (UserRecoverableAuthException e) {
+                Intent consentIntent = e.getIntent();
+                if (allowConsentRecovery && consentIntent != null) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) {
+                            resolveNativeAuth(reqId, null, "Activity closed");
+                            return;
+                        }
+                        pendingConsentReqId = reqId;
+                        pendingConsentAccount = account;
+                        pendingConsentScopes = scopes;
+                        try {
+                            workspaceConsentLauncher.launch(consentIntent);
+                        } catch (Throwable t) {
+                            pendingConsentReqId = null;
+                            pendingConsentAccount = null;
+                            pendingConsentScopes = null;
+                            resolveNativeAuth(reqId, null, "تعذر فتح نافذة موافقة Google Workspace.");
+                        }
+                    });
+                } else {
+                    resolveNativeAuth(reqId, null, "يرجى الموافقة على صلاحيات Google Workspace لإتمام هذا الطلب.");
+                }
+            } catch (Throwable t) {
+                resolveNativeAuth(reqId, null, "تعذر استخراج صلاحية Google Workspace، حاول مرة أخرى.");
+            }
+        });
+    }
+
     private void launchNativeGoogleSignIn(@NonNull String reqId, @Nullable String scopesJson) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) {
@@ -1180,29 +1326,44 @@ public final class KaramAiActivity extends AppCompatActivity {
                 return;
             }
 
-            GoogleSignInClient clientToUse = googleSignInClient;
-            if (!TextUtils.isEmpty(scopesJson) && !"[]".equals(scopesJson.trim())) {
-                try {
-                    JSONArray arr = new JSONArray(scopesJson);
-                    if (arr.length() > 0) {
-                        GoogleSignInOptions.Builder b = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                .requestIdToken(cachedWebClientId)
-                                .requestEmail()
-                                .requestProfile();
-                        for (int i = 0; i < arr.length(); i++) {
-                            String sc = arr.optString(i, "").trim();
-                            if (!sc.isEmpty()) b.requestScopes(new Scope(sc));
-                        }
-                        clientToUse = GoogleSignIn.getClient(this, b.build());
+            List<String> requestedScopes = sanitizeWorkspaceScopes(scopesJson);
+
+            // المسار السريع الصامت: إذا كان المستخدم مسجلاً بالفعل ومنح صلاحيات Workspace مسبقاً، نستخرج الرمز مباشرة بدون نوافذ متكررة
+            if (!requestedScopes.isEmpty()) {
+                GoogleSignInAccount lastAcc = GoogleSignIn.getLastSignedInAccount(this);
+                if (lastAcc != null && (lastAcc.getAccount() != null || !TextUtils.isEmpty(lastAcc.getEmail()))) {
+                    Scope[] scopeArr = new Scope[requestedScopes.size()];
+                    for (int i = 0; i < requestedScopes.size(); i++) {
+                        scopeArr[i] = new Scope(requestedScopes.get(i));
                     }
+                    if (GoogleSignIn.hasPermissions(lastAcc, scopeArr)) {
+                        fetchOAuthAccessTokenAndResolve(reqId, lastAcc, requestedScopes, true);
+                        return;
+                    }
+                }
+            }
+
+            GoogleSignInClient clientToUse = googleSignInClient;
+            if (!requestedScopes.isEmpty()) {
+                try {
+                    GoogleSignInOptions.Builder b = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                            .requestIdToken(cachedWebClientId)
+                            .requestEmail()
+                            .requestProfile();
+                    for (String sc : requestedScopes) {
+                        b.requestScopes(new Scope(sc));
+                    }
+                    clientToUse = GoogleSignIn.getClient(this, b.build());
                 } catch (Throwable ignored) {}
             }
 
             pendingAuthReqId = reqId;
+            pendingAuthScopes = requestedScopes;
             try {
                 googleSignInLauncher.launch(clientToUse.getSignInIntent());
             } catch (Throwable t) {
                 pendingAuthReqId = null;
+                pendingAuthScopes = null;
                 resolveNativeAuth(reqId, null, "تعذر فتح نافذة حسابات جوجل.");
             }
         });
@@ -1233,6 +1394,7 @@ public final class KaramAiActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void signOut() {
+            lastIssuedAccessToken = null;
             runOnUiThread(() -> {
                 if (googleSignInClient != null) {
                     try { googleSignInClient.signOut(); } catch (Throwable ignored) {}
@@ -1356,6 +1518,7 @@ public final class KaramAiActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        authExecutor.shutdownNow();
         hideFullscreenCustomView();
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
