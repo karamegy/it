@@ -3,14 +3,21 @@ package io.github.karamegy.it;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -73,7 +80,8 @@ import java.util.Locale;
  * تشغّل تجربة Karam AI الرسمية الكاملة (https://karamegy.github.io/Ai/) بنفس نهج التطبيق الأصلي:
  * - تناسق كامل للأبعاد والشاشة (Edge-to-Edge مع استهلاك الحواف ومنع تضاعف المسافات وتثبيت TextZoom=100)
  * - تسجيل دخول أصلي بمكتبة جوجل (GoogleSignInClient) بدون فتح متصفح خارجي عبر جسر Capacitor الأصلي
- * - جسر النطق الصوتي الأصلي (NativeTTS) ودعم الميكروفون ورفع الصور والملفات ووضع ملء الشاشة للفيديو
+ * - محرك النطق الصوتي الأصلي الكامل (window.speechSynthesis -> Google TTS + UtteranceProgressListener)
+ * - محرك التعرف الصوتي الأصلي الكامل (window.SpeechRecognition -> Android SpeechRecognizer)
  */
 public final class KaramAiActivity extends AppCompatActivity {
 
@@ -93,8 +101,23 @@ public final class KaramAiActivity extends AppCompatActivity {
     @Nullable private String cachedWebClientId;
     @Nullable private String pendingAuthReqId;
 
+    // محرك النطق الصوتي الأصلي (مطابق لـ NativeTTSPlugin في تطبيق Karam AI)
     @Nullable private TextToSpeech nativeTts;
     private boolean ttsReady = false;
+    private int ttsInitAttempts = 0;
+    @Nullable private String pendingTtsText;
+    @Nullable private String pendingTtsLang = "ar-EG";
+    private float pendingTtsRate = 1.0f;
+    private float pendingTtsPitch = 1.0f;
+    @Nullable private String pendingTtsJsId;
+    private long ttsSessionSeq = 0L;
+    @NonNull private volatile String activeTtsPrefix = "";
+    @NonNull private volatile String activeTtsFinalChunkId = "";
+    @NonNull private volatile String activeTtsJsId = "";
+
+    // محرك التعرف الصوتي الأصلي (مطابق لـ NativeSTTPlugin في تطبيق Karam AI)
+    @Nullable private SpeechRecognizer speechRecognizer;
+    @Nullable private String pendingSttLang;
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -121,15 +144,27 @@ public final class KaramAiActivity extends AppCompatActivity {
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
                 PermissionRequest req = pendingAudioPermissionRequest;
                 pendingAudioPermissionRequest = null;
-                if (req == null) return;
-                try {
+                if (req != null) {
+                    try {
+                        if (granted) {
+                            req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        } else {
+                            req.deny();
+                            Toast.makeText(this, "يلزم إذن الميكروفون للمحادثة الصوتية", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                String sttLang = pendingSttLang;
+                pendingSttLang = null;
+                if (sttLang != null) {
                     if (granted) {
-                        req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        startNativeSttInternal(sttLang);
                     } else {
-                        req.deny();
-                        Toast.makeText(this, "يلزم إذن الميكروفون للمحادثة الصوتية", Toast.LENGTH_SHORT).show();
+                        dispatchSttEvent("error", "not-allowed");
+                        dispatchSttEvent("end", "");
+                        Toast.makeText(this, "يلزم إذن الميكروفون للإملاء والمحادثة الصوتية", Toast.LENGTH_SHORT).show();
                     }
-                } catch (Throwable ignored) {}
+                }
             });
 
     private final ActivityResultLauncher<Intent> googleSignInLauncher =
@@ -200,9 +235,11 @@ public final class KaramAiActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         applySystemBarsTheme();
         initGoogleSignIn();
-        initNativeTts();
+        ttsInitAttempts = 0;
+        initNativeTts(true);
 
         FrameLayout outer = new FrameLayout(this);
         outer.setBackgroundColor(Color.parseColor("#0E0F12"));
@@ -365,17 +402,306 @@ public final class KaramAiActivity extends AppCompatActivity {
         googleSignInClient = GoogleSignIn.getClient(this, gso);
     }
 
-    private void initNativeTts() {
-        try {
-            nativeTts = new TextToSpeech(this, status -> {
-                if (status == TextToSpeech.SUCCESS && nativeTts != null) {
-                    ttsReady = true;
-                    try {
-                        nativeTts.setLanguage(new Locale("ar", "EG"));
-                    } catch (Throwable ignored) {}
+    // ==================== محرك النطق الصوتي الأصلي (Google TTS + Fallback) ====================
+
+    private void initNativeTts(boolean preferGoogle) {
+        ttsReady = false;
+        ttsInitAttempts++;
+        if (nativeTts != null) {
+            try {
+                nativeTts.stop();
+                nativeTts.shutdown();
+            } catch (Throwable ignored) {}
+            nativeTts = null;
+        }
+        TextToSpeech.OnInitListener listener = status -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (status == TextToSpeech.SUCCESS && nativeTts != null) {
+                try {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                    nativeTts.setAudioAttributes(attrs);
+                } catch (Throwable ignored) {}
+
+                nativeTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        String prefix = activeTtsPrefix;
+                        if (utteranceId != null && !prefix.isEmpty() && utteranceId.equals(prefix + "0")) {
+                            dispatchTtsEvent("start", activeTtsJsId);
+                        }
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        if (utteranceId != null && utteranceId.equals(activeTtsFinalChunkId)) {
+                            dispatchTtsEvent("done", activeTtsJsId);
+                        }
+                    }
+
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public void onError(String utteranceId) {
+                        String prefix = activeTtsPrefix;
+                        if (utteranceId != null && !prefix.isEmpty() && utteranceId.startsWith(prefix)) {
+                            dispatchTtsEvent("done", activeTtsJsId);
+                        }
+                    }
+
+                    @Override
+                    public void onError(String utteranceId, int errorCode) {
+                        String prefix = activeTtsPrefix;
+                        if (utteranceId != null && !prefix.isEmpty() && utteranceId.startsWith(prefix)) {
+                            dispatchTtsEvent("done", activeTtsJsId);
+                        }
+                    }
+                });
+
+                int langRes = applyTtsLanguage(pendingTtsLang);
+                if ((langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED)
+                        && ttsInitAttempts < 2) {
+                    initNativeTts(false);
+                    return;
                 }
-            });
+
+                ttsReady = true;
+                if (!TextUtils.isEmpty(pendingTtsText)) {
+                    String toSpeak = pendingTtsText;
+                    String lang = pendingTtsLang;
+                    float rate = pendingTtsRate;
+                    float pitch = pendingTtsPitch;
+                    String jsId = pendingTtsJsId;
+                    pendingTtsText = null;
+                    pendingTtsJsId = null;
+                    speakNativeInternal(toSpeak, lang, rate, pitch, jsId);
+                }
+            } else if (ttsInitAttempts < 2) {
+                initNativeTts(false);
+            } else {
+                pendingTtsText = null;
+                String failedJsId = pendingTtsJsId;
+                pendingTtsJsId = null;
+                if (failedJsId != null) {
+                    dispatchTtsEvent("done", failedJsId);
+                }
+            }
+        };
+        try {
+            if (preferGoogle) {
+                nativeTts = new TextToSpeech(this, listener, "com.google.android.tts");
+            } else {
+                nativeTts = new TextToSpeech(this, listener);
+            }
+        } catch (Throwable t) {
+            if (preferGoogle && ttsInitAttempts < 2) {
+                initNativeTts(false);
+            } else {
+                pendingTtsText = null;
+                String failedJsId = pendingTtsJsId;
+                pendingTtsJsId = null;
+                if (failedJsId != null) {
+                    dispatchTtsEvent("done", failedJsId);
+                }
+            }
+        }
+    }
+
+    private int applyTtsLanguage(@Nullable String lang) {
+        if (nativeTts == null) return TextToSpeech.LANG_NOT_SUPPORTED;
+        Locale locale;
+        if (!TextUtils.isEmpty(lang)) {
+            String[] parts = lang.split("[-_]");
+            locale = parts.length >= 2 ? new Locale(parts[0], parts[1]) : new Locale(parts[0]);
+        } else {
+            locale = new Locale("ar", "EG");
+        }
+        int res = nativeTts.setLanguage(locale);
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            res = nativeTts.setLanguage(new Locale("ar"));
+        }
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            res = nativeTts.setLanguage(Locale.US);
+        }
+        return res;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void speakNativeInternal(@NonNull String rawText, @Nullable String lang,
+                                     float rate, float pitch, @Nullable String jsId) {
+        if (nativeTts == null || !ttsReady || isFinishing() || isDestroyed()) {
+            pendingTtsText = rawText;
+            pendingTtsLang = TextUtils.isEmpty(lang) ? "ar-EG" : lang;
+            pendingTtsRate = rate;
+            pendingTtsPitch = pitch;
+            pendingTtsJsId = jsId;
+            if (nativeTts == null) {
+                ttsInitAttempts = 0;
+                initNativeTts(true);
+            }
+            return;
+        }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
         } catch (Throwable ignored) {}
+
+        String cleanText = rawText.replaceAll("[*#`_~]", " ").trim();
+        if (cleanText.isEmpty()) {
+            dispatchTtsEvent("done", jsId);
+            return;
+        }
+
+        try {
+            applyTtsLanguage(lang);
+            float safeRate = (Float.isNaN(rate) || Float.isInfinite(rate) || rate <= 0f) ? 1.0f : rate;
+            float safePitch = (Float.isNaN(pitch) || Float.isInfinite(pitch) || pitch <= 0f) ? 1.0f : pitch;
+            nativeTts.setSpeechRate(Math.max(0.5f, Math.min(2.0f, safeRate)));
+            nativeTts.setPitch(Math.max(0.5f, Math.min(2.0f, safePitch)));
+
+            int maxLen = 3500;
+            List<String> chunks = new ArrayList<>();
+            int idx = 0;
+            while (idx < cleanText.length()) {
+                int end = Math.min(idx + maxLen, cleanText.length());
+                if (end < cleanText.length()) {
+                    int lastSpace = cleanText.lastIndexOf(' ', end);
+                    if (lastSpace > idx) end = lastSpace;
+                }
+                String piece = cleanText.substring(idx, end).trim();
+                if (!piece.isEmpty()) chunks.add(piece);
+                idx = end;
+            }
+            if (chunks.isEmpty()) {
+                dispatchTtsEvent("done", jsId);
+                return;
+            }
+
+            String prefix = "karam_tts_" + (++ttsSessionSeq) + "_";
+            activeTtsJsId = jsId != null ? jsId : "";
+            activeTtsPrefix = prefix;
+            activeTtsFinalChunkId = prefix + (chunks.size() - 1);
+            for (int i = 0; i < chunks.size(); i++) {
+                int queueMode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                String uId = prefix + i;
+                Bundle params = new Bundle();
+                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                nativeTts.speak(chunks.get(i), queueMode, params, uId);
+            }
+        } catch (Throwable t) {
+            dispatchTtsEvent("done", jsId);
+        }
+    }
+
+    private void dispatchTtsEvent(@NonNull String type, @Nullable String jsId) {
+        if (webView == null || isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            if (webView == null || isFinishing() || isDestroyed()) return;
+            String call = "if(window.__shabramantTtsEvent){window.__shabramantTtsEvent("
+                    + JSONObject.quote(type) + "," + JSONObject.quote(jsId == null ? "" : jsId) + ");}";
+            try {
+                webView.evaluateJavascript(call, null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    // ==================== محرك التعرف الصوتي الأصلي (SpeechRecognizer) ====================
+
+    private void startNativeStt(@Nullable String lang) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            String effectiveLang = TextUtils.isEmpty(lang) ? "ar-EG" : lang;
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                pendingSttLang = effectiveLang;
+                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                return;
+            }
+            startNativeSttInternal(effectiveLang);
+        });
+    }
+
+    private void startNativeSttInternal(@NonNull String lang) {
+        try {
+            if (speechRecognizer != null) {
+                try { speechRecognizer.destroy(); } catch (Throwable ignored) {}
+                speechRecognizer = null;
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                dispatchSttEvent("error", "service-not-allowed");
+                dispatchSttEvent("end", "");
+                return;
+            }
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) { dispatchSttEvent("start", ""); }
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+
+                @Override
+                public void onError(int error) {
+                    String errName = "no-speech";
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        errName = "not-allowed";
+                    } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                        errName = "network";
+                    } else if (error == SpeechRecognizer.ERROR_CLIENT) {
+                        errName = "aborted";
+                    }
+                    dispatchSttEvent("error", errName);
+                    dispatchSttEvent("end", "");
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    ArrayList<String> matches = results != null
+                            ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                    if (matches != null && !matches.isEmpty()) {
+                        dispatchSttEvent("result", matches.get(0));
+                    }
+                    dispatchSttEvent("end", "");
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    ArrayList<String> partial = partialResults != null
+                            ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
+                    if (partial != null && !partial.isEmpty()) {
+                        dispatchSttEvent("partial", partial.get(0));
+                    }
+                }
+
+                @Override public void onEvent(int eventType, Bundle params) {}
+            });
+
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            speechRecognizer.startListening(intent);
+        } catch (Throwable t) {
+            dispatchSttEvent("error", "audio-capture");
+            dispatchSttEvent("end", "");
+        }
+    }
+
+    private void dispatchSttEvent(@NonNull String type, @Nullable String text) {
+        if (webView == null || isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            if (webView == null || isFinishing() || isDestroyed()) return;
+            String call = "if(window.__shabramantSttEvent){window.__shabramantSttEvent("
+                    + JSONObject.quote(type) + "," + JSONObject.quote(text == null ? "" : text) + ");}";
+            try {
+                webView.evaluateJavascript(call, null);
+            } catch (Throwable ignored) {}
+        });
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -436,7 +762,7 @@ public final class KaramAiActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
-                if (newProgress >= 15) {
+                if (newProgress >= 10) {
                     injectNativeBridgeAndLayoutFix(view);
                 }
                 if (progressBar == null) return;
@@ -623,8 +949,8 @@ public final class KaramAiActivity extends AppCompatActivity {
     }
 
     /**
-     * يحقن جسر Capacitor الأصلي (GoogleSignInClient + NativeTTS) وإصلاح تناسق الشاشة (إزالة تضاعف safe-area)
-     * قبل وبعد تحميل app.js ليتم تسجيل الدخول بمكتبة جوجل الأصلية بدون متصفح.
+     * يحقن جسر Capacitor الأصلي + Web Speech API الكامل (window.speechSynthesis للنطق + window.SpeechRecognition للميكروفون)
+     * + إصلاح تناسق الشاشة قبل وبعد تحميل app.js و ai-engine.js ليعمل الصوت والميكروفون وتسجيل الدخول 100% مثل تطبيق Karam AI.
      */
     private void injectNativeBridgeAndLayoutFix(@Nullable WebView view) {
         if (view == null) return;
@@ -642,12 +968,92 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "  document.head.appendChild(st);"
                 + "  try{document.documentElement.style.setProperty('--app-height',window.innerHeight+'px');window.dispatchEvent(new Event('resize'));}catch(e){}"
                 + "}"
-                // 2) جسر Capacitor الأصلي لتفعيل تسجيل الدخول بمكتبة جوجل الأصلية
+                // 2) جسر الصوت الأصلي (window.speechSynthesis) والتعرف الصوتي (window.SpeechRecognition) و Capacitor
                 + "if(!window.__shabramantKaramBridgeReady){"
                 + "  window.__shabramantKaramBridgeReady=true;"
                 + "  window.__shabramantAuthPending={};"
                 + "  var NATIVE_USER_KEY='shabramant_karam_native_user';"
                 + "  var OWNER_EMAIL='haretg@gmail.com';"
+                // --- SpeechSynthesis Polyfill (Android WebView لا يدعمه افتراضياً) ---
+                + "  var activeUtt=null;"
+                + "  var activeUttId='';"
+                + "  var uttCounter=0;"
+                + "  var NativeUtt=function(text){"
+                + "    this.text=text||'';this.lang='ar-EG';this.rate=1.0;this.pitch=1.0;this.volume=1.0;"
+                + "    this.voice=null;this.onstart=null;this.onend=null;this.onerror=null;"
+                + "  };"
+                + "  try{Object.defineProperty(window,'SpeechSynthesisUtterance',{value:NativeUtt,writable:true,configurable:true});}"
+                + "  catch(e){window.SpeechSynthesisUtterance=NativeUtt;}"
+                + "  var synthObj={"
+                + "    speaking:false,paused:false,pending:false,onvoiceschanged:null,"
+                + "    getVoices:function(){return [{name:'Arabic Egypt (Google)',lang:'ar-EG',default:true,localService:true,voiceURI:'ar-EG'}];},"
+                + "    speak:function(u){"
+                + "      var txt=(typeof u==='string')?u:(u&&u.text?String(u.text):'');"
+                + "      if(!txt.trim()){if(u&&typeof u.onend==='function'){try{u.onend();}catch(e){}}return;}"
+                + "      var lang=(u&&u.lang)?String(u.lang):'ar-EG';"
+                + "      var rate=(u&&u.rate)?Number(u.rate):1.0;"
+                + "      var pitch=(u&&u.pitch)?Number(u.pitch):1.0;"
+                + "      activeUtt=(typeof u==='object')?u:null;"
+                + "      activeUttId='u_'+(++uttCounter)+'_'+Date.now();"
+                + "      synthObj.speaking=true;synthObj.paused=false;"
+                + "      if(window.ShabramantKaramNative&&window.ShabramantKaramNative.speakWithId){"
+                + "        window.ShabramantKaramNative.speakWithId(txt,lang,rate,pitch,activeUttId);"
+                + "      }else if(window.ShabramantKaramNative&&window.ShabramantKaramNative.speak){"
+                + "        window.ShabramantKaramNative.speak(txt,lang,rate,pitch);"
+                + "      }"
+                + "    },"
+                + "    cancel:function(){"
+                + "      synthObj.speaking=false;synthObj.paused=false;activeUtt=null;activeUttId='';"
+                + "      try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.stopSpeak)window.ShabramantKaramNative.stopSpeak();}catch(e){}"
+                + "    },"
+                + "    pause:function(){synthObj.cancel();},"
+                + "    resume:function(){}"
+                + "  };"
+                + "  try{Object.defineProperty(window,'speechSynthesis',{value:synthObj,writable:true,configurable:true});}"
+                + "  catch(e){window.speechSynthesis=synthObj;}"
+                + "  window.__shabramantTtsEvent=function(type,id){"
+                + "    if(id && activeUttId && id!==activeUttId)return;"
+                + "    if(type==='start'){"
+                + "      if(activeUtt&&typeof activeUtt.onstart==='function'){try{activeUtt.onstart();}catch(e){}}"
+                + "    }else if(type==='done'){"
+                + "      synthObj.speaking=false;"
+                + "      var doneUtt=activeUtt;activeUtt=null;"
+                + "      if(doneUtt&&typeof doneUtt.onend==='function'){try{doneUtt.onend();}catch(e){}}"
+                + "    }"
+                + "  };"
+                // --- SpeechRecognition Polyfill (للإملاء الصوتي و Karam Live) ---
+                + "  var activeRec=null;"
+                + "  window.__shabramantSttEvent=function(type,txt){"
+                + "    var rec=activeRec;if(!rec)return;"
+                + "    if(type==='start'){if(typeof rec.onstart==='function'){try{rec.onstart();}catch(e){}}}"
+                + "    else if(type==='partial'&&txt){"
+                + "      var it=[{transcript:txt,confidence:0.85}];it.isFinal=false;"
+                + "      if(typeof rec.onresult==='function'){try{rec.onresult({resultIndex:0,results:[it]});}catch(e){}}"
+                + "    }else if(type==='result'&&txt){"
+                + "      var it2=[{transcript:txt,confidence:0.95}];it2.isFinal=true;"
+                + "      if(typeof rec.onresult==='function'){try{rec.onresult({resultIndex:0,results:[it2]});}catch(e){}}"
+                + "    }else if(type==='error'){"
+                + "      if(typeof rec.onerror==='function'){try{rec.onerror({error:txt||'no-speech'});}catch(e){}}"
+                + "    }else if(type==='end'){"
+                + "      activeRec=null;"
+                + "      if(typeof rec.onend==='function'){try{rec.onend();}catch(e){}}"
+                + "    }"
+                + "  };"
+                + "  function NativeSR(){this.lang='ar-EG';this.continuous=false;this.interimResults=true;this.onstart=null;this.onresult=null;this.onerror=null;this.onend=null;}"
+                + "  NativeSR.prototype.start=function(){"
+                + "    activeRec=this;"
+                + "    if(window.ShabramantKaramNative&&window.ShabramantKaramNative.startStt){"
+                + "      window.ShabramantKaramNative.startStt(this.lang||'ar-EG');"
+                + "    }else{"
+                + "      if(typeof this.onerror==='function')this.onerror({error:'not-allowed'});"
+                + "      if(typeof this.onend==='function')this.onend();"
+                + "    }"
+                + "  };"
+                + "  NativeSR.prototype.stop=function(){try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.stopStt)window.ShabramantKaramNative.stopStt();}catch(e){}};"
+                + "  NativeSR.prototype.abort=function(){try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.cancelStt)window.ShabramantKaramNative.cancelStt();}catch(e){}};"
+                + "  window.SpeechRecognition=NativeSR;"
+                + "  window.webkitSpeechRecognition=NativeSR;"
+                // --- Native Google Auth + Capacitor Plugins ---
                 + "  window.__shabramantApplyNativeProfile=function(u){"
                 + "    if(!u||!u.email)return;"
                 + "    try{localStorage.setItem(NATIVE_USER_KEY,JSON.stringify(u));}catch(e){}"
@@ -671,10 +1077,7 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "  window.__shabramantResolveAuth=function(reqId,resJson,errMsg){"
                 + "    var p=window.__shabramantAuthPending[reqId];"
                 + "    delete window.__shabramantAuthPending[reqId];"
-                + "    if(errMsg){"
-                + "      if(p&&p.reject)p.reject(new Error(errMsg));"
-                + "      return;"
-                + "    }"
+                + "    if(errMsg){if(p&&p.reject)p.reject(new Error(errMsg));return;}"
                 + "    try{"
                 + "      var parsed=JSON.parse(resJson||'{}');"
                 + "      if(parsed&&parsed.user&&parsed.user.email){"
@@ -711,8 +1114,8 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "  };"
                 + "  window.Capacitor.Plugins.NativeTTS={"
                 + "    speak:function(o){"
-                + "      try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.speak){"
-                + "        window.ShabramantKaramNative.speak(String(o&&o.text||''),String(o&&o.lang||'ar-EG'),Number(o&&o.rate||1),Number(o&&o.pitch||1));"
+                + "      try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.speakWithId){"
+                + "        window.ShabramantKaramNative.speakWithId(String(o&&o.text||''),String(o&&o.lang||'ar-EG'),Number(o&&o.rate||1),Number(o&&o.pitch||1),'cap_'+Date.now());"
                 + "      }}catch(e){}"
                 + "      return Promise.resolve();"
                 + "    },"
@@ -722,36 +1125,39 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "    }"
                 + "  };"
                 + "}"
-                // 3) ربط زر تسجيل الخروج وتطبيق جلسة جوجل الموثّقة بسلاسة دون أخطاء
-                + "if(window.KaramAI&&!window.__shabramantErrHooked){"
-                + "  window.__shabramantErrHooked=true;"
-                + "  var origErr=window.KaramAI.renderErrorBubble.bind(window.KaramAI);"
-                + "  window.KaramAI.renderErrorBubble=function(msg){"
-                + "    var m=String(msg||'');"
-                + "    var recentNative=window.__shabramantLastNativeUser&&(Date.now()-(window.__shabramantLastNativeAuthTs||0)<12000);"
-                + "    if(recentNative&&(m.indexOf('حسابات الجهاز')!==-1||m.indexOf('invalid-credential')!==-1||m.indexOf('aud')!==-1)){"
-                + "      window.__shabramantApplyNativeProfile(window.__shabramantLastNativeUser);"
-                + "      return;"
-                + "    }"
-                + "    return origErr(msg);"
-                + "  };"
-                + "  var loBtn=document.getElementById('logout-btn');"
-                + "  if(loBtn&&!loBtn.__shabramantHooked){"
-                + "    loBtn.__shabramantHooked=true;"
-                + "    loBtn.addEventListener('click',function(){"
-                + "      window.__shabramantClearNativeProfile();"
-                + "      try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.signOut)window.ShabramantKaramNative.signOut();}catch(e){}"
-                + "    });"
-                + "  }"
-                // استعادة الجلسة الموثقة محلياً إن لم تكن Firebase Web قد سجلت بالفعل
-                + "  setTimeout(function(){"
-                + "    try{"
-                + "      if(!(window.KaramFirebase&&window.KaramFirebase.isLoggedIn&&window.KaramFirebase.isLoggedIn())){"
-                + "        var saved=localStorage.getItem('shabramant_karam_native_user');"
-                + "        if(saved){var u=JSON.parse(saved);if(u&&u.email)window.__shabramantApplyNativeProfile(u);}"
+                // 3) إعادة تهيئة الصوت والميكروفون داخل KaramAI لو كان قد تحمّل قبل اكتمال الحقن + ربط جلسة الدخول
+                + "if(window.KaramAI){"
+                + "  if(!window.KaramAI.arabicVoice&&typeof window.KaramAI.initSpeechSynthesis==='function'){try{window.KaramAI.initSpeechSynthesis();}catch(e){}}"
+                + "  if(!window.KaramAI.recognition&&typeof window.KaramAI.initSpeechRecognition==='function'){try{window.KaramAI.initSpeechRecognition();}catch(e){}}"
+                + "  if(!window.__shabramantErrHooked){"
+                + "    window.__shabramantErrHooked=true;"
+                + "    var origErr=window.KaramAI.renderErrorBubble.bind(window.KaramAI);"
+                + "    window.KaramAI.renderErrorBubble=function(msg){"
+                + "      var m=String(msg||'');"
+                + "      var recentNative=window.__shabramantLastNativeUser&&(Date.now()-(window.__shabramantLastNativeAuthTs||0)<12000);"
+                + "      if(recentNative&&(m.indexOf('حسابات الجهاز')!==-1||m.indexOf('invalid-credential')!==-1||m.indexOf('aud')!==-1)){"
+                + "        window.__shabramantApplyNativeProfile(window.__shabramantLastNativeUser);"
+                + "        return;"
                 + "      }"
-                + "    }catch(e){}"
-                + "  },600);"
+                + "      return origErr(msg);"
+                + "    };"
+                + "    var loBtn=document.getElementById('logout-btn');"
+                + "    if(loBtn&&!loBtn.__shabramantHooked){"
+                + "      loBtn.__shabramantHooked=true;"
+                + "      loBtn.addEventListener('click',function(){"
+                + "        window.__shabramantClearNativeProfile();"
+                + "        try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.signOut)window.ShabramantKaramNative.signOut();}catch(e){}"
+                + "      });"
+                + "    }"
+                + "    setTimeout(function(){"
+                + "      try{"
+                + "        if(!(window.KaramFirebase&&window.KaramFirebase.isLoggedIn&&window.KaramFirebase.isLoggedIn())){"
+                + "          var saved=localStorage.getItem('shabramant_karam_native_user');"
+                + "          if(saved){var u=JSON.parse(saved);if(u&&u.email)window.__shabramantApplyNativeProfile(u);}"
+                + "        }"
+                + "      }catch(e){}"
+                + "    },600);"
+                + "  }"
                 + "}"
                 + "}catch(e){}})();";
         try {
@@ -836,27 +1242,51 @@ public final class KaramAiActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void speak(String text, String lang, float rate, float pitch) {
-            if (TextUtils.isEmpty(text)) return;
-            runOnUiThread(() -> {
-                if (nativeTts == null || !ttsReady) return;
-                try {
-                    if (!TextUtils.isEmpty(lang)) {
-                        String[] parts = lang.split("[-_]");
-                        Locale loc = parts.length >= 2 ? new Locale(parts[0], parts[1]) : new Locale(parts[0]);
-                        nativeTts.setLanguage(loc);
-                    }
-                    nativeTts.setSpeechRate(Math.max(0.5f, Math.min(2.0f, rate <= 0f ? 1.0f : rate)));
-                    nativeTts.setPitch(Math.max(0.5f, Math.min(2.0f, pitch <= 0f ? 1.0f : pitch)));
-                    nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "karam_ai_tts");
-                } catch (Throwable ignored) {}
-            });
+            speakWithId(text, lang, rate, pitch, "");
+        }
+
+        @JavascriptInterface
+        public void speakWithId(String text, String lang, float rate, float pitch, String jsId) {
+            if (TextUtils.isEmpty(text)) {
+                dispatchTtsEvent("done", jsId);
+                return;
+            }
+            runOnUiThread(() -> speakNativeInternal(text, lang, rate, pitch, jsId));
         }
 
         @JavascriptInterface
         public void stopSpeak() {
             runOnUiThread(() -> {
+                pendingTtsText = null;
+                pendingTtsJsId = null;
+                activeTtsPrefix = "";
+                activeTtsFinalChunkId = "";
+                activeTtsJsId = "";
                 if (nativeTts != null) {
                     try { nativeTts.stop(); } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void startStt(String lang) {
+            startNativeStt(lang);
+        }
+
+        @JavascriptInterface
+        public void stopStt() {
+            runOnUiThread(() -> {
+                if (speechRecognizer != null) {
+                    try { speechRecognizer.stopListening(); } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void cancelStt() {
+            runOnUiThread(() -> {
+                if (speechRecognizer != null) {
+                    try { speechRecognizer.cancel(); } catch (Throwable ignored) {}
                 }
             });
         }
@@ -918,6 +1348,9 @@ public final class KaramAiActivity extends AppCompatActivity {
         if (nativeTts != null) {
             try { nativeTts.stop(); } catch (Throwable ignored) {}
         }
+        if (speechRecognizer != null) {
+            try { speechRecognizer.cancel(); } catch (Throwable ignored) {}
+        }
         super.onPause();
     }
 
@@ -931,6 +1364,13 @@ public final class KaramAiActivity extends AppCompatActivity {
         if (pendingAudioPermissionRequest != null) {
             try { pendingAudioPermissionRequest.deny(); } catch (Throwable ignored) {}
             pendingAudioPermissionRequest = null;
+        }
+        if (speechRecognizer != null) {
+            try {
+                speechRecognizer.cancel();
+                speechRecognizer.destroy();
+            } catch (Throwable ignored) {}
+            speechRecognizer = null;
         }
         if (nativeTts != null) {
             try {
