@@ -2570,13 +2570,17 @@ public class ShabramantDynamicHelper {
         topRounded.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
         root.setBackground(topRounded);
 
-        // مقبض السحب
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+
+        // مقبض السحب / الإغلاق السريع
         View handle = new View(activity);
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(42), dp(4));
         hLp.gravity = Gravity.CENTER_HORIZONTAL;
         hLp.setMargins(0, dp(10), 0, dp(8));
         handle.setLayoutParams(hLp);
         handle.setBackground(pillBg(night ? "#3B4554" : "#CBD5E1"));
+        handle.setOnClickListener(v -> sheet.dismiss());
         root.addView(handle);
 
         // ترويسة اللوحة
@@ -2591,18 +2595,21 @@ public class ShabramantDynamicHelper {
         }
         root.addView(header);
 
-        // جسم اللوحة القابل للتمرير مع السحب للتحديث
+        // جسم اللوحة القابل للتمرير بسلاسة للأعلى وللأسفل مع السحب للتحديث فقط عند أعلى القائمة
         NestedScrollView nestedScroll = new NestedScrollView(activity);
         nestedScroll.setFillViewport(true);
+        nestedScroll.setSmoothScrollingEnabled(true);
         nestedScroll.addView(bodyContent, new NestedScrollView.LayoutParams(
                 NestedScrollView.LayoutParams.MATCH_PARENT, NestedScrollView.LayoutParams.WRAP_CONTENT));
 
-        int maxBodyH = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        int maxBodyH = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.70f);
         if (refreshCallback != null) {
             SwipeRefreshLayout srl = new SwipeRefreshLayout(activity);
             srl.setColorSchemeColors(Color.parseColor("#0F6E56"), Color.parseColor("#1A73E8"));
             srl.addView(nestedScroll, new SwipeRefreshLayout.LayoutParams(
                     SwipeRefreshLayout.LayoutParams.MATCH_PARENT, SwipeRefreshLayout.LayoutParams.MATCH_PARENT));
+            // منع تفعيل السحب للتحديث قبل وصول التمرير لأعلى القائمة تماماً
+            srl.setOnChildScrollUpCallback((parent, child) -> nestedScroll.canScrollVertically(-1));
             srl.setOnRefreshListener(() -> refreshCallback.onRefresh(sheet, srl));
             root.addView(srl, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, maxBodyH));
@@ -2648,6 +2655,7 @@ public class ShabramantDynamicHelper {
         });
 
         sheet.setContentView(root);
+        sheet.setCanceledOnTouchOutside(true);
         sheet.setOnShowListener(d -> {
             View bs = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bs != null) {
@@ -2655,6 +2663,8 @@ public class ShabramantDynamicHelper {
                 BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bs);
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                 behavior.setSkipCollapsed(true);
+                // منع BottomSheetBehavior من خطف حركة التمرير للأعلى أثناء تصفح القوائم الطويلة
+                behavior.setDraggable(false);
             }
         });
         sheet.show();

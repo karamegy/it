@@ -472,6 +472,8 @@ public final class ShabramantCardThemes {
         root.addView(footer);
 
         sheet.setContentView(root);
+        sheet.setCanceledOnTouchOutside(true);
+        handle.setOnClickListener(v -> sheet.dismiss());
         sheet.setOnShowListener(dlg -> {
             View bs = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bs != null) {
@@ -479,6 +481,7 @@ public final class ShabramantCardThemes {
                 BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bs);
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                 behavior.setSkipCollapsed(true);
+                behavior.setDraggable(false);
             }
         });
         sheet.show();

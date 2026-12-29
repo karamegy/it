@@ -313,9 +313,11 @@ public class ShabramantOwnerAdminHelper {
         hlp.gravity = Gravity.CENTER_HORIZONTAL; hlp.topMargin = dp(10); hlp.bottomMargin = dp(8);
         handle.setLayoutParams(hlp);
         handle.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, night ? "#3B4554" : "#CBD5E1"));
+        handle.setOnClickListener(v -> sheet.dismiss());
         root.addView(handle);
 
-        ScrollView scroll = new ScrollView(activity);
+        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(activity);
+        scroll.setFillViewport(true);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -504,6 +506,7 @@ public class ShabramantOwnerAdminHelper {
         box.addView(btnClose);
 
         sheet.setContentView(root);
+        sheet.setCanceledOnTouchOutside(true);
         sheet.setOnShowListener(d -> {
             View bs = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bs != null) {
@@ -511,7 +514,9 @@ public class ShabramantOwnerAdminHelper {
                 bs.getLayoutParams().height = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.88f);
                 bs.requestLayout();
                 BottomSheetBehavior<View> beh = BottomSheetBehavior.from(bs);
-                beh.setState(BottomSheetBehavior.STATE_EXPANDED); beh.setSkipCollapsed(true);
+                beh.setState(BottomSheetBehavior.STATE_EXPANDED);
+                beh.setSkipCollapsed(true);
+                beh.setDraggable(false);
             }
         });
         sheet.show();
@@ -1317,6 +1322,7 @@ public class ShabramantOwnerAdminHelper {
         int handleColor = night ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1");
         ab.bsAdminHandle.setBackground(ShabramantModelsAndUtils.createPillBackground(
                 activity, String.format(Locale.US, "#%06X", 0xFFFFFF & handleColor)));
+        ab.bsAdminHandle.setOnClickListener(v -> dialog.dismiss());
 
         ViewCompat.setOnApplyWindowInsetsListener(ab.bsAdminRoot, (v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -1324,6 +1330,7 @@ public class ShabramantOwnerAdminHelper {
             return insets;
         });
 
+        dialog.setCanceledOnTouchOutside(true);
         dialog.setOnShowListener(d -> {
             View bottomSheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) {
@@ -1334,6 +1341,7 @@ public class ShabramantOwnerAdminHelper {
                 BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                 behavior.setSkipCollapsed(true);
+                behavior.setDraggable(false);
             }
         });
 
@@ -1594,6 +1602,7 @@ public class ShabramantOwnerAdminHelper {
 
     private void loadActiveAdminTab() {
         if (adminBinding == null) return;
+        adminBinding.scrollAdminContent.scrollTo(0, 0);
         switch (activeAdminTab) {
             case "master":
                 renderAdminMasterControlTab();
