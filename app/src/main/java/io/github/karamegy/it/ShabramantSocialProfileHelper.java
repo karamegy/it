@@ -1015,9 +1015,32 @@ public final class ShabramantSocialProfileHelper {
             sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
 
-        LinearLayout outer = new LinearLayout(activity);
+        final int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+        final boolean[] imeOpen = {false};
+        final int[] currentExtraBot = {0};
+
+        LinearLayout outer = new LinearLayout(activity) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int parentMax = MeasureSpec.getSize(heightMeasureSpec);
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int defaultSheetH = (int) (screenH * 0.72f);
+                int targetH;
+                if (imeOpen[0]) {
+                    targetH = (mode != MeasureSpec.UNSPECIFIED && parentMax > 0) ? parentMax : defaultSheetH;
+                } else {
+                    int desired = defaultSheetH + currentExtraBot[0];
+                    targetH = (mode != MeasureSpec.UNSPECIFIED && parentMax > 0)
+                            ? Math.min(desired, parentMax)
+                            : desired;
+                }
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Math.max(dp(260), targetH), MeasureSpec.EXACTLY));
+            }
+        };
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        outer.setFocusable(true);
+        outer.setFocusableInTouchMode(true);
         GradientDrawable topBg = new GradientDrawable();
         topBg.setColor(sheetBg);
         float radius = dp(22);
@@ -1070,12 +1093,18 @@ public final class ShabramantSocialProfileHelper {
         tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
         tvTitle.setMaxLines(1);
         tvTitle.setEllipsize(TextUtils.TruncateAt.END);
-        titleCol.addView(tvTitle);
+        tvTitle.setGravity(Gravity.START);
+        tvTitle.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        titleCol.addView(tvTitle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView tvSub = new TextView(activity);
         tvSub.setTextSize(12f);
         tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-        titleCol.addView(tvSub);
+        tvSub.setGravity(Gravity.START);
+        tvSub.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        titleCol.addView(tvSub, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         header.addView(titleCol);
 
         TextView tvClose = new TextView(activity);
@@ -1093,21 +1122,9 @@ public final class ShabramantSocialProfileHelper {
         topDiv.setBackgroundColor(dividerColor);
         outer.addView(topDiv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
-        // حاوية قائمة التعليقات القابلة للتمرير بسلاسة مع التكيّف الذكي مع ارتفاع لوحة المفاتيح
-        final int screenH = activity.getResources().getDisplayMetrics().heightPixels;
-        final int defaultMaxListHeight = (int) (screenH * 0.54f);
-        final int[] dynamicMaxListHeight = {defaultMaxListHeight};
-        NestedScrollView scroll = new NestedScrollView(activity) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                int cap = dynamicMaxListHeight[0];
-                int parentMax = MeasureSpec.getSize(heightMeasureSpec);
-                int maxH = (parentMax > 0) ? Math.min(cap, parentMax) : cap;
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST));
-            }
-        };
+        // حاوية قائمة التعليقات تأخذ المساحة المتبقية بـ weight=1 لضمان بقاء شريط الكتابة ظاهراً دائماً
+        NestedScrollView scroll = new NestedScrollView(activity);
         scroll.setFillViewport(true);
-        scroll.setMinimumHeight(dp(170));
 
         LinearLayout listBox = new LinearLayout(activity);
         listBox.setOrientation(LinearLayout.VERTICAL);
@@ -1115,7 +1132,7 @@ public final class ShabramantSocialProfileHelper {
         scroll.addView(listBox, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         outer.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         final boolean isAdmin = callbacks.isAdmin();
         final String myUid = ShabramantCommunityCoreHelper.currentUid();
@@ -1227,7 +1244,7 @@ public final class ShabramantSocialProfileHelper {
                 LinearLayout metaWrap = new LinearLayout(activity);
                 metaWrap.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                mLp.setMarginEnd(dp(6));
+                mLp.setMarginEnd(dp(8));
                 metaWrap.setLayoutParams(mLp);
 
                 TextView tn = new TextView(activity);
@@ -1236,14 +1253,20 @@ public final class ShabramantSocialProfileHelper {
                 tn.setTypeface(null, Typeface.BOLD);
                 tn.setMaxLines(1);
                 tn.setEllipsize(TextUtils.TruncateAt.END);
+                tn.setGravity(Gravity.START);
+                tn.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
                 tn.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
-                metaWrap.addView(tn);
+                metaWrap.addView(tn, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
                 TextView tTime = new TextView(activity);
                 tTime.setText(ShabramantCommunityCoreHelper.formatRelativeTimeAr(c.optLong("atMs", System.currentTimeMillis())));
                 tTime.setTextSize(10.5f);
+                tTime.setGravity(Gravity.START);
+                tTime.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
                 tTime.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-                metaWrap.addView(tTime);
+                metaWrap.addView(tTime, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
                 topRow.addView(metaWrap);
 
                 if (canDelCmt) {
@@ -1284,9 +1307,12 @@ public final class ShabramantSocialProfileHelper {
                 tt.setText(c.optString("text"));
                 tt.setTextSize(14f);
                 tt.setLineSpacing(0f, 1.2f);
+                tt.setGravity(Gravity.START);
+                tt.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
                 tt.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
                 tt.setPadding(0, dp(6), 0, 0);
-                bubble.addView(tt);
+                bubble.addView(tt, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
                 row.addView(bubble);
                 listBox.addView(row);
@@ -1299,12 +1325,12 @@ public final class ShabramantSocialProfileHelper {
         botDiv.setBackgroundColor(dividerColor);
         outer.addView(botDiv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
-        // شريط كتابة وإرسال التعليق المثبت بالأسفل
+        // شريط كتابة وإرسال التعليق المثبت بالأسفل بحشو ثابت لا ينضغط أبداً مع لوحة المفاتيح
         LinearLayout composerWrap = new LinearLayout(activity);
         composerWrap.setOrientation(LinearLayout.HORIZONTAL);
-        composerWrap.setGravity(Gravity.BOTTOM);
+        composerWrap.setGravity(Gravity.CENTER_VERTICAL);
         composerWrap.setBackgroundColor(composerBarBg);
-        composerWrap.setPadding(dp(12), dp(10), dp(12), dp(12));
+        composerWrap.setPadding(dp(12), dp(10), dp(12), dp(10));
 
         EditText etCmt = new EditText(activity);
         etCmt.setHint("اكتب تعليقك هنا...");
@@ -1315,6 +1341,7 @@ public final class ShabramantSocialProfileHelper {
         etCmt.setMaxLines(4);
         etCmt.setMinHeight(dp(44));
         etCmt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        etCmt.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         etCmt.setPadding(dp(14), dp(10), dp(14), dp(10));
         GradientDrawable inBg = new GradientDrawable();
         inBg.setColor(inputBg);
@@ -1361,25 +1388,74 @@ public final class ShabramantSocialProfileHelper {
                     });
         });
         composerWrap.addView(btnSend);
-        outer.addView(composerWrap);
+        outer.addView(composerWrap, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // فاصل سفلي منفصل يعوّض فقط الجزء غير المحسوب من شريط التنقل أو الكيبورد (بدون تكرار إزاحة)
+        View bottomSpacer = new View(activity);
+        bottomSpacer.setBackgroundColor(composerBarBg);
+        outer.addView(bottomSpacer, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0));
+
+        final WindowInsetsCompat[] lastInsets = {null};
+        final Runnable syncBottomSpacer = () -> {
+            WindowInsetsCompat ins = lastInsets[0];
+            int navBot = ins != null ? ins.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom : 0;
+            int imeBot = ins != null ? ins.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
+            boolean isIme = imeBot > 0;
+            int targetInset = Math.max(navBot, imeBot);
+
+            int alreadyAccounted = 0;
+            View actDecor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+            View coordV = sheet.findViewById(com.google.android.material.R.id.coordinator);
+            if (actDecor != null && coordV != null && actDecor.getHeight() > 0 && coordV.getHeight() > 0) {
+                int[] actLoc = new int[2];
+                int[] coordLoc = new int[2];
+                actDecor.getLocationOnScreen(actLoc);
+                coordV.getLocationOnScreen(coordLoc);
+                int screenBottom = actLoc[1] + actDecor.getHeight();
+                int coordContentBottom = coordLoc[1] + coordV.getHeight() - coordV.getPaddingBottom();
+                View bsV = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+                if (bsV != null) coordContentBottom -= bsV.getPaddingBottom();
+                alreadyAccounted = Math.max(0, screenBottom - coordContentBottom);
+            } else {
+                // قبل اكتمال القياس الأول، نتركه صفراً حتى لا نضغط الشريط
+                alreadyAccounted = targetInset;
+            }
+
+            int extraBot = Math.max(0, targetInset - alreadyAccounted);
+            boolean changed = (imeOpen[0] != isIme) || (currentExtraBot[0] != extraBot);
+            imeOpen[0] = isIme;
+            currentExtraBot[0] = extraBot;
+            LinearLayout.LayoutParams spLp = (LinearLayout.LayoutParams) bottomSpacer.getLayoutParams();
+            if (spLp.height != extraBot) {
+                spLp.height = extraBot;
+                bottomSpacer.setLayoutParams(spLp);
+            }
+            if (changed) {
+                outer.requestLayout();
+            }
+        };
 
         ViewCompat.setOnApplyWindowInsetsListener(outer, (v, insets) -> {
-            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            int newCap = ime.bottom > 0
-                    ? Math.min(defaultMaxListHeight, Math.max(dp(110), screenH - ime.bottom - dp(240)))
-                    : defaultMaxListHeight;
-            if (dynamicMaxListHeight[0] != newCap) {
-                dynamicMaxListHeight[0] = newCap;
-                scroll.setMinimumHeight(ime.bottom > 0 ? dp(90) : dp(170));
-                scroll.requestLayout();
-            }
-            composerWrap.setPadding(dp(12), dp(10), dp(12), dp(12) + Math.max(nav.bottom, ime.bottom));
+            lastInsets[0] = insets;
+            syncBottomSpacer.run();
+            outer.post(syncBottomSpacer);
             return insets;
         });
 
+        final View.OnLayoutChangeListener coordLayoutListener =
+                (v, l, t, r, b, ol, ot, or2, ob) -> {
+                    if ((b - t) != (ob - ot) || b != ob) {
+                        outer.post(syncBottomSpacer);
+                    }
+                };
+
         sheet.setContentView(outer);
         sheet.setOnShowListener(d -> {
+            View coordV = sheet.findViewById(com.google.android.material.R.id.coordinator);
+            if (coordV != null) {
+                coordV.addOnLayoutChangeListener(coordLayoutListener);
+            }
             View bottom = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottom != null) {
                 bottom.setBackgroundColor(Color.TRANSPARENT);
@@ -1387,6 +1463,14 @@ public final class ShabramantSocialProfileHelper {
                 beh.setState(BottomSheetBehavior.STATE_EXPANDED);
                 beh.setSkipCollapsed(true);
                 beh.setDraggable(false);
+            }
+            outer.requestFocus();
+            outer.post(syncBottomSpacer);
+        });
+        sheet.setOnDismissListener(d -> {
+            View coordV = sheet.findViewById(com.google.android.material.R.id.coordinator);
+            if (coordV != null) {
+                coordV.removeOnLayoutChangeListener(coordLayoutListener);
             }
         });
         sheet.show();
