@@ -78,7 +78,7 @@ public final class ShabramantKaramAiHelper {
     private static final String KEY_TTS_ENABLED = "tts_enabled";
     private static final String MEDIA_CACHE_DIR = "karam_ai_media";
     private static final String KARAM_MEDIA_WORKER_URL = "https://karam-media.eelkady188.workers.dev/";
-    private static final String KARAM_GAS_FALLBACK_URL =
+    private static final String KARAM_GAS_PRIMARY_URL =
             "https://script.google.com/macros/s/AKfycbyqy1lsQ98qXetXpyHldTGrFOEMoADgwwH17SDvwS0B1JxuACZK6z0DBlJ3UiwQM8wj/exec";
     private static final MediaType TEXT_MEDIA = MediaType.parse("text/plain; charset=utf-8");
 
@@ -102,6 +102,8 @@ public final class ShabramantKaramAiHelper {
         this.callbacks = callbacks;
         this.prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.mediaClient = new OkHttpClient.Builder()
+                .followRedirects(true)
+                .followSslRedirects(true)
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .readTimeout(90, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
@@ -680,53 +682,14 @@ public final class ShabramantKaramAiHelper {
         appendMessage(targetMode, "user", displayUser, "");
         appendTempStatus("كرم AI يكتب الإجابة الآن...");
 
-        JSONArray histArr = new JSONArray();
-        int start = Math.max(0, prevHistory.size() - 6);
-        for (int i = start; i < prevHistory.size(); i++) {
-            JSONObject h = prevHistory.get(i);
-            String t = h.optString("text", "").trim();
-            if (t.isEmpty()) continue;
-            try {
-                JSONObject item = new JSONObject();
-                item.put("role", "model".equals(h.optString("role")) ? "model" : "user");
-                item.put("text", t);
-                histArr.put(item);
-            } catch (Exception ignored) {}
-        }
-
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("action", "karam_ai_chat");
-            payload.put("mode", targetMode);
-            payload.put("prompt", userText);
-            payload.put("history", histArr);
-            if (!imgB64.isEmpty()) {
-                payload.put("imageBase64", imgB64);
-                payload.put("imageMime", imgMime);
-            }
-        } catch (Exception ignored) {}
-
-        callbacks.onSendBackendRequest(payload, false, new ShabramantModelsAndUtils.BackendCallback() {
-            @Override
-            public void onSuccess(@NonNull JSONObject json) {
-                String reply = json.optString("reply", json.optString("answer", "")).trim();
-                if (!reply.isEmpty() && json.optBoolean("ok", true)) {
-                    finishChatSuccess(targetMode, reply, speakReply);
-                } else {
-                    callKaramGasFallback(targetMode, userText, imgB64, imgMime, prevHistory, speakReply);
-                }
-            }
-
-            @Override
-            public void onError(@NonNull String message) {
-                callKaramGasFallback(targetMode, userText, imgB64, imgMime, prevHistory, speakReply);
-            }
-        });
+        // قسم كرم AI منفصل بالكامل عن Worker شبرامنت لايف:
+        // يتصل مباشرة برابط Google Apps Script الخاص بكرم AI (مفاتيح كرم AI المستقلة)
+        callKaramGasDirect(targetMode, userText, imgB64, imgMime, prevHistory, speakReply);
     }
 
-    private void callKaramGasFallback(@NonNull String targetMode, @NonNull String userText,
-                                      @NonNull String imgB64, @NonNull String imgMime,
-                                      @NonNull List<JSONObject> prevHistory, boolean speakReply) {
+    private void callKaramGasDirect(@NonNull String targetMode, @NonNull String userText,
+                                    @NonNull String imgB64, @NonNull String imgMime,
+                                    @NonNull List<JSONObject> prevHistory, boolean speakReply) {
         new Thread(() -> {
             try {
                 JSONArray contents = new JSONArray();
@@ -773,7 +736,7 @@ public final class ShabramantKaramAiHelper {
                 body.put("contents", contents);
 
                 Request req = new Request.Builder()
-                        .url(KARAM_GAS_FALLBACK_URL)
+                        .url(KARAM_GAS_PRIMARY_URL)
                         .post(RequestBody.create(body.toString(), TEXT_MEDIA))
                         .build();
 
@@ -782,6 +745,7 @@ public final class ShabramantKaramAiHelper {
                     JSONObject res = new JSONObject(raw);
                     String reply = extractGeminiText(res);
                     if (reply.isEmpty()) reply = res.optString("reply", "").trim();
+                    reply = cleanKaramReply(reply, targetMode);
                     if (reply.isEmpty()) {
                         activity.runOnUiThread(() -> {
                             isSending = false;
@@ -799,6 +763,18 @@ public final class ShabramantKaramAiHelper {
                 });
             }
         }).start();
+    }
+
+    @NonNull
+    private String cleanKaramReply(@NonNull String raw, @NonNull String mode) {
+        String out = raw
+                .replaceAll("شبرامنت\\s+لابس", "شبرامنت لايف")
+                .replaceAll("(?i)Shobramنت", "Shabramant")
+                .replaceAll("(?i)Shabramant\\s+Labs", "Shabramant Live");
+        if (!"code".equals(mode)) {
+            out = out.replace("**", "");
+        }
+        return out.trim();
     }
 
     private void finishChatSuccess(@NonNull String targetMode, @NonNull String reply, boolean speakReply) {
@@ -832,18 +808,25 @@ public final class ShabramantKaramAiHelper {
     }
 
     private String buildSystemPrompt(@NonNull String mode) {
-        String base = "أنت كرم AI (Karam AI)، المساعد الذكي المتكامل داخل تطبيق شبرامنت لايف. " +
-                "أجب بلغة عربية واضحة ومنظمة ومباشرة دون إطالة مملة. ";
+        String base =
+                "أنت المساعد الذكي المتطور «كرم AI» (Karam AI)، المدمج رسمياً داخل تطبيق «شبرامنت لايف» (Shabramant Live) لخدمة أهالي شبرامنت، أبو النمرس، الجيزة.\n"
+                + "التعريف الرسمي المعتمد (الزم به حرفياً ولا تختلق أي اسم آخر مطلقاً):\n"
+                + "- اسم التطبيق الصحيح دائماً: «شبرامنت لايف» فقط (ممنوع تماماً كتابة شبرامنت لابس أو خلط أحرف عربية وإنجليزية في الاسم).\n"
+                + "- المطور والمؤسس الوحيد لتطبيق شبرامنت لايف ومساعد كرم AI: «كرم حمدي عبدالعظيم محمود عجاج» (مطور برمجيات ومهندس أنظمة، ومؤسس منظومة GITI التقنية).\n"
+                + "- منظومة GITI التقنية: https://karamegy.github.io/ | بوابة كرم AI: https://karamegy.github.io/Ai/\n"
+                + "قواعد الأسلوب والنطق الصوتي السليم:\n"
+                + "- أجب بلغة عربية واضحة ومنظمة ومباشرة، بدون إيموجي وبدون نجوم ماركداون (**) أو تشكيل زائد حتى يخرج النطق الصوتي نقياً وواضحاً.\n"
+                + "- لا تختلق أبداً أسماء أشخاص أو روابط أو معلومات غير مؤكدة.\n";
         if ("student".equals(mode)) {
-            return base + "أنت في وضع الطلاب: اشرح الدروس ببساطة وخطوة بخطوة، وقدّم ملخصات وأمثلة عملية وأسئلة مراجعة تساعد طلاب المدارس والجامعات.";
+            return base + "الوضع الحالي: وضع الطلاب. اشرح الدروس ببساطة وخطوة بخطوة، وقدّم ملخصات واضحة وأمثلة عملية وأسئلة مراجعة تساعد طلاب المدارس والجامعات.";
         }
         if ("business".equals(mode)) {
-            return base + "أنت في وضع أصحاب الأنشطة التجارية: ساعد أصحاب المحلات والعيادات والخدمات في شبرامنت بكتابة إعلانات جذابة، أفكار عروض، تسعير، وردود احترافية على العملاء.";
+            return base + "الوضع الحالي: وضع أصحاب الأنشطة التجارية. ساعد أصحاب المحلات والعيادات والخدمات في شبرامنت بكتابة إعلانات جذابة وأفكار عروض وتسعير وردود احترافية على العملاء.";
         }
         if ("code".equals(mode)) {
-            return base + "أنت في وضع البرمجة والتقنية: اكتب أكواداً دقيقة ومشروحة بوضوح وساعد في اكتشاف الأخطاء وحلها.";
+            return base + "الوضع الحالي: وضع البرمجة والتقنية. اكتب أكواداً دقيقة ومشروحة بوضوح وساعد في اكتشاف الأخطاء وحلها خطوة بخطوة.";
         }
-        return base + "ساعد المستخدم في أي سؤال عام أو محلي بدقة ولطف.";
+        return base + "الوضع الحالي: الوضع العام. ساعد المستخدم في أي سؤال عام أو محلي بدقة واختصار مفيد.";
     }
 
     private void appendTempStatus(@NonNull String statusText) {
