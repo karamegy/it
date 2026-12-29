@@ -4,6 +4,8 @@ import android.Manifest;
 import android.accounts.Account;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -12,14 +14,22 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.text.TextUtils;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -73,7 +83,14 @@ import com.google.firebase.auth.GoogleAuthProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.URISyntaxException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -88,7 +105,8 @@ import java.util.concurrent.Executors;
  * - تناسق كامل للأبعاد والشاشة (Edge-to-Edge مع استهلاك الحواف ومنع تضاعف المسافات وتثبيت TextZoom=100)
  * - تسجيل دخول أصلي بمكتبة جوجل (GoogleSignInClient + GoogleAuthUtil) مع استخراج Access Token حقيقي لـ Google Workspace
  * - محرك النطق الصوتي الأصلي الكامل (window.speechSynthesis -> Google TTS + UtteranceProgressListener)
- * - محرك التعرف الصوتي الأصلي الكامل (window.SpeechRecognition -> Android SpeechRecognizer)
+ * - محرك التعرف الصوتي الأصلي الصامت بدون نقرات (window.SpeechRecognition -> Android SpeechRecognizer + RMS)
+ * - حفظ أصلي فوري للصور والفيديوهات المولّدة مباشرة إلى معرض الجهاز (MediaStore)
  */
 public final class KaramAiActivity extends AppCompatActivity {
 
@@ -113,6 +131,7 @@ public final class KaramAiActivity extends AppCompatActivity {
     @Nullable private List<String> pendingConsentScopes;
     @Nullable private volatile String lastIssuedAccessToken;
     private final ExecutorService authExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService mediaIoExecutor = Executors.newSingleThreadExecutor();
 
     // محرك النطق الصوتي الأصلي (مطابق لـ NativeTTSPlugin في تطبيق Karam AI)
     @Nullable private TextToSpeech nativeTts;
@@ -128,9 +147,20 @@ public final class KaramAiActivity extends AppCompatActivity {
     @NonNull private volatile String activeTtsFinalChunkId = "";
     @NonNull private volatile String activeTtsJsId = "";
 
-    // محرك التعرف الصوتي الأصلي (مطابق لـ NativeSTTPlugin في تطبيق Karam AI)
+    // محرك التعرف الصوتي الأصلي الصامت (مع عزل الجلسات وبث مستوى الصوت وكتم نقرة البدء)
     @Nullable private SpeechRecognizer speechRecognizer;
     @Nullable private String pendingSttLang;
+    private int pendingSttSessionId = 0;
+    private int activeNativeSttSession = 0;
+    private boolean sttListeningActive = false;
+    private boolean sttNeedsRecreate = false;
+    private long lastRmsEmitMs = 0L;
+
+    // حارس كتم نقرة بدء SpeechRecognizer في أجهزة سامسونج وأندرويد (آمن ومضمون الاستعادة)
+    private final Handler audioGuardHandler = new Handler(Looper.getMainLooper());
+    private boolean sttMutedMusic = false;
+    private boolean sttMutedNotification = false;
+    private boolean sttMutedSystem = false;
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -168,13 +198,15 @@ public final class KaramAiActivity extends AppCompatActivity {
                     } catch (Throwable ignored) {}
                 }
                 String sttLang = pendingSttLang;
+                int sttSid = pendingSttSessionId;
                 pendingSttLang = null;
+                pendingSttSessionId = 0;
                 if (sttLang != null) {
                     if (granted) {
-                        startNativeSttInternal(sttLang);
+                        startNativeSttInternal(sttLang, sttSid);
                     } else {
-                        dispatchSttEvent("error", "not-allowed");
-                        dispatchSttEvent("end", "");
+                        dispatchSttEvent("error", "not-allowed", sttSid);
+                        dispatchSttEvent("end", "", sttSid);
                         Toast.makeText(this, "يلزم إذن الميكروفون للإملاء والمحادثة الصوتية", Toast.LENGTH_SHORT).show();
                     }
                 }
@@ -559,6 +591,7 @@ public final class KaramAiActivity extends AppCompatActivity {
             }
             return;
         }
+        restoreSttMutedStreams();
         try {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
@@ -625,71 +658,173 @@ public final class KaramAiActivity extends AppCompatActivity {
         });
     }
 
-    // ==================== محرك التعرف الصوتي الأصلي (SpeechRecognizer) ====================
+    // ==================== حارس كتم نقرة بدء SpeechRecognizer (آمن لسامسونج وأندرويد) ====================
 
-    private void startNativeStt(@Nullable String lang) {
+    private synchronized void muteSttStartBeep() {
+        audioGuardHandler.removeCallbacksAndMessages(null);
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        try {
+            if (!sttMutedMusic && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                sttMutedMusic = true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (!sttMutedNotification && !am.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
+                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0);
+                sttMutedNotification = true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (!sttMutedSystem && !am.isStreamMute(AudioManager.STREAM_SYSTEM)) {
+                am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0);
+                sttMutedSystem = true;
+            }
+        } catch (Throwable ignored) {}
+        audioGuardHandler.postDelayed(this::restoreSttMutedStreams, 700L);
+    }
+
+    private synchronized void scheduleRestoreSttBeep(long delayMs) {
+        if (!sttMutedMusic && !sttMutedNotification && !sttMutedSystem) return;
+        audioGuardHandler.removeCallbacksAndMessages(null);
+        audioGuardHandler.postDelayed(this::restoreSttMutedStreams, Math.max(0L, delayMs));
+    }
+
+    private synchronized void restoreSttMutedStreams() {
+        audioGuardHandler.removeCallbacksAndMessages(null);
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) {
+            sttMutedMusic = false;
+            sttMutedNotification = false;
+            sttMutedSystem = false;
+            return;
+        }
+        if (sttMutedMusic) {
+            try { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0); } catch (Throwable ignored) {}
+            sttMutedMusic = false;
+        }
+        if (sttMutedNotification) {
+            try { am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0); } catch (Throwable ignored) {}
+            sttMutedNotification = false;
+        }
+        if (sttMutedSystem) {
+            try { am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0); } catch (Throwable ignored) {}
+            sttMutedSystem = false;
+        }
+    }
+
+    // ==================== محرك التعرف الصوتي الأصلي الصامت (SpeechRecognizer + RMS) ====================
+
+    private void startNativeStt(@Nullable String lang, int clientSessionId) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             String effectiveLang = TextUtils.isEmpty(lang) ? "ar-EG" : lang;
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
                 pendingSttLang = effectiveLang;
+                pendingSttSessionId = clientSessionId;
                 audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO);
                 return;
             }
-            startNativeSttInternal(effectiveLang);
+            startNativeSttInternal(effectiveLang, clientSessionId);
         });
     }
 
-    private void startNativeSttInternal(@NonNull String lang) {
+    private void startNativeSttInternal(@NonNull String lang, int reqSessionId) {
+        final int nativeSession = ++activeNativeSttSession;
+        final int clientSid = reqSessionId > 0 ? reqSessionId : nativeSession;
         try {
-            if (speechRecognizer != null) {
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                dispatchSttEvent("error", "service-not-allowed", clientSid);
+                dispatchSttEvent("end", "", clientSid);
+                return;
+            }
+            if (speechRecognizer != null && (sttNeedsRecreate || sttListeningActive)) {
+                try { speechRecognizer.cancel(); } catch (Throwable ignored) {}
                 try { speechRecognizer.destroy(); } catch (Throwable ignored) {}
                 speechRecognizer = null;
             }
-            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                dispatchSttEvent("error", "service-not-allowed");
-                dispatchSttEvent("end", "");
-                return;
+            if (speechRecognizer == null) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
             }
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            sttNeedsRecreate = false;
+            sttListeningActive = true;
+            lastRmsEmitMs = 0L;
+
             speechRecognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle params) { dispatchSttEvent("start", ""); }
-                @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float rmsdB) {}
+                @Override
+                public void onReadyForSpeech(Bundle params) {
+                    if (nativeSession != activeNativeSttSession) return;
+                    scheduleRestoreSttBeep(240L);
+                    dispatchSttEvent("start", "", clientSid);
+                }
+
+                @Override
+                public void onBeginningOfSpeech() {
+                    if (nativeSession != activeNativeSttSession) return;
+                    restoreSttMutedStreams();
+                }
+
+                @Override
+                public void onRmsChanged(float rmsdB) {
+                    if (nativeSession != activeNativeSttSession) return;
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastRmsEmitMs < 75L) return;
+                    lastRmsEmitMs = now;
+                    float norm = (rmsdB + 2.0f) / 12.0f;
+                    if (norm < 0f) norm = 0f;
+                    if (norm > 1f) norm = 1f;
+                    String levelStr = String.format(Locale.US, "%.2f", norm);
+                    dispatchSttEvent("rms", levelStr, clientSid);
+                }
+
                 @Override public void onBufferReceived(byte[] buffer) {}
                 @Override public void onEndOfSpeech() {}
 
                 @Override
                 public void onError(int error) {
+                    if (nativeSession != activeNativeSttSession) return;
+                    sttListeningActive = false;
+                    restoreSttMutedStreams();
+
                     String errName = "no-speech";
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         errName = "not-allowed";
                     } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
                         errName = "network";
-                    } else if (error == SpeechRecognizer.ERROR_CLIENT) {
+                    } else if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
                         errName = "aborted";
+                        sttNeedsRecreate = true;
+                    } else if (error == SpeechRecognizer.ERROR_AUDIO) {
+                        errName = "audio-capture";
+                        sttNeedsRecreate = true;
                     }
-                    dispatchSttEvent("error", errName);
-                    dispatchSttEvent("end", "");
+                    dispatchSttEvent("error", errName, clientSid);
+                    dispatchSttEvent("end", "", clientSid);
                 }
 
                 @Override
                 public void onResults(Bundle results) {
+                    if (nativeSession != activeNativeSttSession) return;
+                    sttListeningActive = false;
+                    restoreSttMutedStreams();
+
                     ArrayList<String> matches = results != null
                             ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
                     if (matches != null && !matches.isEmpty()) {
-                        dispatchSttEvent("result", matches.get(0));
+                        dispatchSttEvent("result", matches.get(0), clientSid);
                     }
-                    dispatchSttEvent("end", "");
+                    dispatchSttEvent("end", "", clientSid);
                 }
 
                 @Override
                 public void onPartialResults(Bundle partialResults) {
+                    if (nativeSession != activeNativeSttSession) return;
                     ArrayList<String> partial = partialResults != null
                             ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
                     if (partial != null && !partial.isEmpty()) {
-                        dispatchSttEvent("partial", partial.get(0));
+                        dispatchSttEvent("partial", partial.get(0), clientSid);
                     }
                 }
 
@@ -702,19 +837,256 @@ public final class KaramAiActivity extends AppCompatActivity {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+
+            muteSttStartBeep();
             speechRecognizer.startListening(intent);
         } catch (Throwable t) {
-            dispatchSttEvent("error", "audio-capture");
-            dispatchSttEvent("end", "");
+            sttListeningActive = false;
+            sttNeedsRecreate = true;
+            restoreSttMutedStreams();
+            dispatchSttEvent("error", "audio-capture", clientSid);
+            dispatchSttEvent("end", "", clientSid);
         }
     }
 
-    private void dispatchSttEvent(@NonNull String type, @Nullable String text) {
+    private void dispatchSttEvent(@NonNull String type, @Nullable String text, int sessionId) {
         if (webView == null || isFinishing() || isDestroyed()) return;
         runOnUiThread(() -> {
             if (webView == null || isFinishing() || isDestroyed()) return;
             String call = "if(window.__shabramantSttEvent){window.__shabramantSttEvent("
-                    + JSONObject.quote(type) + "," + JSONObject.quote(text == null ? "" : text) + ");}";
+                    + JSONObject.quote(type) + "," + JSONObject.quote(text == null ? "" : text)
+                    + "," + sessionId + ");}";
+            try {
+                webView.evaluateJavascript(call, null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    // ==================== الحفظ الأصلي الفوري للصور والفيديوهات المولّدة (MediaStore) ====================
+
+    private String sanitizeDownloadFileName(@Nullable String rawName, @NonNull String mimeType) {
+        String name = rawName == null ? "" : rawName.trim();
+        name = name.replaceAll("[\\\\/:*?\"<>|]+", "_");
+        if (name.isEmpty()) {
+            String ext = mimeType.startsWith("video/") ? ".mp4" : (mimeType.startsWith("image/") ? ".jpg" : ".bin");
+            name = "karam-ai-" + System.currentTimeMillis() + ext;
+        }
+        return name;
+    }
+
+    private String inferMimeType(@Nullable String providedMime, @NonNull String fileName) {
+        if (!TextUtils.isEmpty(providedMime) && providedMime.contains("/")
+                && !"application/octet-stream".equalsIgnoreCase(providedMime.trim())) {
+            return providedMime.trim();
+        }
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".webm")) return "video/webm";
+        return "image/jpeg";
+    }
+
+    @NonNull
+    private String saveMediaBytesToDevice(@NonNull byte[] data, @NonNull String fileName, @NonNull String mimeType) throws Exception {
+        if (data.length == 0) {
+            throw new IllegalArgumentException("الملف فارغ ولا يمكن حفظه");
+        }
+        boolean isImage = mimeType.startsWith("image/");
+        boolean isVideo = mimeType.startsWith("video/");
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+            Uri collection;
+            String relPath;
+            if (isImage) {
+                collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                relPath = Environment.DIRECTORY_PICTURES + "/Karam AI";
+            } else if (isVideo) {
+                collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                relPath = Environment.DIRECTORY_MOVIES + "/Karam AI";
+            } else {
+                collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                relPath = Environment.DIRECTORY_DOWNLOADS + "/Karam AI";
+            }
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+
+            Uri insertedUri = resolver.insert(collection, values);
+            if (insertedUri == null) {
+                throw new IllegalStateException("تعذر إنشاء الملف في معرض الجهاز");
+            }
+            try (OutputStream out = resolver.openOutputStream(insertedUri)) {
+                if (out == null) throw new IllegalStateException("تعذر فتح مسار الحفظ");
+                out.write(data);
+                out.flush();
+            } catch (Exception writeErr) {
+                try { resolver.delete(insertedUri, null, null); } catch (Throwable ignored) {}
+                throw writeErr;
+            }
+            ContentValues doneValues = new ContentValues();
+            doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(insertedUri, doneValues, null, null);
+            return insertedUri.toString();
+        }
+
+        // أندرويد 7–9 (API 24–28): حفظ آمن في مجلد التطبيق الخارجي بدون الحاجة لأذونات تخزين إضافية
+        String dirType = isImage ? Environment.DIRECTORY_PICTURES
+                : (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_DOWNLOADS);
+        File baseDir = getExternalFilesDir(dirType);
+        if (baseDir == null) baseDir = getFilesDir();
+        File targetDir = new File(baseDir, "Karam AI");
+        if (!targetDir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            targetDir.mkdirs();
+        }
+        File outFile = new File(targetDir, fileName);
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(data);
+            fos.flush();
+        }
+        try {
+            MediaScannerConnection.scanFile(
+                    getApplicationContext(),
+                    new String[]{outFile.getAbsolutePath()},
+                    new String[]{mimeType},
+                    null
+            );
+        } catch (Throwable ignored) {}
+        return Uri.fromFile(outFile).toString();
+    }
+
+    private void saveBase64MediaAsync(@Nullable String reqId, @Nullable String fileName,
+                                      @Nullable String mimeType, @Nullable String base64Payload) {
+        mediaIoExecutor.execute(() -> {
+            if (isFinishing() || isDestroyed()) {
+                resolveNativeMediaSave(reqId, null, "Activity closed");
+                return;
+            }
+            try {
+                if (TextUtils.isEmpty(base64Payload)) {
+                    throw new IllegalArgumentException("لا توجد بيانات صالحة للحفظ");
+                }
+                String cleanB64 = base64Payload.trim();
+                String detectedMime = mimeType;
+                int commaIdx = cleanB64.indexOf(',');
+                if (cleanB64.startsWith("data:") && commaIdx > 0) {
+                    String header = cleanB64.substring(5, commaIdx);
+                    int semiIdx = header.indexOf(';');
+                    if (semiIdx > 0) {
+                        detectedMime = header.substring(0, semiIdx);
+                    }
+                    cleanB64 = cleanB64.substring(commaIdx + 1);
+                }
+                String finalMime = inferMimeType(detectedMime, fileName == null ? "" : fileName);
+                String safeName = sanitizeDownloadFileName(fileName, finalMime);
+                byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                String savedUri = saveMediaBytesToDevice(bytes, safeName, finalMime);
+
+                String toastMsg = finalMime.startsWith("video/")
+                        ? "تم حفظ الفيديو في المعرض بنجاح ✓"
+                        : (finalMime.startsWith("image/") ? "تم حفظ الصورة في المعرض بنجاح ✓" : "تم حفظ الملف بنجاح ✓");
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(KaramAiActivity.this, toastMsg, Toast.LENGTH_LONG).show();
+                    }
+                });
+                resolveNativeMediaSave(reqId, savedUri, null);
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null ? t.getMessage() : "تعذر حفظ الملف على الجهاز";
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(KaramAiActivity.this, "تعذر الحفظ: " + msg, Toast.LENGTH_LONG).show();
+                    }
+                });
+                resolveNativeMediaSave(reqId, null, msg);
+            }
+        });
+    }
+
+    private void saveRemoteMediaAsync(@Nullable String reqId, @Nullable String remoteUrl,
+                                      @Nullable String fileName, @Nullable String mimeType) {
+        mediaIoExecutor.execute(() -> {
+            if (isFinishing() || isDestroyed()) {
+                resolveNativeMediaSave(reqId, null, "Activity closed");
+                return;
+            }
+            HttpURLConnection conn = null;
+            try {
+                if (TextUtils.isEmpty(remoteUrl) || (!URLUtil.isHttpsUrl(remoteUrl) && !URLUtil.isHttpUrl(remoteUrl))) {
+                    throw new IllegalArgumentException("رابط التحميل غير صالح");
+                }
+                URL urlObj = new URL(remoteUrl);
+                conn = (HttpURLConnection) urlObj.openConnection();
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(45000);
+                conn.setInstanceFollowRedirects(true);
+                int status = conn.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    throw new IllegalStateException("تعذر تنزيل الملف من الخادم (" + status + ")");
+                }
+                String contentType = conn.getContentType();
+                if (contentType != null && contentType.contains(";")) {
+                    contentType = contentType.substring(0, contentType.indexOf(';')).trim();
+                }
+                String finalMime = inferMimeType(!TextUtils.isEmpty(contentType) ? contentType : mimeType,
+                        fileName == null ? "" : fileName);
+                String safeName = sanitizeDownloadFileName(fileName, finalMime);
+
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        baos.write(buf, 0, read);
+                        if (baos.size() > 35 * 1024 * 1024) {
+                            throw new IllegalStateException("حجم الملف أكبر من الحد المسموح");
+                        }
+                    }
+                }
+                String savedUri = saveMediaBytesToDevice(baos.toByteArray(), safeName, finalMime);
+                String toastMsg = finalMime.startsWith("video/")
+                        ? "تم حفظ الفيديو في المعرض بنجاح ✓"
+                        : (finalMime.startsWith("image/") ? "تم حفظ الصورة في المعرض بنجاح ✓" : "تم حفظ الملف بنجاح ✓");
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(KaramAiActivity.this, toastMsg, Toast.LENGTH_LONG).show();
+                    }
+                });
+                resolveNativeMediaSave(reqId, savedUri, null);
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null ? t.getMessage() : "تعذر تنزيل الملف";
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(KaramAiActivity.this, "تعذر الحفظ: " + msg, Toast.LENGTH_LONG).show();
+                    }
+                });
+                resolveNativeMediaSave(reqId, null, msg);
+            } finally {
+                if (conn != null) {
+                    try { conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
+
+    private void resolveNativeMediaSave(@Nullable String reqId, @Nullable String savedUri, @Nullable String errorMsg) {
+        if (TextUtils.isEmpty(reqId) || webView == null) return;
+        runOnUiThread(() -> {
+            if (webView == null || isFinishing() || isDestroyed()) return;
+            String jsReqId = JSONObject.quote(reqId);
+            String jsUri = savedUri != null ? JSONObject.quote(savedUri) : "null";
+            String jsErr = errorMsg != null ? JSONObject.quote(errorMsg) : "null";
+            String call = "if(window.__shabramantResolveMedia){window.__shabramantResolveMedia("
+                    + jsReqId + "," + jsUri + "," + jsErr + ");}";
             try {
                 webView.evaluateJavascript(call, null);
             } catch (Throwable ignored) {}
@@ -1038,9 +1410,16 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "      if(doneUtt&&typeof doneUtt.onend==='function'){try{doneUtt.onend();}catch(e){}}"
                 + "    }"
                 + "  };"
-                // --- SpeechRecognition Polyfill (للإملاء الصوتي و Karam Live) ---
+                // --- SpeechRecognition Polyfill (للإملاء الصوتي و Karam Live مع عزل الجلسات وبث مستوى الصوت) ---
                 + "  var activeRec=null;"
-                + "  window.__shabramantSttEvent=function(type,txt){"
+                + "  var activeSttSeq=0;"
+                + "  window.__shabramantSttEvent=function(type,txt,sid){"
+                + "    if(typeof sid==='number'&&sid>0&&activeSttSeq>0&&sid!==activeSttSeq)return;"
+                + "    if(type==='rms'){"
+                + "      var lv=parseFloat(txt)||0;"
+                + "      try{window.dispatchEvent(new CustomEvent('karamLiveRms',{detail:{level:lv}}));}catch(e){}"
+                + "      return;"
+                + "    }"
                 + "    var rec=activeRec;if(!rec)return;"
                 + "    if(type==='start'){if(typeof rec.onstart==='function'){try{rec.onstart();}catch(e){}}}"
                 + "    else if(type==='partial'&&txt){"
@@ -1053,23 +1432,61 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "      if(typeof rec.onerror==='function'){try{rec.onerror({error:txt||'no-speech'});}catch(e){}}"
                 + "    }else if(type==='end'){"
                 + "      activeRec=null;"
+                + "      try{window.dispatchEvent(new CustomEvent('karamLiveRms',{detail:{level:0}}));}catch(e){}"
                 + "      if(typeof rec.onend==='function'){try{rec.onend();}catch(e){}}"
                 + "    }"
                 + "  };"
                 + "  function NativeSR(){this.lang='ar-EG';this.continuous=false;this.interimResults=true;this.onstart=null;this.onresult=null;this.onerror=null;this.onend=null;}"
                 + "  NativeSR.prototype.start=function(){"
+                + "    var mySeq=++activeSttSeq;"
                 + "    activeRec=this;"
-                + "    if(window.ShabramantKaramNative&&window.ShabramantKaramNative.startStt){"
+                + "    if(window.ShabramantKaramNative&&window.ShabramantKaramNative.startSttWithSession){"
+                + "      window.ShabramantKaramNative.startSttWithSession(this.lang||'ar-EG',mySeq);"
+                + "    }else if(window.ShabramantKaramNative&&window.ShabramantKaramNative.startStt){"
                 + "      window.ShabramantKaramNative.startStt(this.lang||'ar-EG');"
                 + "    }else{"
+                + "      activeRec=null;"
                 + "      if(typeof this.onerror==='function')this.onerror({error:'not-allowed'});"
                 + "      if(typeof this.onend==='function')this.onend();"
                 + "    }"
                 + "  };"
                 + "  NativeSR.prototype.stop=function(){try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.stopStt)window.ShabramantKaramNative.stopStt();}catch(e){}};"
-                + "  NativeSR.prototype.abort=function(){try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.cancelStt)window.ShabramantKaramNative.cancelStt();}catch(e){}};"
+                + "  NativeSR.prototype.abort=function(){activeSttSeq++;activeRec=null;try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.cancelStt)window.ShabramantKaramNative.cancelStt();}catch(e){}};"
                 + "  window.SpeechRecognition=NativeSR;"
                 + "  window.webkitSpeechRecognition=NativeSR;"
+                // --- Native Media Gallery Saver Bridge (لحفظ الصور والفيديوهات المولّدة مباشرة في المعرض) ---
+                + "  window.__shabramantMediaPending={};"
+                + "  window.__shabramantResolveMedia=function(reqId,uri,errMsg){"
+                + "    var p=window.__shabramantMediaPending[reqId];"
+                + "    delete window.__shabramantMediaPending[reqId];"
+                + "    if(!p)return;"
+                + "    if(errMsg){if(p.reject)p.reject(new Error(errMsg));}"
+                + "    else{if(p.resolve)p.resolve({uri:uri||''});}"
+                + "  };"
+                + "  window.ShabramantKaramMedia={"
+                + "    saveBase64:function(fileName,mimeType,base64Data){"
+                + "      return new Promise(function(resolve,reject){"
+                + "        if(!window.ShabramantKaramNative||!window.ShabramantKaramNative.saveMediaBase64){"
+                + "          reject(new Error('ميزة الحفظ الأصلي غير متوفرة حالياً'));return;"
+                + "        }"
+                + "        var reqId='m_'+Date.now()+'_'+Math.floor(Math.random()*10000);"
+                + "        window.__shabramantMediaPending[reqId]={resolve:resolve,reject:reject};"
+                + "        try{window.ShabramantKaramNative.saveMediaBase64(reqId,String(fileName||''),String(mimeType||''),String(base64Data||''));}"
+                + "        catch(e){delete window.__shabramantMediaPending[reqId];reject(e);}"
+                + "      });"
+                + "    },"
+                + "    saveUrl:function(url,fileName,mimeType){"
+                + "      return new Promise(function(resolve,reject){"
+                + "        if(!window.ShabramantKaramNative||!window.ShabramantKaramNative.saveMediaUrl){"
+                + "          reject(new Error('ميزة تنزيل الروابط غير متوفرة حالياً'));return;"
+                + "        }"
+                + "        var reqId='mu_'+Date.now()+'_'+Math.floor(Math.random()*10000);"
+                + "        window.__shabramantMediaPending[reqId]={resolve:resolve,reject:reject};"
+                + "        try{window.ShabramantKaramNative.saveMediaUrl(reqId,String(url||''),String(fileName||''),String(mimeType||''));}"
+                + "        catch(e){delete window.__shabramantMediaPending[reqId];reject(e);}"
+                + "      });"
+                + "    }"
+                + "  };"
                 // --- Native Google Auth + Capacitor Plugins ---
                 + "  window.__shabramantApplyNativeProfile=function(u){"
                 + "    if(!u||!u.email)return;"
@@ -1148,6 +1565,15 @@ public final class KaramAiActivity extends AppCompatActivity {
                 + "    stop:function(){"
                 + "      try{if(window.ShabramantKaramNative&&window.ShabramantKaramNative.stopSpeak)window.ShabramantKaramNative.stopSpeak();}catch(e){}"
                 + "      return Promise.resolve();"
+                + "    }"
+                + "  };"
+                + "  window.Capacitor.Plugins.Filesystem={"
+                + "    writeFile:function(opts){"
+                + "      var dir=String(opts&&opts.directory||'').toUpperCase();"
+                + "      if(dir==='CACHE'){return Promise.resolve({uri:''});}"
+                + "      var p=String(opts&&opts.path||('karam-ai-'+Date.now()+'.jpg'));"
+                + "      var baseName=p.indexOf('/')!==-1?p.substring(p.lastIndexOf('/')+1):p;"
+                + "      return window.ShabramantKaramMedia.saveBase64(baseName,'',String(opts&&opts.data||''));"
                 + "    }"
                 + "  };"
                 + "}"
@@ -1432,12 +1858,19 @@ public final class KaramAiActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void startStt(String lang) {
-            startNativeStt(lang);
+            startNativeStt(lang, 0);
+        }
+
+        @JavascriptInterface
+        public void startSttWithSession(String lang, int sessionId) {
+            startNativeStt(lang, sessionId);
         }
 
         @JavascriptInterface
         public void stopStt() {
             runOnUiThread(() -> {
+                sttListeningActive = false;
+                restoreSttMutedStreams();
                 if (speechRecognizer != null) {
                     try { speechRecognizer.stopListening(); } catch (Throwable ignored) {}
                 }
@@ -1447,10 +1880,24 @@ public final class KaramAiActivity extends AppCompatActivity {
         @JavascriptInterface
         public void cancelStt() {
             runOnUiThread(() -> {
+                activeNativeSttSession++;
+                sttListeningActive = false;
+                sttNeedsRecreate = true;
+                restoreSttMutedStreams();
                 if (speechRecognizer != null) {
                     try { speechRecognizer.cancel(); } catch (Throwable ignored) {}
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void saveMediaBase64(String reqId, String fileName, String mimeType, String base64Data) {
+            saveBase64MediaAsync(reqId, fileName, mimeType, base64Data);
+        }
+
+        @JavascriptInterface
+        public void saveMediaUrl(String reqId, String url, String fileName, String mimeType) {
+            saveRemoteMediaAsync(reqId, url, fileName, mimeType);
         }
     }
 
@@ -1506,6 +1953,9 @@ public final class KaramAiActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        activeNativeSttSession++;
+        sttListeningActive = false;
+        restoreSttMutedStreams();
         if (webView != null) webView.onPause();
         if (nativeTts != null) {
             try { nativeTts.stop(); } catch (Throwable ignored) {}
@@ -1518,7 +1968,11 @@ public final class KaramAiActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        activeNativeSttSession++;
+        sttListeningActive = false;
+        restoreSttMutedStreams();
         authExecutor.shutdownNow();
+        mediaIoExecutor.shutdownNow();
         hideFullscreenCustomView();
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
