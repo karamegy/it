@@ -1,239 +1,1036 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>سياسة الخصوصية - شبرامنت لايف | Privacy Policy - Shabramant Live</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="سياسة الخصوصية وحماية البيانات لتطبيق شبرامنت لايف (Shabramant Live) — امتثال كامل لسياسات Google Play و Google APIs Limited Use." />
+  <meta name="theme-color" content="#0f6e56" />
+  <title>سياسة الخصوصية — شبرامنت لايف | Privacy Policy — Shabramant Live</title>
   <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --brand: #0f6e56;
+      --brand-2: #0d9488;
+      --brand-soft: #e6f7f3;
+      --brand-border: #99f6e4;
+      --gold: #b45309;
+      --gold-soft: #fef3c7;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --info-soft: #eff6ff;
+      --info-border: #bfdbfe;
+      --info-text: #1e40af;
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b0f17;
+        --surface: #131a26;
+        --surface-alt: #1a2333;
+        --border: #253147;
+        --text: #f1f5f9;
+        --text-muted: #94a3b8;
+        --brand: #14b8a6;
+        --brand-2: #2dd4bf;
+        --brand-soft: rgba(20, 184, 166, 0.13);
+        --brand-border: rgba(45, 212, 191, 0.32);
+        --gold: #f5d061;
+        --gold-soft: rgba(245, 208, 97, 0.14);
+        --danger: #f87171;
+        --danger-soft: rgba(239, 68, 68, 0.12);
+        --danger-border: rgba(248, 113, 113, 0.34);
+        --info-soft: rgba(59, 130, 246, 0.13);
+        --info-border: rgba(96, 165, 250, 0.34);
+        --info-text: #93c5fd;
+        --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-alt: #1a2333;
+      --border: #253147;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --brand: #14b8a6;
+      --brand-2: #2dd4bf;
+      --brand-soft: rgba(20, 184, 166, 0.13);
+      --brand-border: rgba(45, 212, 191, 0.32);
+      --gold: #f5d061;
+      --gold-soft: rgba(245, 208, 97, 0.14);
+      --danger: #f87171;
+      --danger-soft: rgba(239, 68, 68, 0.12);
+      --danger-border: rgba(248, 113, 113, 0.34);
+      --info-soft: rgba(59, 130, 246, 0.13);
+      --info-border: rgba(96, 165, 250, 0.34);
+      --info-text: #93c5fd;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
     body {
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
-      background-color: #f4f6f8;
-      color: #1f2937;
-      line-height: 1.8;
       margin: 0;
-      padding: 20px 14px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.8;
+      padding: 0 14px 56px;
     }
-    .container {
-      max-width: 820px;
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      margin: 0 -14px 20px;
+      padding: 12px 16px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 920px;
       margin: 0 auto;
-      background: #ffffff;
-      padding: 28px 22px;
-      border-radius: 14px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-    }
-    .top-nav {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
       flex-wrap: wrap;
       gap: 10px;
-      margin-bottom: 14px;
     }
-    .nav-links {
+
+    .brand-mini {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0f6e56, #0d9488);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 900;
+      box-shadow: 0 4px 12px rgba(15, 110, 86, 0.35);
+      flex-shrink: 0;
+    }
+
+    .nav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .nav-tab {
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--text-muted);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      transition: all 0.18s ease;
+    }
+
+    .nav-tab:hover {
+      color: var(--brand);
+      border-color: var(--brand-border);
+      text-decoration: none;
+    }
+
+    .nav-tab.active {
+      background: linear-gradient(135deg, #0f6e56, #0d9488);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 4px 12px rgba(13, 148, 136, 0.28);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .pill-btn:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+    }
+
+    .pill-btn.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border-color: var(--brand-border);
+    }
+
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #0c4a3e 0%, #0f6e56 52%, #115e59 100%);
+      color: #ffffff;
+      border-radius: 22px;
+      padding: 28px 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset-inline-end: -60px;
+      top: -60px;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(245, 208, 97, 0.22), transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero-badges {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
+      margin-bottom: 14px;
     }
-    .nav-link {
-      font-size: 13px;
-      background: #f0fdfa;
-      border: 1px solid #99f6e4;
-      padding: 5px 12px;
-      border-radius: 8px;
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #f8fafc;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
     }
-    h1 {
-      color: #0f766e;
-      font-size: 24px;
-      margin-top: 0;
-      border-bottom: 2px solid #e5e7eb;
-      padding-bottom: 12px;
+
+    .hero-badge.gold {
+      background: rgba(245, 208, 97, 0.2);
+      border-color: rgba(245, 208, 97, 0.45);
+      color: #fef08a;
     }
-    h2 {
-      color: #115e59;
-      font-size: 18px;
-      margin-top: 24px;
-      margin-bottom: 8px;
+
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3.6vw, 30px);
+      font-weight: 900;
+      letter-spacing: -0.01em;
+      color: #ffffff;
     }
-    p, li {
+
+    .hero p {
+      margin: 0;
+      color: rgba(241, 245, 249, 0.92);
       font-size: 15px;
-      color: #374151;
+      max-width: 740px;
     }
-    ul {
-      padding-right: 20px;
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 10px;
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.18);
     }
-    code {
-      background: #f1f5f9;
-      color: #0f766e;
-      padding: 2px 6px;
-      border-radius: 5px;
-      font-size: 13px;
-      direction: ltr;
-      display: inline-block;
+
+    .meta-card {
+      background: rgba(15, 23, 42, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 10px 12px;
     }
-    .badge {
-      display: inline-block;
-      background: #ccfbf1;
-      color: #115e59;
+
+    .meta-card span {
+      display: block;
+      font-size: 11.5px;
+      color: rgba(226, 232, 240, 0.8);
+      margin-bottom: 2px;
+    }
+
+    .meta-card strong,
+    .meta-card a {
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 700;
+      text-decoration: none;
+      word-break: break-word;
+    }
+
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .toc a {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--brand);
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
       padding: 4px 10px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: bold;
-    }
-    .box {
-      background: #f0fdfa;
-      border-right: 4px solid #0f766e;
-      padding: 14px;
-      border-radius: 8px;
-      margin: 16px 0;
-    }
-    .en-section {
-      direction: ltr;
-      text-align: left;
-      margin-top: 40px;
-      padding-top: 24px;
-      border-top: 2px dashed #cbd5e1;
-    }
-    .en-section ul {
-      padding-right: 0;
-      padding-left: 20px;
-    }
-    .en-section .box {
-      border-right: none;
-      border-left: 4px solid #0f766e;
-    }
-    a {
-      color: #0f766e;
-      font-weight: bold;
+      border-radius: 999px;
       text-decoration: none;
     }
-    a:hover {
-      text-decoration: underline;
+
+    .toc a:hover { filter: brightness(0.95); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
     }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--brand);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card h3 {
+      margin: 14px 0 6px;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .card p, .card li {
+      font-size: 14.8px;
+      color: var(--text-muted);
+      margin: 0 0 10px;
+    }
+
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+
+    .card li strong { color: var(--text); }
+
+    ul {
+      margin: 6px 0 10px;
+      padding-inline-start: 22px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--brand);
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      direction: ltr;
+      display: inline-block;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .mini-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .mini-box strong {
+      display: block;
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    .mini-box p {
+      font-size: 13.5px;
+      margin: 0;
+    }
+
+    .notice {
+      background: var(--brand-soft);
+      border: 1px solid var(--brand-border);
+      border-inline-start: 4px solid var(--brand);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 14px 0 4px;
+    }
+
+    .notice p { color: var(--text); margin: 0; font-size: 14.2px; }
+
+    .info-box {
+      background: var(--info-soft);
+      border: 1px solid var(--info-border);
+      border-inline-start: 4px solid var(--info-text);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 14px 0 4px;
+    }
+
+    .info-box p { color: var(--text); margin: 0; font-size: 14.2px; }
+
+    .danger-card {
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      border-radius: 18px;
+      padding: 22px 20px;
+      margin-bottom: 16px;
+    }
+
+    .danger-card h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--danger);
+    }
+
+    .danger-card p, .danger-card li {
+      font-size: 14.5px;
+      color: var(--text);
+    }
+
+    .del-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .del-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .del-input:focus { border-color: var(--brand); }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .btn {
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 800;
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-brand { background: #0f6e56; color: #fff; }
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: start;
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 800;
+    }
+
+    td { color: var(--text-muted); }
+    tr:last-child td { border-bottom: none; }
+
+    .lang-divider {
+      margin: 34px 0 26px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .lang-divider::before,
+    .lang-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .en-block {
+      direction: ltr;
+      text-align: left;
+    }
+
+    a {
+      color: var(--brand);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    a:hover { text-decoration: underline; }
+
+    .lang-hidden { display: none !important; }
+
     footer {
       text-align: center;
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
       font-size: 13px;
-      color: #6b7280;
-      margin-top: 30px;
+    }
+
+    @media (max-width: 600px) {
+      .hero { padding: 20px 16px; }
+      .card, .danger-card { padding: 18px 15px; }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="top-nav">
-      <span class="badge">آخر تحديث: ديسمبر 2026</span>
-      <div class="nav-links">
-        <a class="nav-link" href="./permissions.html">أذونات التطبيق</a>
-        <a class="nav-link" href="./terms.html">شروط الاستخدام</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-mini" href="./privacy.html">
+        <span class="brand-icon">ش</span>
+        <span>شبرامنت لايف • Shabramant Live</span>
+      </a>
+      <nav class="nav-tabs" aria-label="Legal Navigation">
+        <a class="nav-tab active" href="./privacy.html">سياسة الخصوصية</a>
+        <a class="nav-tab" href="./permissions.html">أذونات التطبيق</a>
+        <a class="nav-tab" href="./terms.html">شروط الاستخدام</a>
+      </nav>
+      <div class="controls">
+        <button type="button" class="pill-btn active" id="btnBoth" onclick="setLangMode('both')">الكل / Both</button>
+        <button type="button" class="pill-btn" id="btnAr" onclick="setLangMode('ar')">العربية</button>
+        <button type="button" class="pill-btn" id="btnEn" onclick="setLangMode('en')">English</button>
+        <button type="button" class="pill-btn" id="btnTheme" onclick="toggleTheme()" title="تبديل المظهر">🌓</button>
       </div>
     </div>
+  </header>
 
-    <h1>سياسة الخصوصية — تطبيق شبرامنت لايف (Shabramant Live)</h1>
-    <p>
-      يلتزم تطبيق <strong>شبرامنت لايف</strong> (حزمة: <code>io.github.karamegy.it</code>) المطور بواسطة <strong>Karam.apk (كرم حمدي عبدالعظيم)</strong> بحماية خصوصية مستخدميه. توضح هذه السياسة كيفية جمع واستخدام وحماية البيانات عند استخدامك للتطبيق.
-    </p>
-
-    <h2>1. البيانات التي يقدمها المستخدم اختيارياً</h2>
-    <ul>
-      <li><strong>تسجيل الدخول بحساب جوجل (Google Sign-In):</strong> عند تسجيل الدخول اختيارياً لنشر محتوى أو إدارة نشاطك أو المحادثات، يتم حفظ الاسم الظاهر، البريد الإلكتروني، وصورة الحساب مع معرّف تقني فريد (Firebase UID). لا يجمع التطبيق كلمات مرور المستخدمين.</li>
-      <li><strong>الأنشطة التجارية والمجتمع الخدمي:</strong> عند إضافة نشاط تجاري أو منشور أو حالة في الجروب العام أو سوق الجيران أو تقييم أو محادثة خاصة، يتم حفظ المحتوى والصورة المختارة والمعلومات التي تدخلها لعرضها وفق قواعد النشر والتوثيق.</li>
-      <li><strong>بلاغات المواطنين والتنبيهات:</strong> عند إرسال بلاغ (مثل انقطاع مياه أو عطل مرافق)، يتم إرسال تفاصيل البلاغ والموقع المحدد ورقم هاتف اختياري للمتابعة.</li>
-      <li><strong>استقرار التطبيق والتحليلات:</strong> نستخدم Firebase Crashlytics وFirebase Analytics لتحسين الأداء وإصلاح الأعطال التقنية (مع تعطيل جمع معرّف الإعلانات <code>AD_ID</code> بالكامل).</li>
-    </ul>
-
-    <h2>2. الأذونات المطلوبة وسبب استخدامها</h2>
-    <ul>
-      <li><strong>الموقع الجغرافي (GPS):</strong> يُستخدم فقط عند طلب المستخدم لتحديد موقع البلاغ على الخريطة أو عرض الاتجاهات للأنشطة القريبة. لا يقوم التطبيق بتتبع موقعك في الخلفية.</li>
-      <li><strong>الميكروفون (البحث الصوتي):</strong> يُستخدم فقط عند الضغط على زر البحث الصوتي للسؤال عن المحلات أو الأسعار، ولا يتم تسجيل أو تخزين المقاطع الصوتية بشكل دائم.</li>
-      <li><strong>الإشعارات (POST_NOTIFICATIONS):</strong> اختياري لإرسال تنبيهات البلاغات العاجلة وحالة طلباتك وردود المحادثات.</li>
-      <li><strong>الصور والوسائط:</strong> عبر منتقي الصور الآمن بالنظام (Android System Photo Picker) فقط عند اختيارك صورة لرفعها (شعار/غلاف نشاط، منشور، غلاف بروفايل، أو تحليل صورة في كرم AI)، ولا نطلب إذن <code>READ_MEDIA_IMAGES</code>.</li>
-    </ul>
-    <p>
-      للاطلاع على التفاصيل التقنية الكاملة لكل إذن وكيفية إلغائه في أي وقت، تفضل بزيارة <a href="./permissions.html">صفحة أذونات التطبيق التفصيلية</a>.
-    </p>
-
-    <h2>3. خدمات الطرف الثالث والذكاء الاصطناعي (كرم AI)</h2>
-    <p>
-      يعتمد التطبيق على خدمات موثوقة لتشغيل الخرائط وقاعدة البيانات والذكاء الاصطناعي، مثل <strong>Google Firebase</strong> و<strong>Google Maps SDK</strong> و<strong>Gemini AI</strong> و<strong>Cloudflare Workers</strong> (ومزودي توليد الصور بالذكاء الاصطناعي عند استخدام استوديو صور كرم AI). تُستخدم الاستعلامات والصور المرفقة في كرم AI فقط لتقديم الإجابات أو التصاميم المطلوبة، وننصح بعدم إدخال بيانات شخصية حساسة داخل المحادثات.
-    </p>
-
-    <h2>4. المحتوى المضاف من المستخدمين والإبلاغ عن المخالفات (UGC)</h2>
-    <p>
-      تخضع الأنشطة التجارية الجديدة وبلاغات المواطنين للمراجعة الإدارية، كما يُقصر النشر الفوري في الجروب العام وأقسام المجتمع على الحسابات الموثّقة فقط مع صلاحيات حذف وتجميد إدارية فورية. يمكنك الإبلاغ عن أي محتوى مخالف فوراً عبر واتساب أو البريد الإلكتروني أدناه وسيتم التعامل معه وحذفه خلال 24 ساعة.
-    </p>
-
-    <h2>5. طلب حذف الحساب أو البيانات</h2>
-    <div class="box">
-      يمكنك حذف حسابك وبياناتك مباشرة من داخل التطبيق (من قائمة الحساب &larr; حذف الحساب)، أو طلب تعديل/حذف أي بيانات عبر التواصل معنا على:
-      <br>📱 واتساب / هاتف: <a href="https://wa.me/201114099799">+201114099799</a>
-      <br>📧 البريد الإلكتروني: <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
-      <br>يتم تنفيذ طلبات الحذف نهائياً من قاعدة البيانات خلال مدة أقصاها 72 ساعة.
-    </div>
-
-    <h2>6. خصوصية الأطفال</h2>
-    <p>
-      التطبيق موجه للجمهور العام وأهالي المنطقة وليس موجهاً للأطفال دون سن 13 عاماً، ولا نجمع عن قصد أي بيانات شخصية من الأطفال.
-    </p>
-
-    <div class="en-section">
-      <div class="top-nav">
-        <span class="badge">Last Updated: December 2026</span>
-        <div class="nav-links">
-          <a class="nav-link" href="./permissions.html">App Permissions</a>
-          <a class="nav-link" href="./terms.html">Terms of Service</a>
+  <main class="wrap">
+    <!-- ==================== ARABIC SECTION ==================== -->
+    <div id="ar-section" dir="rtl">
+      <section class="hero">
+        <div class="hero-badges">
+          <span class="hero-badge gold">✦ امتثال Google Play و Google APIs</span>
+          <span class="hero-badge">🔒 معرّف الإعلانات AD_ID معطّل</span>
+          <span class="hero-badge">📅 آخر تحديث: ديسمبر 2026</span>
         </div>
-      </div>
+        <h1>سياسة الخصوصية وحماية البيانات — شبرامنت لايف</h1>
+        <p>
+          يلتزم تطبيق <strong>شبرامنت لايف (Shabramant Live)</strong> بحماية خصوصية مستخدميه بشفافية تامة. توضح هذه السياسة كافة البيانات التي يجمعها التطبيق أو يعالجها عبر الدليل المحلي، المجتمع الخدمي، الشات الخاص، المساعد الذكي <strong>كرم AI</strong>، وتكامل <strong>Google Workspace</strong> الاختياري، وكيفية التحكم بها أو حذفها نهائياً.
+        </p>
+        <div class="meta-grid">
+          <div class="meta-card">
+            <span>معرّف الحزمة (Package ID)</span>
+            <strong><code>io.github.karamegy.it</code></strong>
+          </div>
+          <div class="meta-card">
+            <span>المطوّر الرسمي</span>
+            <strong>Karam.apk — كرم حمدي عبدالعظيم</strong>
+          </div>
+          <div class="meta-card">
+            <span>البريد الرسمي للخصوصية</span>
+            <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
+          </div>
+          <div class="meta-card">
+            <span>واتساب / هاتف الدعم</span>
+            <a href="https://wa.me/201114099799">+201114099799</a>
+          </div>
+        </div>
+      </section>
 
-      <h1>Privacy Policy — Shabramant Live</h1>
-      <p>
-        <strong>Shabramant Live</strong> (Package: <code>io.github.karamegy.it</code>), developed by <strong>Karam.apk (Karam Hamdy Abdelazim)</strong>, respects your privacy. This policy explains how information is handled when you use the app.
-      </p>
+      <nav class="toc" aria-label="فهرس الأقسام">
+        <a href="#ar-scope">1. نطاق التطبيق</a>
+        <a href="#ar-data">2. البيانات التي نجمعها</a>
+        <a href="#ar-workspace">3. Google Workspace والـ Limited Use</a>
+        <a href="#ar-perms">4. أذونات الجهاز</a>
+        <a href="#ar-thirdparty">5. خدمات الطرف الثالث والذكاء الاصطناعي</a>
+        <a href="#ar-ugc">6. أمان المحتوى والإبلاغ (UGC)</a>
+        <a href="#ar-security">7. الأمان والاحتفاظ</a>
+        <a href="#data-deletion">8. حذف الحساب والبيانات</a>
+        <a href="#ar-children">9. خصوصية الأطفال</a>
+      </nav>
 
-      <h2>1. Information Provided Voluntarily</h2>
-      <ul>
-        <li><strong>Google Sign-In:</strong> When you sign in optionally to publish content, manage a business, or chat, we store your display name, email address, profile photo URL, and Firebase UID. We never collect user passwords.</li>
-        <li><strong>Business Listings &amp; Community UGC:</strong> Business details, reviews, private chat messages, and community posts/stories you voluntarily submit are stored to provide the service according to verification and moderation rules.</li>
-        <li><strong>Citizen Reports:</strong> Report details, selected map coordinates, and an optional phone number for follow-up.</li>
-        <li><strong>Diagnostics &amp; Analytics:</strong> We use Firebase Crashlytics and Firebase Analytics solely to fix crashes and improve reliability, with Advertising ID (<code>AD_ID</code>) collection explicitly disabled.</li>
-      </ul>
+      <section class="card" id="ar-scope">
+        <h2>1. نظرة عامة ونطاق التطبيق</h2>
+        <p>
+          <strong>شبرامنت لايف</strong> هو منصة ودليل مجتمعي محلي مستقل (غير حكومي) يخدم أهالي منطقة شبرامنت والمناطق المجاورة، ويضم:
+        </p>
+        <div class="grid-2">
+          <div class="mini-box">
+            <strong>🗺️ الدليل التجاري والخريطة التفاعلية</strong>
+            <p>المحلات، الصيدليات، العيادات، المطاعم، الحرفيون، العروض، الأسعار، التقييمات، والاتجاهات عبر Google Maps.</p>
+          </div>
+          <div class="mini-box">
+            <strong>👥 المجتمع الخدمي (10 أقسام متكاملة)</strong>
+            <p>الجروب العام والحالات (24 ساعة)، كرم AI، سوق الجيران، دور العيادات، وظائف البلد، بنك الخير، المفقودات، كابتن دليفري، الطلاب والسناتر، والمشاوير التشاركية.</p>
+          </div>
+          <div class="mini-box">
+            <strong>💬 البروفايل والشات الخاص والبلاغات</strong>
+            <p>بروفايل شخصي اختياري، محادثات خاصة 1-to-1 بين المشتري وصاحب النشاط، وبلاغات المرافق المجتمعية للتوعية بين الأهالي.</p>
+          </div>
+          <div class="mini-box">
+            <strong>✦ البحث الذكي وقسم كرم AI</strong>
+            <p>بحث نصي وصوتي بالذكاء الاصطناعي، استوديو وسائط، ومساعد كرم AI مع ربط اختياري بـ Google Workspace.</p>
+          </div>
+        </div>
+      </section>
 
-      <h2>2. App Permissions</h2>
-      <ul>
-        <li><strong>Location (GPS):</strong> Used only when explicitly triggered by the user to attach coordinates to a report or view map directions. We do not track background location.</li>
-        <li><strong>Microphone:</strong> Used only when tapping voice search to query local shops or prices. Audio is not permanently stored.</li>
-        <li><strong>Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Optional permission on Android 13+ for local alerts, request updates, and chat replies.</li>
-        <li><strong>Photos / Media:</strong> Handled via the Android System Photo Picker only when you choose an image to upload (business logo/cover, community post, profile cover, or Karam AI image analysis). The app does not request <code>READ_MEDIA_IMAGES</code>.</li>
-      </ul>
-      <p>
-        For the complete breakdown of technical permissions and how to manage or revoke them, please see our <a href="./permissions.html">App Permissions Guide</a>.
-      </p>
+      <section class="card" id="ar-data">
+        <h2>2. البيانات التي نجمعها وكيفية استخدامها (Google Play Data Safety)</h2>
+        <p>يمكنك تصفح الدليل والخريطة دون إنشاء حساب. ولا تُجمع البيانات التالية إلا عند استخدامك الطوعي للميزات المرتبطة بها:</p>
+        <ul>
+          <li><strong>بيانات الحساب والمصادقة (Google Sign-In / Firebase Auth):</strong> عند تسجيل الدخول اختيارياً، نحفظ الاسم الظاهر، البريد الإلكتروني، رابط صورة الحساب، ومعرّف Firebase UID فقط لتوثيق الهوية، إدارة الأنشطة، النشر، والشات. <strong>لا يجمع التطبيق أو يخزّن أي كلمات مرور.</strong></li>
+          <li><strong>بيانات البروفايل الشخصي الاختيارية:</strong> أي معلومات تختار إضافتها بنفسك في ملفك الشخصي (النبذة، المهنة، المنطقة، صورة الغلاف، أو فصيلة الدم اختيارياً للتكافل المجتمعي).</li>
+          <li><strong>بيانات الأنشطة التجارية والمجتمع (UGC):</strong> تفاصيل النشاط التجاري، المنتجات، الأسعار، رقم الهاتف التجاري، الإحداثيات التي تحددها، الصور المرفوعة، المنشورات، التعليقات، التفاعلات، والحالات اليومية (تنتهي تلقائياً بعد 24 ساعة).</li>
+          <li><strong>المحادثات الخاصة (1-to-1 Chat):</strong> رسائل الشات بين المشتري وصاحب النشاط تُخزّن عبر Cloud Firestore لتسليم الرسائل وتمكين الإبلاغ عن المخالفات وحماية المستخدمين.</li>
+          <li><strong>بلاغات المواطنين:</strong> تفاصيل البلاغ، الموقع الجغرافي الذي تحدده على الخريطة، ورقم هاتف اختياري للمتابعة.</li>
+          <li><strong>استعلامات الذكاء الاصطناعي (Gemini AI و كرم AI):</strong> النصوص، تحويل الصوت إلى نص، أو الصور التي تختار إرفاقها طوعاً تُرسل فقط لتوليد الإجابة أو التصميم المطلوب. ننصح بعدم إدخال بيانات مالية أو شخصية شديدة الحساسية في المحادثات.</li>
+          <li><strong>الاستقرار والأعطال (Diagnostics):</strong> نستخدم <strong>Firebase Crashlytics</strong> و<strong>Firebase Analytics</strong> فقط لرصد الأعطال وتحسين الأداء، مع <strong>إزالة إذن معرّف الإعلانات <code>AD_ID</code> نهائياً</strong> وتعطيل جمعه بالكامل.</li>
+        </ul>
+        <div class="notice">
+          <p><strong>تعهد صريح بعدم البيع أو التتبع الإعلاني:</strong> لا نبيع أو نؤجر أو نشارك بياناتك الشخصية مع أي شركات إعلانات أو وسطاء بيانات، ولا نعرض إعلانات تتبعية داخل التطبيق.</p>
+        </div>
+      </section>
 
-      <h2>3. Third-Party Services &amp; AI (Karam AI)</h2>
-      <p>
-        The app integrates <strong>Google Firebase</strong>, <strong>Google Maps SDK</strong>, <strong>Gemini AI</strong>, and <strong>Cloudflare Workers</strong> (plus AI media generation providers when using Karam AI Media Studio) to power directory data, maps, smart search, and Karam AI features. Users should avoid entering sensitive personal details in AI prompts.
-      </p>
+      <section class="card" id="ar-workspace">
+        <h2>3. تكامل Google Workspace وسياسة الاستخدام المحدود (Google APIs Limited Use)</h2>
+        <p>
+          عند استخدامك الاختياري لقسم <strong>كرم AI</strong> وطلبك المباشر تنفيذ مهمة إنتاجية على حسابك في جوجل (مثل جدولة موعد أو حفظ جدول في درايف)، يستخدم التطبيق بروتوكول <strong>Google OAuth 2.0</strong> لطلب صلاحيات الإنتاجية الأساسية التالية <strong>فقط عند الطلب</strong>:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الخدمة</th>
+                <th>النطاق التقني (OAuth Scope)</th>
+                <th>الغرض الحصري من الاستخدام</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>تقويم جوجل</strong></td>
+                <td><code>calendar.events</code></td>
+                <td>إنشاء أو عرض أو حذف المواعيد في تقويمك بناءً على أمرك المباشر فقط.</td>
+              </tr>
+              <tr>
+                <td><strong>جوجل درايف</strong></td>
+                <td><code>drive.file</code></td>
+                <td>إنشاء وحفظ الملفات التي ينشئها التطبيق لك بطلبك فقط، دون وصول لبقية ملفاتك الخاصة في Drive.</td>
+              </tr>
+              <tr>
+                <td><strong>جداول جوجل</strong></td>
+                <td><code>spreadsheets</code></td>
+                <td>إنشاء وتحديث جداول Google Sheets التي تطلبها داخل المحادثة.</td>
+              </tr>
+              <tr>
+                <td><strong>مستندات جوجل</strong></td>
+                <td><code>documents</code></td>
+                <td>إنشاء وتعديل مستندات Google Docs التي تطلبها.</td>
+              </tr>
+              <tr>
+                <td><strong>عروض جوجل</strong></td>
+                <td><code>presentations</code></td>
+                <td>إنشاء وتحديث عروض Google Slides التقديمية عند طلبك.</td>
+              </tr>
+              <tr>
+                <td><strong>مهام جوجل</strong></td>
+                <td><code>tasks</code></td>
+                <td>إضافة أو عرض أو إتمام مهامك اليومية في Google Tasks بطلبك.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><strong>التنفيذ المباشر من جهازك وعدم التخزين على خوادمنا:</strong> تُرسل أوامر Google Workspace مباشرة من جهازك إلى خوادم جوجل الرسمية باستخدام رمز وصول مؤقت (OAuth2 Access Token) يُحفظ محلياً في جلسة جهازك ويُمسح فوراً عند تسجيل الخروج، ولا يُخزّن أبداً على خوادم المطوّر.</li>
+          <li><strong>حظر تدريب نماذج الذكاء الاصطناعي:</strong> لا تُستخدم أي بيانات واردة من واجهات Google Workspace نهائياً لتطوير أو تحسين أو تدريب نماذج ذكاء اصطناعي أو تعلّم آلي عامة (Generalized AI/ML Models).</li>
+          <li><strong>إلغاء الصلاحيات في أي لحظة:</strong> يمكنك سحب وصول التطبيق لحسابك في جوجل فوراً عبر <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">إعدادات أذونات حساب Google</a> أو عبر تسجيل الخروج من داخل التطبيق.</li>
+        </ul>
+        <div class="info-box">
+          <p>
+            <strong>الالتزام بسياسة بيانات مستخدمي خدمات Google API:</strong> يلتزم استخدام تطبيق <strong>شبرامنت لايف (Shabramant Live)</strong> ونقله للمعلومات الواردة من واجهات برمجة تطبيقات Google (Google APIs) التزاماً كاملاً بـ <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">سياسة بيانات مستخدمي خدمات Google API</a>، بما في ذلك متطلبات <strong>الاستخدام المحدود (Limited Use)</strong>.
+          </p>
+        </div>
+      </section>
 
-      <h2>4. User-Generated Content (UGC) &amp; Reporting Abuse</h2>
-      <p>
-        New business listings and citizen reports undergo admin review, and community posting is restricted to verified accounts with active admin moderation (delete/freeze controls). Users can report violating content via our contact channels below, and violating content will be removed within 24 hours.
-      </p>
+      <section class="card" id="ar-perms">
+        <h2>4. أذونات الجهاز المطلوبة</h2>
+        <p>يطلب التطبيق أقل قدر ممكن من الأذونات التقنية (موافقاً تماماً لملف <code>AndroidManifest.xml</code>):</p>
+        <ul>
+          <li><strong>الإنترنت وحالة الشبكة (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>):</strong> أساسي لتحميل الدليل والخرائط والخدمات السحابية.</li>
+          <li><strong>الموقع الجغرافي أثناء الاستخدام فقط (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>):</strong> اختياري لتحديد موقع بلاغ أو عرض الاتجاهات والمسافة؛ <strong>لا يوجد تتبع في الخلفية</strong>.</li>
+          <li><strong>الميكروفون (<code>RECORD_AUDIO</code>):</strong> اختياري يُفعّل فقط عند الضغط على البحث الصوتي أو المحادثة الصوتية في كرم AI، ولا يُخزّن الصوت بشكل دائم.</li>
+          <li><strong>الإشعارات (<code>POST_NOTIFICATIONS</code>):</strong> اختياري على أندرويد 13+ لتنبيهات المرافق العاجلة، حالة الطلبات، وردود الشات.</li>
+          <li><strong>الصور عبر منتقي النظام الآمن فقط (<code>Android System Photo Picker</code>):</strong> لا يطلب التطبيق أذونات <code>READ_MEDIA_IMAGES</code> أو <code>CAMERA</code> أو <code>READ_CONTACTS</code> أو <code>READ_SMS</code> أو <code>AD_ID</code>.</li>
+        </ul>
+        <p>للتفاصيل التقنية الكاملة لكل إذن وكيفية إيقافه، راجع <a href="./permissions.html">صفحة أذونات التطبيق التفصيلية ←</a>.</p>
+      </section>
 
-      <h2>5. Account &amp; Data Deletion Requests</h2>
-      <div class="box">
-        You can delete your account directly inside the app (Account menu &rarr; Delete Account) or request deletion of any submitted data at any time by contacting us:
-        <br>📱 WhatsApp / Phone: <a href="https://wa.me/201114099799">+201114099799</a>
-        <br>📧 Email: <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
-        <br>Verified deletion requests are permanently processed within 72 hours.
-      </div>
+      <section class="card" id="ar-thirdparty">
+        <h2>5. خدمات الطرف الثالث ومزودو البنية التحتية</h2>
+        <ul>
+          <li><strong>Google Firebase:</strong> المصادقة (Auth)، قاعدة البيانات السحابية (Cloud Firestore)، التخزين (Storage)، الإشعارات (FCM)، تقارير الأعطال (Crashlytics)، والتحليلات بدون معرّف إعلاني (Analytics). <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener noreferrer">خصوصية Firebase</a>.</li>
+          <li><strong>Google Maps SDK و Google Play Services:</strong> لعرض الخرائط التفاعلية، تسجيل الدخول بجوجل، والتحديثات والتقييم داخل التطبيق. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">سياسة خصوصية Google</a>.</li>
+          <li><strong>Google Gemini AI ومنصة كرم AI:</strong> لتشغيل البحث الذكي والمساعد الصوتي والمرئي واستوديو الوسائط وروابط YouTube.</li>
+          <li><strong>Cloudflare Workers وخدمات استضافة الصور:</strong> كبوابة تقنية مشفّرة (HTTPS) للربط مع الذكاء الاصطناعي ومعالجة الصور المرفوعة طوعاً من المستخدمين للأنشطة والمنشورات.</li>
+        </ul>
+      </section>
 
-      <h2>6. Children's Privacy</h2>
-      <p>
-        This app is intended for a general local audience and is not directed to children under 13. We do not knowingly collect personal information from children.
-      </p>
+      <section class="card" id="ar-ugc">
+        <h2>6. المحتوى المنشور من المستخدمين والإبلاغ عن المخالفات (UGC)</h2>
+        <ul>
+          <li><strong>النشر الموثّق والمراجعة:</strong> تخضع الأنشطة التجارية الجديدة وبلاغات المواطنين للمراجعة الإدارية، كما يُقصر النشر في الجروب العام وأقسام المجتمع على الحسابات المسجلة والموثّقة للحد من الإساءة والمحتوى العشوائي.</li>
+          <li><strong>أدوات الرقابة والإبلاغ الفوري:</strong> تتوفر أزرار إبلاغ داخل المحادثات والمنشورات، وصلاحيات إدارية فورية لحذف أي محتوى أو تعليق مخالف أو تجميد المحادثات وحظر المسيئين.</li>
+          <li><strong>سرعة الاستجابة:</strong> نلتزم بمراجعة أي بلاغ مخالفة أو إساءة وإزالة المحتوى المخالف خلال <strong>24 ساعة</strong> كحد أقصى.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="ar-security">
+        <h2>7. أمن المعلومات والاحتفاظ بالبيانات</h2>
+        <ul>
+          <li><strong>التشفير أثناء النقل:</strong> تتم جميع الاتصالات بين التطبيق والخوادم عبر بروتوكول <strong>HTTPS / TLS</strong> المشفّر.</li>
+          <li><strong>مدة الاحتفاظ:</strong> تُحفظ بيانات حسابك وأنشطتك ومنشوراتك طوال فترة تفعيل حسابك حتى تطلب تعديلها أو حذفها؛ بينما تنتهي الحالات اليومية تلقائياً بعد <strong>24 ساعة</strong>، وتُحفظ تفضيلات العرض محلياً على جهازك لسرعة التصفح بدون إنترنت.</li>
+        </ul>
+      </section>
+
+      <section class="danger-card" id="data-deletion">
+        <h2>8. بوابة حذف الحساب والبيانات نهائياً (Account &amp; Data Deletion)</h2>
+        <p>وفقاً لسياسات <strong>Google Play</strong>، لك الحق الكامل في حذف حسابك وكافة بياناتك الشخصية في أي وقت بطريقتين:</p>
+        <ul>
+          <li><strong>الحذف المباشر من داخل التطبيق:</strong> افتح التطبيق ← قائمة الحساب الشخصي ← اختر <strong>حذف الحساب نهائياً</strong> (يتم مسح بيانات الحساب فوراً).</li>
+          <li><strong>طلب الحذف الرسمي عبر الويب / الدعم:</strong> أدخل بريدك الإلكتروني المرتبط بحساب جوجل أدناه لإرسال طلب حذف كامل لحسابك، منشوراتك، تعليقاتك، أنشطتك، ورسائلك، ويُنفّذ الحذف نهائياً من قاعدة البيانات خلال مدة أقصاها <strong>72 ساعة</strong> دون الاحتفاظ بأي نسخ مخفية.</li>
+        </ul>
+        <div class="del-form">
+          <input type="email" id="delEmailAr" class="del-input" placeholder="أدخل البريد الإلكتروني المرتبط بحسابك في جوجل (مثال: name@gmail.com)" />
+          <div class="btn-row">
+            <button type="button" class="btn btn-danger" onclick="requestDeletion('ar', 'email')">📧 إرسال طلب الحذف بالبريد الرسمي</button>
+            <button type="button" class="btn btn-brand" onclick="requestDeletion('ar', 'wa')">💬 إرسال طلب الحذف عبر واتساب</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="ar-children">
+        <h2>9. خصوصية الأطفال والتواصل</h2>
+        <p>
+          تطبيق <strong>شبرامنت لايف</strong> موجّه للجمهور العام وأهالي المنطقة وليس موجهاً للأطفال دون سن <strong>13 عاماً</strong>، ولا نجمع عن قصد أي بيانات شخصية من الأطفال. إذا علمت بوجود بيانات تخص طفلاً دون موافقة ولي الأمر، تواصل معنا فوراً على <a href="mailto:haretg@gmail.com">haretg@gmail.com</a> أو واتساب <a href="https://wa.me/201114099799">+201114099799</a> لحذفها فوراً.
+        </p>
+        <p>
+          قد نحدّث هذه السياسة مستقبلاً لمواكبة الميزات الجديدة أو المتطلبات التنظيمية، ويُعرض تاريخ آخر تحديث دائماً أعلى هذه الصفحة.
+        </p>
+      </section>
+    </div>
+
+    <div class="lang-divider" id="lang-divider">English Version — النسخة الإنجليزية الكاملة</div>
+
+    <!-- ==================== ENGLISH SECTION ==================== -->
+    <div id="en-section" class="en-block" dir="ltr">
+      <section class="hero">
+        <div class="hero-badges">
+          <span class="hero-badge gold">✦ Google Play &amp; Google APIs Compliant</span>
+          <span class="hero-badge">🔒 AD_ID Disabled &amp; Removed</span>
+          <span class="hero-badge">📅 Last Updated: December 2026</span>
+        </div>
+        <h1>Privacy Policy — Shabramant Live</h1>
+        <p>
+          <strong>Shabramant Live</strong> (<code>io.github.karamegy.it</code>), developed by <strong>Karam.apk (Karam Hamdy Abdelazim)</strong>, is committed to protecting your privacy with complete transparency. This policy explains what data is collected or processed across our local directory, community modules, private chat, <strong>Karam AI</strong> assistant, and optional <strong>Google Workspace</strong> integration, and how you can manage or permanently delete your data.
+        </p>
+        <div class="meta-grid">
+          <div class="meta-card">
+            <span>Android Package ID</span>
+            <strong><code>io.github.karamegy.it</code></strong>
+          </div>
+          <div class="meta-card">
+            <span>Developer</span>
+            <strong>Karam.apk (Karam Hamdy Abdelazim)</strong>
+          </div>
+          <div class="meta-card">
+            <span>Privacy Contact Email</span>
+            <a href="mailto:haretg@gmail.com">haretg@gmail.com</a>
+          </div>
+          <div class="meta-card">
+            <span>WhatsApp / Phone</span>
+            <a href="https://wa.me/201114099799">+201114099799</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="en-scope">
+        <h2>1. Overview &amp; Application Scope</h2>
+        <p>
+          <strong>Shabramant Live</strong> is an independent, non-governmental local community platform serving residents of Shabramant and neighboring areas. It provides an interactive local business directory &amp; Google Maps guide, optional user profiles, 1-to-1 buyer-merchant chat, community utility awareness reports, AI smart search, and 10 integrated community modules: Public Group &amp; 24-hour Stories, Karam AI Assistant, Neighbors Used Market, Clinics Queue, Local Jobs, Charity Bank, Lost &amp; Found, Unified Local Delivery, Students &amp; Study Centers Hub, and Community Carpool Rides.
+        </p>
+      </section>
+
+      <section class="card" id="en-data">
+        <h2>2. Data We Collect &amp; How We Use It (Google Play Data Safety)</h2>
+        <p>Browsing the directory and map does not require creating an account. Data is collected only when you voluntarily use interactive features:</p>
+        <ul>
+          <li><strong>Account &amp; Authentication (Google Sign-In / Firebase Auth):</strong> When you choose to sign in, we store your display name, email address, profile photo URL, and Firebase UID to verify identity, manage listings, publish community posts, and use private chat. <strong>We never collect or store user passwords.</strong></li>
+          <li><strong>Optional Personal Profile Information:</strong> Profile fields you voluntarily add (bio, profession, neighborhood, cover photo, or optional blood type for community solidarity).</li>
+          <li><strong>Business Listings &amp; User-Generated Content (UGC):</strong> Business information, product catalogs, prices, business contact numbers, selected map coordinates, uploaded images, posts, comments, reactions, community service entries, ratings, and 24-hour daily stories (auto-expiring after 24 hours).</li>
+          <li><strong>Private 1-to-1 Chat:</strong> Messages exchanged between buyers and business owners are stored in Cloud Firestore to deliver conversations and support abuse reporting and safety moderation.</li>
+          <li><strong>Citizen Utility Reports:</strong> Report details, user-selected map coordinates, and an optional phone number for follow-up.</li>
+          <li><strong>AI Prompts &amp; Media (Gemini AI &amp; Karam AI):</strong> Text queries, voice-to-text transcripts, or user-selected photos are sent strictly on demand to generate requested answers or designs. Avoid entering sensitive financial or personal data into AI prompts.</li>
+          <li><strong>App Diagnostics &amp; Stability:</strong> We use <strong>Firebase Crashlytics</strong> and <strong>Firebase Analytics</strong> solely to fix crashes and improve reliability, with Advertising ID (<code>AD_ID</code>) explicitly removed from the app manifest and disabled in Analytics.</li>
+        </ul>
+        <div class="notice">
+          <p><strong>No Data Sale or Ad Tracking:</strong> We never sell, rent, or share personal user data with advertisers or third-party data brokers, and we do not perform cross-app ad tracking.</p>
+        </div>
+      </section>
+
+      <section class="card" id="google-workspace-policy">
+        <h2>3. Google Workspace Integration &amp; Google API Services Limited Use Policy</h2>
+        <p>
+          Inside the optional <strong>Karam AI</strong> section, when you explicitly ask the assistant to perform a productivity action on your Google Account (such as scheduling a meeting or saving a table to Google Drive), the app uses <strong>Google OAuth 2.0</strong> to request only the following core productivity scopes on demand:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Google Service</th>
+                <th>OAuth 2.0 Scope</th>
+                <th>Sole Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Google Calendar</strong></td>
+                <td><code>https://www.googleapis.com/auth/calendar.events</code></td>
+                <td>Create, view, or delete calendar events strictly upon your explicit request.</td>
+              </tr>
+              <tr>
+                <td><strong>Google Drive</strong></td>
+                <td><code>https://www.googleapis.com/auth/drive.file</code></td>
+                <td>Create and manage only files created by you through the app, without access to unrelated Drive files.</td>
+              </tr>
+              <tr>
+                <td><strong>Google Sheets</strong></td>
+                <td><code>https://www.googleapis.com/auth/spreadsheets</code></td>
+                <td>Create and update spreadsheets explicitly requested by you.</td>
+              </tr>
+              <tr>
+                <td><strong>Google Docs</strong></td>
+                <td><code>https://www.googleapis.com/auth/documents</code></td>
+                <td>Create and edit documents explicitly requested by you.</td>
+              </tr>
+              <tr>
+                <td><strong>Google Slides</strong></td>
+                <td><code>https://www.googleapis.com/auth/presentations</code></td>
+                <td>Create and update slide presentations explicitly requested by you.</td>
+              </tr>
+              <tr>
+                <td><strong>Google Tasks</strong></td>
+                <td><code>https://www.googleapis.com/auth/tasks</code></td>
+                <td>Create, list, and complete tasks explicitly requested by you.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><strong>Direct Client-Side Execution &amp; Zero External Retention:</strong> Workspace API calls are made directly from your device to Google servers using a temporary OAuth 2.0 access token stored only locally in your active device session and cleared upon sign-out. Tokens and Google Workspace content are never stored on developer backend servers.</li>
+          <li><strong>No AI / ML Model Training on Google User Data:</strong> Information accessed via Google Workspace APIs is <strong>never</strong> used to develop, improve, or train generalized AI or machine learning models, and is never sold or used for advertising.</li>
+          <li><strong>Instant Revocation:</strong> You may revoke Shabramant Live's access to your Google Account at any time via <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Permissions</a> or by signing out inside the app.</li>
+        </ul>
+        <div class="info-box">
+          <p>
+            <strong>Google API Services User Data Policy (Limited Use Disclosure):</strong> Shabramant Live's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the <strong>Limited Use</strong> requirements.
+          </p>
+        </div>
+      </section>
+
+      <section class="card" id="en-perms">
+        <h2>4. Device Permissions Summary</h2>
+        <p>Shabramant Live requests only the minimal permissions declared in <code>AndroidManifest.xml</code>:</p>
+        <ul>
+          <li><strong>Internet &amp; Network State (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>):</strong> Required to fetch directory listings, Google Maps, and cloud services.</li>
+          <li><strong>Foreground Location (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>):</strong> Optional — used only while actively pinning a location or viewing map directions. <strong>No background location tracking.</strong></li>
+          <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Optional — activated only when you tap voice search or Karam Live voice chat. Audio is not permanently stored.</li>
+          <li><strong>Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Optional on Android 13+ for local alerts, request updates, and chat replies.</li>
+          <li><strong>Photos via Android System Photo Picker:</strong> We never request <code>READ_MEDIA_IMAGES</code>, <code>CAMERA</code>, <code>READ_CONTACTS</code>, <code>READ_SMS</code>, or <code>AD_ID</code>.</li>
+        </ul>
+        <p>See our complete technical breakdown on the <a href="./permissions.html">App Permissions &amp; OAuth Scopes Guide &rarr;</a>.</p>
+      </section>
+
+      <section class="card" id="en-thirdparty">
+        <h2>5. Third-Party Services &amp; SDKs</h2>
+        <ul>
+          <li><strong>Google Firebase:</strong> Authentication, Cloud Firestore, Cloud Storage, Cloud Messaging (FCM), Crashlytics, and Analytics (with <code>AD_ID</code> disabled). <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener noreferrer">Firebase Privacy</a>.</li>
+          <li><strong>Google Play Services &amp; Google Maps SDK:</strong> Interactive maps, Google Sign-In, location services, and Play In-App Updates/Review. <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.</li>
+          <li><strong>Google Gemini AI &amp; Karam AI Platform:</strong> Powers smart search, Karam AI conversational/voice assistant, media studio, and YouTube links.</li>
+          <li><strong>Cloudflare Workers &amp; Image Hosting:</strong> Encrypted HTTPS API gateway for AI routing and user-uploaded business/community imagery.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="en-ugc">
+        <h2>6. User-Generated Content (UGC) Safety &amp; Moderation</h2>
+        <p>
+          New business listings and citizen reports undergo administrative review before public display, and posting in the Public Group and community sections requires a verified account. Active moderation tools allow immediate deletion of violating posts, comments, or media, freezing abusive chats, and restricting offending accounts. Reported violations are reviewed and removed within <strong>24 hours</strong>.
+        </p>
+      </section>
+
+      <section class="card" id="en-security">
+        <h2>7. Data Security &amp; Retention</h2>
+        <p>
+          All network traffic is encrypted in transit using <strong>HTTPS / TLS</strong>. User account profiles and submitted content are retained while your account remains active or until deleted by you or administration. Daily community stories expire automatically after <strong>24 hours</strong>.
+        </p>
+      </section>
+
+      <section class="danger-card" id="en-data-deletion">
+        <h2>8. Account &amp; Data Deletion Portal</h2>
+        <p>In full compliance with <strong>Google Play's Account Deletion Policy</strong>, you can permanently delete your account and associated data at any time:</p>
+        <ul>
+          <li><strong>In-App Deletion:</strong> Open Shabramant Live &rarr; Account Menu &rarr; <strong>Delete Account</strong>.</li>
+          <li><strong>Web / Support Deletion Request:</strong> Enter your Google Account email below to submit a permanent deletion request covering your profile, listings, posts, comments, and chats. Verified requests are permanently fulfilled within <strong>72 hours</strong> with no retained personal backups.</li>
+        </ul>
+        <div class="del-form">
+          <input type="email" id="delEmailEn" class="del-input" placeholder="Enter your registered Google email (e.g., name@gmail.com)" />
+          <div class="btn-row">
+            <button type="button" class="btn btn-danger" onclick="requestDeletion('en', 'email')">📧 Submit Deletion Request via Email</button>
+            <button type="button" class="btn btn-brand" onclick="requestDeletion('en', 'wa')">💬 Request Deletion via WhatsApp</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="en-children">
+        <h2>9. Children's Privacy &amp; Contact</h2>
+        <p>
+          Shabramant Live is intended for a general local audience and is not directed to children under <strong>13 years of age</strong>. We do not knowingly collect personal data from children. If you believe a child has submitted personal data, contact us immediately at <a href="mailto:haretg@gmail.com">haretg@gmail.com</a> or <a href="https://wa.me/201114099799">+201114099799</a> for immediate deletion.
+        </p>
+      </section>
     </div>
 
     <footer>
-      &copy; 2026 Shabramant Live — Karam.apk. All rights reserved.
+      <strong>شبرامنت لايف — Shabramant Live</strong> (<code>io.github.karamegy.it</code>) • &copy; 2026 Karam.apk (كرم حمدي عبدالعظيم)<br />
+      <a href="./privacy.html">سياسة الخصوصية</a> • <a href="./permissions.html">أذونات التطبيق</a> • <a href="./terms.html">شروط الاستخدام</a>
     </footer>
-  </div>
+  </main>
+
+  <script>
+    function setLangMode(mode) {
+      const ar = document.getElementById("ar-section");
+      const en = document.getElementById("en-section");
+      const div = document.getElementById("lang-divider");
+      ar.classList.toggle("lang-hidden", mode === "en");
+      en.classList.toggle("lang-hidden", mode === "ar");
+      div.classList.toggle("lang-hidden", mode !== "both");
+      document.getElementById("btnBoth").classList.toggle("active", mode === "both");
+      document.getElementById("btnAr").classList.toggle("active", mode === "ar");
+      document.getElementById("btnEn").classList.toggle("active", mode === "en");
+      document.documentElement.dir = mode === "en" ? "ltr" : "rtl";
+      document.documentElement.lang = mode === "en" ? "en" : "ar";
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const next = cur ? (cur === "dark" ? "light" : "dark") : (prefersDark ? "light" : "dark");
+      root.setAttribute("data-theme", next);
+    }
+
+    function requestDeletion(lang, channel) {
+      const input = document.getElementById(lang === "en" ? "delEmailEn" : "delEmailAr");
+      const email = (input && input.value ? input.value.trim() : "") || (lang === "en" ? "[My Account Email]" : "[البريد الإلكتروني لحسابي]");
+      if (channel === "wa") {
+        const msg = lang === "en"
+          ? `Hello Shabramant Live Support,\nI request permanent deletion of my account and all associated data for: ${email} (Package: io.github.karamegy.it).`
+          : `مرحباً فريق شبرامنت لايف،\nأطلب حذف حسابي وكافة بياناتي المرتبطة نهائياً للبريد: ${email} (تطبيق شبرامنت لايف).`;
+        window.open(`https://wa.me/201114099799?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const subject = encodeURIComponent("Account & Data Deletion Request — Shabramant Live (io.github.karamegy.it)");
+      const body = encodeURIComponent(
+        lang === "en"
+          ? `Hello Shabramant Live Privacy Team,\n\nPlease permanently delete my account and all associated cloud data (profile, listings, posts, comments, and chat records) for:\nAccount Email: ${email}\n\nThank you.`
+          : `مرحباً فريق خصوصية شبرامنت لايف،\n\nأرجو حذف حسابي وكافة البيانات السحابية المرتبطة به نهائياً (البروفايل، الأنشطة، المنشورات، التعليقات، وسجلات الشات) للحساب:\nالبريد الإلكتروني: ${email}\n\nشكراً لكم.`
+      );
+      window.location.href = `mailto:haretg@gmail.com?subject=${subject}&body=${body}`;
+    }
+  </script>
 </body>
 </html>
