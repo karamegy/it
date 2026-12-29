@@ -325,10 +325,13 @@ public class ShabramantSheetsHelper {
             }
         });
 
-        // صورة الغلاف
+        // صورة الغلاف (قابلة للفتح بملء الشاشة والتكبير)
         if (!item.coverUrl.isEmpty()) {
             sb.cardProfileCover.setVisibility(View.VISIBLE);
             Glide.with(activity).load(item.coverUrl).centerCrop().into(sb.ivProfileCover);
+            sb.ivProfileCover.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                    activity, item.name, callbacks.getCategoryLabel(item.category),
+                    item.verified ? "نشاط موثّق ✓" : null, item.coverUrl, false, null, null));
         }
 
         // الشعار أو الحرف الافتراضي
@@ -336,6 +339,9 @@ public class ShabramantSheetsHelper {
             sb.tvProfileLogoFallback.setVisibility(View.GONE);
             sb.ivProfileLogo.setVisibility(View.VISIBLE);
             Glide.with(activity).load(item.logoUrl).centerCrop().into(sb.ivProfileLogo);
+            sb.ivProfileLogo.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                    activity, item.name, "شعار النشاط • " + callbacks.getCategoryLabel(item.category),
+                    item.verified ? "نشاط موثّق ✓" : null, item.logoUrl, false, null, null));
         } else {
             String initial = item.name.isEmpty() ? "ش" : item.name.substring(0, 1);
             sb.tvProfileLogoFallback.setText(initial);
@@ -831,77 +837,30 @@ public class ShabramantSheetsHelper {
 
     private void showProductPhotoPreviewDialog(ProductEntry p, String imgUrl, ServiceItem item, String waNum) {
         if (activity.isFinishing() || activity.isDestroyed() || imgUrl == null || imgUrl.trim().isEmpty()) return;
-        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
-
-        android.widget.ScrollView sv = new android.widget.ScrollView(activity);
-        LinearLayout root = new LinearLayout(activity);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(14), dp(16), dp(14));
-        sv.addView(root);
-
-        MaterialCardView imgCard = new MaterialCardView(activity);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cLp.bottomMargin = dp(12);
-        imgCard.setLayoutParams(cLp);
-        imgCard.setRadius(dp(16));
-        imgCard.setCardElevation(0f);
-        imgCard.setCardBackgroundColor(night ? Color.parseColor("#0F172A") : Color.parseColor("#F8FAFC"));
-
-        ImageView ivLarge = new ImageView(activity);
-        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ivLarge.setLayoutParams(ivLp);
-        ivLarge.setAdjustViewBounds(true);
-        ivLarge.setMaxHeight(dp(340));
-        ivLarge.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Glide.with(activity).load(imgUrl).into(ivLarge);
-        imgCard.addView(ivLarge);
-        root.addView(imgCard);
-
-        TextView tvTitle = new TextView(activity);
-        tvTitle.setText(p.name);
-        tvTitle.setTextSize(17f);
-        tvTitle.setTypeface(null, Typeface.BOLD);
-        tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-        root.addView(tvTitle);
-
-        TextView tvBiz = new TextView(activity);
-        tvBiz.setText(item.name);
-        tvBiz.setTextSize(12.5f);
-        tvBiz.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-        tvBiz.setPadding(0, dp(2), 0, dp(8));
-        root.addView(tvBiz);
-
         String priceTag = p.formattedPriceTag();
-        if (!priceTag.isEmpty()) {
-            TextView tvPrice = new TextView(activity);
-            tvPrice.setText("السعر: " + priceTag);
-            tvPrice.setTextSize(14f);
-            tvPrice.setTypeface(null, Typeface.BOLD);
-            tvPrice.setTextColor(Color.parseColor("#0F6E56"));
-            tvPrice.setPadding(dp(12), dp(5), dp(12), dp(5));
-            tvPrice.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#E1F5EE"));
-            LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            prLp.bottomMargin = dp(12);
-            tvPrice.setLayoutParams(prLp);
-            root.addView(tvPrice);
-        }
+        String badge = priceTag.isEmpty() ? item.name : ("السعر: " + priceTag);
 
-        AlertDialog.Builder bld = new AlertDialog.Builder(activity)
-                .setView(sv)
-                .setNegativeButton("إغلاق", null);
-        if (ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_PUBLIC_GROUP)) {
-            bld.setNeutralButton("مشاركة بالجروب 📢", (d, w) ->
-                    callbacks.onShareToPublicGroup(item, p, imgUrl));
-        }
+        List<ShabramantLuxuryMediaUi.ActionSpec> actions = new ArrayList<>();
         if (!waNum.trim().isEmpty()) {
-            bld.setPositiveButton("اطلب عبر واتساب", (d, w) ->
-                    ShabramantModelsAndUtils.openWhatsApp(
-                            activity, waNum, item.name + " (" + p.toDisplayLine() + ")", callbacks.getAppName()));
+            actions.add(new ShabramantLuxuryMediaUi.ActionSpec(
+                    "اطلب عبر واتساب 💬", "#059669", "#FFFFFF", false,
+                    () -> ShabramantModelsAndUtils.openWhatsApp(
+                            activity, waNum, item.name + " (" + p.toDisplayLine() + ")", callbacks.getAppName())));
         }
-        bld.show();
+        if (ShabramantFeatureControls.isEnabled(activity, ShabramantFeatureControls.FLAG_PUBLIC_GROUP)) {
+            actions.add(new ShabramantLuxuryMediaUi.ActionSpec(
+                    "مشاركة بالجروب 📢", "#333B82F6", "#BFDBFE", true,
+                    () -> callbacks.onShareToPublicGroup(item, p, imgUrl)));
+        }
+        ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                activity,
+                p.name,
+                item.name,
+                badge,
+                imgUrl,
+                false,
+                null,
+                actions);
     }
 
     // ==================== نافذة تفاصيل البلاغ (BottomSheet) ====================
@@ -946,6 +905,9 @@ public class ShabramantSheetsHelper {
         if (!report.imageUrl.isEmpty()) {
             rb.cardReportCover.setVisibility(View.VISIBLE);
             Glide.with(activity).load(report.imageUrl).centerCrop().into(rb.ivReportCover);
+            rb.ivReportCover.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                    activity, report.bestHeading(), report.bestLocation(),
+                    "بلاغ مواطن", report.imageUrl, false, null, null));
         }
 
         String st = report.status.toLowerCase(Locale.ROOT);

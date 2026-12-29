@@ -169,32 +169,34 @@ public final class ShabramantCommerceHelper {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
 
-        // دائرة إضافة عرض فلاش جديد
-        row.addView(createStoryRingCell(
-                "+",
-                "أضف عرضك",
-                "",
-                "#0F6E56",
+        // بطاقة إضافة عرض فلاش جديد
+        row.addView(ShabramantLuxuryMediaUi.createAddStoryCard(
+                activity, "أضف عرضك", "ستوري 24 ساعة",
                 () -> openFlashDealSubmitForm(callbacks.isAdmin())));
 
         for (ShabramantDynamicHelper.SectionItem deal : combined) {
             String title = deal.bestHeading();
-            String shortLabel = title.length() > 11 ? title.substring(0, 10) + "…" : title;
-            String initial = title.isEmpty() ? "⚡" : title.substring(0, 1);
-            row.addView(createStoryRingCell(
-                    initial,
-                    shortLabel,
+            String priceBadge = !deal.formattedPrice().isEmpty() ? deal.formattedPrice() : "⚡ عرض اليوم";
+            row.addView(ShabramantLuxuryMediaUi.createLuxuryStoryCard(
+                    activity,
+                    title,
+                    priceBadge,
                     deal.imageUrl,
+                    "#B45309",
+                    "#D97706",
                     "#F59E0B",
                     () -> showFlashDealViewerSheet(deal)));
         }
 
-        // دائرة استعراض الكوبونات
-        row.addView(createStoryRingCell(
-                "%",
-                "كوبونات خصم",
+        // بطاقة كوبونات الخصم
+        row.addView(ShabramantLuxuryMediaUi.createLuxuryStoryCard(
+                activity,
+                "كوبونات QR",
+                "خصومات حصرية %",
                 "",
+                "#991B1B",
                 "#DC2626",
+                "#F87171",
                 this::showCouponsDirectorySheet));
 
         scroll.addView(row);
@@ -202,133 +204,62 @@ public final class ShabramantCommerceHelper {
         container.addView(wrapper, 0);
     }
 
-    private View createStoryRingCell(String initial, String label, String imgUrl,
-                                     String ringColorHex, Runnable onTap) {
-        LinearLayout cell = new LinearLayout(activity);
-        cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(68), LinearLayout.LayoutParams.WRAP_CONTENT);
-        cLp.setMarginEnd(dp(8));
-        cell.setLayoutParams(cLp);
-        cell.setClickable(true);
-        cell.setFocusable(true);
-        cell.setOnClickListener(v -> onTap.run());
-
-        MaterialCardView ring = new MaterialCardView(activity);
-        ring.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
-        ring.setRadius(dp(29));
-        ring.setCardElevation(0f);
-        ring.setStrokeWidth(dp(2));
-        ring.setStrokeColor(Color.parseColor(ringColorHex));
-        ring.setCardBackgroundColor(ShabramantModelsAndUtils.isNightMode(activity)
-                ? Color.parseColor("#1D2530") : Color.parseColor("#F1F5F9"));
-
-        if (!TextUtils.isEmpty(imgUrl) && isAlive()) {
-            ImageView iv = new ImageView(activity);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            ring.addView(iv);
-            Glide.with(activity).load(imgUrl).circleCrop().into(iv);
-        } else {
-            TextView tvI = makeText(initial, 20f, true, Color.parseColor(ringColorHex));
-            tvI.setGravity(Gravity.CENTER);
-            tvI.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-            ring.addView(tvI);
-        }
-        cell.addView(ring);
-
-        TextView tvLbl = makeText(label, 10.5f, true, primaryText());
-        tvLbl.setGravity(Gravity.CENTER);
-        tvLbl.setMaxLines(1);
-        tvLbl.setEllipsize(TextUtils.TruncateAt.END);
-        tvLbl.setPadding(0, dp(4), 0, 0);
-        cell.addView(tvLbl);
-        return cell;
-    }
-
     private void showFlashDealViewerSheet(@NonNull ShabramantDynamicHelper.SectionItem deal) {
         if (!isAlive()) return;
-        LinearLayout body = new LinearLayout(activity);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(18), dp(6), dp(18), dp(16));
+        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
 
-        if (!deal.imageUrl.isEmpty() && isAlive()) {
-            MaterialCardView imgWrap = new MaterialCardView(activity);
-            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(175));
-            iLp.bottomMargin = dp(10);
-            imgWrap.setLayoutParams(iLp);
-            imgWrap.setRadius(dp(16));
-            imgWrap.setCardElevation(0f);
-            ImageView iv = new ImageView(activity);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            imgWrap.addView(iv);
-            Glide.with(activity).load(deal.imageUrl).centerCrop().into(iv);
-            body.addView(imgWrap);
-        }
-
-        LinearLayout badges = new LinearLayout(activity);
-        badges.setOrientation(LinearLayout.HORIZONTAL);
-        badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "⚡ عرض اليوم السريع", "#FEF3C7", "#92400E"));
-        if (!deal.formattedPrice().isEmpty()) {
-            badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, deal.formattedPrice(), "#E1F5EE", "#0F6E56"));
-        }
-        body.addView(badges);
-
-        TextView tvT = makeText(deal.bestHeading(), 17f, true, primaryText());
-        tvT.setPadding(0, dp(8), 0, dp(4));
-        body.addView(tvT);
-
-        String content = deal.bestContent();
-        if (!content.isEmpty()) {
-            body.addView(makeText(content, 13.5f, false, primaryText()));
-        }
-        if (!deal.bestLocation().isEmpty()) {
-            TextView tvLoc = makeText("المكان: " + deal.bestLocation(), 12.5f, false, secondaryText());
-            tvLoc.setPadding(0, dp(6), 0, 0);
-            body.addView(tvLoc);
-        }
-
-        BottomSheetDialog[] ref = new BottomSheetDialog[1];
         HorizontalScrollView hs = new HorizontalScrollView(activity);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(12), 0, 0);
+        actions.setPadding(0, dp(4), 0, 0);
 
         String wa = !deal.whatsapp.isEmpty() ? deal.whatsapp : deal.phone;
         if (!wa.isEmpty()) {
-            MaterialButton bWa = ShabramantModelsAndUtils.createActionButton(activity, "اطلب على واتساب", "#166534", "#FFFFFF");
+            MaterialButton bWa = ShabramantModelsAndUtils.createActionButton(activity, "اطلب واتساب 💬", "#059669", "#FFFFFF");
             bWa.setOnClickListener(v -> ShabramantModelsAndUtils.openWhatsApp(activity, wa, "عرض اليوم: " + deal.bestHeading(), callbacks.getAppName()));
             actions.addView(bWa);
         }
         if (!deal.phone.isEmpty()) {
-            MaterialButton bCall = ShabramantModelsAndUtils.createActionButton(activity, "اتصال", "#E1F5EE", "#0F6E56");
+            MaterialButton bCall = ShabramantModelsAndUtils.createActionButton(activity, "اتصال 📞", "#3310B981", "#A7F3D0");
             bCall.setOnClickListener(v -> ShabramantModelsAndUtils.dialNumber(activity, deal.phone));
             actions.addView(bCall);
         }
-        MaterialButton bChat = ShabramantModelsAndUtils.createActionButton(activity, "محادثة خاصة", "#DBEAFE", "#1E40AF");
+        MaterialButton bChat = ShabramantModelsAndUtils.createActionButton(activity, "شات خاص", "#333B82F6", "#BFDBFE");
         bChat.setOnClickListener(v -> {
-            if (ref[0] != null) ref[0].dismiss();
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
             callbacks.onStartChatForAd(deal);
         });
         actions.addView(bChat);
 
-        MaterialButton bProfile = ShabramantModelsAndUtils.createActionButton(activity, "عرض البروفايل", "#FEF3C7", "#92400E");
+        MaterialButton bProfile = ShabramantModelsAndUtils.createActionButton(activity, "عرض المحل", "#33F59E0B", "#FDE68A");
         bProfile.setOnClickListener(v -> {
-            if (ref[0] != null) ref[0].dismiss();
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
             callbacks.onOpenSponsoredAdProfile(deal);
         });
         actions.addView(bProfile);
-
         hs.addView(actions);
-        body.addView(hs);
 
-        ref[0] = showSheet("ستوري عروض شبرامنت ⚡", "عروض سريعة ومباشرة من محلات البلد", body, null, null);
+        StringBuilder cap = new StringBuilder();
+        if (!deal.bestContent().isEmpty()) cap.append(deal.bestContent());
+        if (!deal.bestLocation().isEmpty()) {
+            if (cap.length() > 0) cap.append("\n");
+            cap.append("📍 ").append(deal.bestLocation());
+        }
+        String badge = !deal.formattedPrice().isEmpty()
+                ? "⚡ عرض اليوم • " + deal.formattedPrice()
+                : "⚡ عرض اليوم السريع (24 ساعة)";
+
+        dlgRef[0] = ShabramantLuxuryMediaUi.showImmersiveStoryViewer(
+                activity,
+                deal.bestHeading(),
+                "عروض محلات شبرامنت السريعة ⚡",
+                badge,
+                cap.toString(),
+                deal.imageUrl,
+                "#92400E",
+                "#D97706",
+                hs);
     }
 
     public void openFlashDealSubmitForm(boolean asAdmin) {

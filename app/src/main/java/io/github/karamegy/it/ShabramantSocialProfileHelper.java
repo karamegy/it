@@ -275,111 +275,45 @@ public final class ShabramantSocialProfileHelper {
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(2), 0, dp(8));
+        row.setPadding(0, dp(4), 0, dp(10));
         hsv.addView(row);
 
-        // فقاعة + أضف حالتك
-        LinearLayout addCol = new LinearLayout(activity);
-        addCol.setOrientation(LinearLayout.VERTICAL);
-        addCol.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT);
-        aLp.setMarginEnd(dp(8));
-        addCol.setLayoutParams(aLp);
-
-        MaterialCardView addCircle = new MaterialCardView(activity);
-        addCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
-        addCircle.setRadius(dp(29));
-        addCircle.setCardElevation(0f);
-        addCircle.setCardBackgroundColor(Color.parseColor("#0F6E56"));
-        addCircle.setStrokeWidth(dp(2));
-        addCircle.setStrokeColor(Color.parseColor("#FBBF24"));
-        TextView tvPlus = new TextView(activity);
-        tvPlus.setText("+");
-        tvPlus.setTextSize(26f);
-        tvPlus.setTypeface(null, Typeface.BOLD);
-        tvPlus.setTextColor(Color.WHITE);
-        tvPlus.setGravity(Gravity.CENTER);
-        addCircle.addView(tvPlus);
-        addCol.addView(addCircle);
-
-        TextView tvAddLbl = new TextView(activity);
-        tvAddLbl.setText("أضف حالتك");
-        tvAddLbl.setTextSize(11f);
-        tvAddLbl.setTypeface(null, Typeface.BOLD);
-        tvAddLbl.setGravity(Gravity.CENTER);
-        tvAddLbl.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-        tvAddLbl.setPadding(0, dp(4), 0, 0);
-        addCol.addView(tvAddLbl);
-
-        addCol.setOnClickListener(v -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
-                activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
-                callbacks::onRequireGoogleSignIn,
-                () -> showCreateStoryDialog(stories, onUpdated)));
-        row.addView(addCol);
+        // بطاقة + أضف حالتك العصرية
+        row.addView(ShabramantLuxuryMediaUi.createAddStoryCard(
+                activity, "أضف حالتك", "تختفي خلال 24س",
+                () -> ShabramantCommunityCoreHelper.requireVerifiedToPublish(
+                        activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
+                        callbacks::onRequireGoogleSignIn,
+                        () -> showCreateStoryDialog(stories, onUpdated))));
 
         for (JSONObject st : stories) {
             long exp = st.optLong("expiresAtMs", st.optLong("createdAtMs", now) + 86400000L);
             if (exp < now) continue;
 
-            LinearLayout col = new LinearLayout(activity);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT);
-            sLp.setMarginEnd(dp(8));
-            col.setLayoutParams(sLp);
-
-            MaterialCardView ring = new MaterialCardView(activity);
-            ring.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(58)));
-            ring.setRadius(dp(29));
-            ring.setCardElevation(dp(1));
-            ring.setStrokeWidth(dp(2));
-            ring.setStrokeColor(Color.parseColor("#10B981"));
-
             String photo = st.optString("photoUrl");
             int themeIdx = Math.max(0, Math.min(st.optInt("themeIdx", 0), STORY_THEMES.length - 1));
-            if (!photo.isEmpty()) {
-                ImageView iv = new ImageView(activity);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                Glide.with(activity).load(photo).circleCrop().into(iv);
-                ring.addView(iv);
-            } else {
-                TextView tvMini = new TextView(activity);
-                tvMini.setText(st.optString("caption", "حالة"));
-                tvMini.setTextSize(9.5f);
-                tvMini.setMaxLines(2);
-                tvMini.setEllipsize(TextUtils.TruncateAt.END);
-                tvMini.setGravity(Gravity.CENTER);
-                tvMini.setTextColor(Color.WHITE);
-                tvMini.setPadding(dp(5), dp(5), dp(5), dp(5));
-                GradientDrawable gd = new GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        new int[]{Color.parseColor(STORY_THEMES[themeIdx][0]), Color.parseColor(STORY_THEMES[themeIdx][1])});
-                tvMini.setBackground(gd);
-                ring.addView(tvMini);
-            }
-            col.addView(ring);
+            String ownerName = st.optString("ownerName", "جار");
+            long ts = st.optLong("createdAtMs", now);
+            String badge = photo.isEmpty()
+                    ? st.optString("caption", "حالة")
+                    : ShabramantCommunityCoreHelper.formatRelativeTimeAr(ts);
 
-            TextView tvNm = new TextView(activity);
-            tvNm.setText(st.optString("ownerName", "جار"));
-            tvNm.setTextSize(10.5f);
-            tvNm.setMaxLines(1);
-            tvNm.setEllipsize(TextUtils.TruncateAt.END);
-            tvNm.setGravity(Gravity.CENTER);
-            tvNm.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-            tvNm.setPadding(0, dp(4), 0, 0);
-            col.addView(tvNm);
-
-            col.setOnClickListener(v -> showStoryViewerDialog(st, () -> {
-                stories.remove(st);
-                ShabramantCommunityCoreHelper.saveCachedCollection(prefs, COL_GROUP_STORIES, stories);
-                onUpdated.run();
-            }, () -> {
-                ShabramantCommunityCoreHelper.saveCachedCollection(prefs, COL_GROUP_STORIES, stories);
-                onUpdated.run();
-            }));
-            row.addView(col);
+            row.addView(ShabramantLuxuryMediaUi.createLuxuryStoryCard(
+                    activity,
+                    ownerName,
+                    badge,
+                    photo,
+                    STORY_THEMES[themeIdx][0],
+                    STORY_THEMES[themeIdx][1],
+                    "#10B981",
+                    () -> showStoryViewerDialog(st, () -> {
+                        stories.remove(st);
+                        ShabramantCommunityCoreHelper.saveCachedCollection(prefs, COL_GROUP_STORIES, stories);
+                        onUpdated.run();
+                    }, () -> {
+                        ShabramantCommunityCoreHelper.saveCachedCollection(prefs, COL_GROUP_STORIES, stories);
+                        onUpdated.run();
+                    })));
         }
         host.addView(hsv);
     }
@@ -394,69 +328,15 @@ public final class ShabramantSocialProfileHelper {
         long ts = st.optLong("createdAtMs", System.currentTimeMillis());
         boolean canDelete = callbacks.isAdmin() || (!ownerUid.isEmpty() && ownerUid.equals(ShabramantCommunityCoreHelper.currentUid()));
 
-        LinearLayout root = new LinearLayout(activity);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(14), dp(14), dp(12));
-
-        TextView tvHdr = new TextView(activity);
-        tvHdr.setText(ownerName + " • " + ShabramantCommunityCoreHelper.formatRelativeTimeAr(ts));
-        tvHdr.setTextSize(14f);
-        tvHdr.setTypeface(null, Typeface.BOLD);
-        tvHdr.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-        tvHdr.setPadding(0, 0, 0, dp(10));
-        root.addView(tvHdr);
-
-        if (!photo.isEmpty()) {
-            MaterialCardView imgCard = new MaterialCardView(activity);
-            imgCard.setRadius(dp(16));
-            imgCard.setCardElevation(0f);
-            ImageView iv = new ImageView(activity);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            iv.setAdjustViewBounds(true);
-            iv.setMaxHeight(dp(340));
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            Glide.with(activity).load(photo).into(iv);
-            imgCard.addView(iv);
-            root.addView(imgCard);
-            if (!caption.isEmpty()) {
-                TextView tvC = new TextView(activity);
-                tvC.setText(caption);
-                tvC.setTextSize(14.5f);
-                tvC.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-                tvC.setPadding(0, dp(10), 0, dp(6));
-                root.addView(tvC);
-            }
-        } else {
-            MaterialCardView textCard = new MaterialCardView(activity);
-            textCard.setRadius(dp(18));
-            textCard.setCardElevation(0f);
-            TextView tvBig = new TextView(activity);
-            tvBig.setText(caption);
-            tvBig.setTextSize(20f);
-            tvBig.setTypeface(null, Typeface.BOLD);
-            tvBig.setTextColor(Color.WHITE);
-            tvBig.setGravity(Gravity.CENTER);
-            tvBig.setMinHeight(dp(200));
-            tvBig.setPadding(dp(20), dp(24), dp(20), dp(24));
-            GradientDrawable gd = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{Color.parseColor(STORY_THEMES[themeIdx][0]), Color.parseColor(STORY_THEMES[themeIdx][1])});
-            tvBig.setBackground(gd);
-            textCard.addView(tvBig);
-            root.addView(textCard);
-        }
-
         HorizontalScrollView actScroll = new HorizontalScrollView(activity);
         actScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout acts = new LinearLayout(activity);
         acts.setOrientation(LinearLayout.HORIZONTAL);
-        acts.setPadding(0, dp(12), 0, 0);
+        acts.setPadding(0, dp(4), 0, 0);
         actScroll.addView(acts);
 
-        boolean stNight = ShabramantModelsAndUtils.isNightMode(activity);
-        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "👍 تفاعل", "#FFF1F2", "#BE123C");
-        Runnable syncStoryBtn = () -> applyReactionButtonStyle(bLike, st, ShabramantCommunityCoreHelper.currentUid(), stNight);
+        MaterialButton bLike = ShabramantModelsAndUtils.createActionButton(activity, "👍 تفاعل", "#33F43F5E", "#FDA4AF");
+        Runnable syncStoryBtn = () -> applyReactionButtonStyle(bLike, st, ShabramantCommunityCoreHelper.currentUid(), true);
         syncStoryBtn.run();
         bLike.setOnClickListener(v -> openReactionPickerGuarded(COL_GROUP_STORIES, id, st, () -> {
             syncStoryBtn.run();
@@ -464,27 +344,24 @@ public final class ShabramantSocialProfileHelper {
         }));
         acts.addView(bLike);
 
-        AlertDialog.Builder bld = new AlertDialog.Builder(activity)
-                .setView(root)
-                .setNegativeButton("إغلاق", null);
-        AlertDialog dlg = bld.create();
+        final android.app.Dialog[] dlgRef = new android.app.Dialog[1];
 
         if (!ownerUid.isEmpty() && !ownerUid.equals(ShabramantCommunityCoreHelper.currentUid())) {
-            MaterialButton bReply = ShabramantModelsAndUtils.createActionButton(activity, "رد خاص 💬", "#1E40AF", "#FFFFFF");
+            MaterialButton bReply = ShabramantModelsAndUtils.createActionButton(activity, "رد خاص 💬", "#0F766E", "#FFFFFF");
             bReply.setOnClickListener(v -> {
-                dlg.dismiss();
+                if (dlgRef[0] != null) dlgRef[0].dismiss();
                 callbacks.onOpenPrivateChat("story_" + id, ownerUid, "حالة: " + ownerName);
             });
             acts.addView(bReply);
         }
         if (canDelete && !photo.isEmpty()) {
-            MaterialButton bDelImg = ShabramantModelsAndUtils.createActionButton(activity, "حذف الصورة 🗑️", "#FEF3C7", "#92400E");
+            MaterialButton bDelImg = ShabramantModelsAndUtils.createActionButton(activity, "حذف الصورة 🗑️", "#44F59E0B", "#FDE68A");
             bDelImg.setOnClickListener(v -> new AlertDialog.Builder(activity)
                     .setTitle("حذف صورة الحالة")
                     .setMessage("هل تريد حذف صورة هذه الحالة نهائياً؟")
                     .setNegativeButton("إلغاء", null)
                     .setPositiveButton("حذف الصورة", (d2, w2) -> {
-                        dlg.dismiss();
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
                         if (caption.isEmpty()) {
                             ShabramantCommunityCoreHelper.deleteDocFromCloud(COL_GROUP_STORIES, id);
                             toast("تم حذف صورة الحالة ✓");
@@ -500,22 +377,31 @@ public final class ShabramantSocialProfileHelper {
             acts.addView(bDelImg);
         }
         if (canDelete) {
-            MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "حذف الحالة 🗑️", "#FEE2E2", "#991B1B");
+            MaterialButton bDel = ShabramantModelsAndUtils.createActionButton(activity, "حذف الحالة 🗑️", "#55EF4444", "#FECACA");
             bDel.setOnClickListener(v -> new AlertDialog.Builder(activity)
                     .setTitle("حذف الحالة")
                     .setMessage("هل تريد حذف هذه الحالة نهائياً؟")
                     .setNegativeButton("إلغاء", null)
                     .setPositiveButton("حذف نهائي", (d2, w2) -> {
                         ShabramantCommunityCoreHelper.deleteDocFromCloud(COL_GROUP_STORIES, id);
-                        dlg.dismiss();
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
                         toast("تم حذف الحالة ✓");
                         onDeleted.run();
                     })
                     .show());
             acts.addView(bDel);
         }
-        root.addView(actScroll);
-        dlg.show();
+
+        dlgRef[0] = ShabramantLuxuryMediaUi.showImmersiveStoryViewer(
+                activity,
+                ownerName,
+                ShabramantCommunityCoreHelper.formatRelativeTimeAr(ts) + " • حالات أهالي شبرامنت",
+                "✨ حالة 24 ساعة",
+                caption,
+                photo,
+                STORY_THEMES[themeIdx][0],
+                STORY_THEMES[themeIdx][1],
+                actScroll);
     }
 
     private void showCreateStoryDialog(List<JSONObject> stories, Runnable onAdded) {

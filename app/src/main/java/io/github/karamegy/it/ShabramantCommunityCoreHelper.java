@@ -2431,48 +2431,8 @@ public final class ShabramantCommunityCoreHelper {
 
     static void showFullPhotoDialog(@NonNull AppCompatActivity act, String title, String subtitle, String url,
                                     boolean canDeletePhoto, Runnable onDeletePhoto) {
-        if (act.isFinishing() || act.isDestroyed() || TextUtils.isEmpty(url)) return;
-        LinearLayout root = new LinearLayout(act);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(act, 14), dp(act, 14), dp(act, 14), dp(act, 10));
-
-        ImageView iv = new ImageView(act);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        iv.setAdjustViewBounds(true);
-        iv.setMaxHeight(dp(act, 360));
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Glide.with(act).load(url).into(iv);
-        root.addView(iv);
-
-        if (!TextUtils.isEmpty(title)) {
-            TextView tvT = new TextView(act);
-            tvT.setText(title);
-            tvT.setTextSize(16f);
-            tvT.setTypeface(null, Typeface.BOLD);
-            tvT.setTextColor(ShabramantModelsAndUtils.primaryTextColor(act));
-            tvT.setPadding(0, dp(act, 10), 0, dp(act, 2));
-            root.addView(tvT);
-        }
-        if (!TextUtils.isEmpty(subtitle)) {
-            TextView tvS = new TextView(act);
-            tvS.setText(subtitle);
-            tvS.setTextSize(13f);
-            tvS.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(act));
-            root.addView(tvS);
-        }
-        AlertDialog.Builder bld = new AlertDialog.Builder(act)
-                .setView(root)
-                .setPositiveButton("إغلاق", null);
-        if (canDeletePhoto && onDeletePhoto != null) {
-            bld.setNegativeButton("حذف الصورة 🗑️", (d, w) -> new AlertDialog.Builder(act)
-                    .setTitle("تأكيد حذف الصورة")
-                    .setMessage("هل تريد حذف هذه الصورة نهائياً؟")
-                    .setNegativeButton("إلغاء", null)
-                    .setPositiveButton("حذف نهائي", (d2, w2) -> onDeletePhoto.run())
-                    .show());
-        }
-        bld.show();
+        ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                act, title, subtitle, null, url, canDeletePhoto, onDeletePhoto, null);
     }
 
     static void buildFilterChipsRow(@NonNull AppCompatActivity act,

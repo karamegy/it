@@ -1721,85 +1721,273 @@ public class ShabramantDynamicHelper {
                                           @NonNull List<MarketPriceItem> items,
                                           boolean isOfflineCache) {
         if (!isAlive()) return;
-        LinearLayout root = paddedVerticalLayout(16, 8);
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        LinearLayout root = paddedVerticalLayout(14, 6);
         BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
-        if (isOfflineCache) {
-            root.addView(createBadge("نسخة محفوظة بدون إنترنت • اسحب للتحديث", "#FEF3C7", "#92400E"));
-        }
+        // 1) بطاقة الهيدر التنفيذية الفاخرة للبورصة (Emerald-Gold Hero Card)
+        MaterialCardView hero = new MaterialCardView(activity);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hLp.bottomMargin = dp(12);
+        hero.setLayoutParams(hLp);
+        hero.setRadius(dp(22));
+        hero.setCardElevation(dp(3));
+        hero.setStrokeWidth(dp(1));
+        hero.setStrokeColor(Color.parseColor("#55FBBF24"));
 
+        LinearLayout heroIn = new LinearLayout(activity);
+        heroIn.setOrientation(LinearLayout.VERTICAL);
+        heroIn.setPadding(dp(16), dp(14), dp(16), dp(14));
+        heroIn.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#064E3B"), Color.parseColor("#0F766E"), Color.parseColor("#047857")}));
+
+        LinearLayout heroTop = new LinearLayout(activity);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvLive = ShabramantLuxuryMediaUi.makeGlassPill(
+                activity,
+                isOfflineCache ? "● نسخة محفوظة أوفلاين" : "● مباشر — بورصة شبرامنت",
+                isOfflineCache ? "#44F59E0B" : "#3310B981",
+                isOfflineCache ? Color.parseColor("#FDE68A") : Color.parseColor("#A7F3D0"));
+        heroTop.addView(tvLive);
+
+        View spacer = new View(activity);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        heroTop.addView(spacer);
+
+        TextView tvCount = ShabramantLuxuryMediaUi.makeGlassPill(
+                activity, items.size() + " سلعة", "#2EFFFFFF", Color.WHITE);
+        heroTop.addView(tvCount);
+        heroIn.addView(heroTop);
+
+        TextView tvHeroTitle = makeText("مؤشر أسعار السوق اليوم 📊", 17.5f, true, Color.WHITE);
+        tvHeroTitle.setPadding(0, dp(10), 0, dp(2));
+        heroIn.addView(tvHeroTitle);
+
+        TextView tvHeroSub = makeText("أسعار السلع والأعلاف والدواجن ومواد البناء المحدّثة يومياً لأهالي شبرامنت",
+                11.5f, false, Color.parseColor("#D1FAE5"));
+        heroIn.addView(tvHeroSub);
+
+        // مربع بحث فوري داخل البورصة بدون إعادة تحميل
+        EditText etSearch = new EditText(activity);
+        etSearch.setHint("🔍 ابحث عن سلعة... (دواجن، علف، أسمنت، أرز)");
+        etSearch.setHintTextColor(Color.parseColor("#A7F3D0"));
+        etSearch.setTextColor(Color.WHITE);
+        etSearch.setTextSize(13f);
+        etSearch.setSingleLine(true);
+        etSearch.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable searchBg = new GradientDrawable();
+        searchBg.setCornerRadius(dp(14));
+        searchBg.setColor(Color.parseColor("#26FFFFFF"));
+        searchBg.setStroke(dp(1), Color.parseColor("#44FFFFFF"));
+        etSearch.setBackground(searchBg);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = dp(10);
+        etSearch.setLayoutParams(sLp);
+        heroIn.addView(etSearch);
+
+        hero.addView(heroIn);
+        root.addView(hero);
+
+        // 2) شريط تصنيفات البورصة بأسلوب Pills انسيابي حديث
         HorizontalScrollView catScroll = new HorizontalScrollView(activity);
         catScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout catRow = new LinearLayout(activity);
         catRow.setOrientation(LinearLayout.HORIZONTAL);
-        catRow.setPadding(0, dp(4), 0, dp(10));
+        catRow.setPadding(0, dp(2), 0, dp(12));
 
-        MaterialButton allBtn = makeChipBtn("الكل", "all".equals(activeCat));
-        allBtn.setOnClickListener(v -> {
+        catRow.addView(makeLuxuryPriceCatPill("الكل", "all".equals(activeCat), night, () -> {
             if (holder[0] != null) holder[0].dismiss();
             showMarketPricesDialog("all");
-        });
-        catRow.addView(allBtn);
+        }));
 
         for (CategoryEntry mc : currentConfig.marketCategories) {
             if (!mc.active) continue;
-            MaterialButton b = makeChipBtn(mc.label, mc.key.equals(activeCat));
-            b.setOnClickListener(v -> {
+            catRow.addView(makeLuxuryPriceCatPill(mc.label, mc.key.equals(activeCat), night, () -> {
                 if (holder[0] != null) holder[0].dismiss();
                 showMarketPricesDialog(mc.key);
-            });
-            catRow.addView(b);
+            }));
         }
         catScroll.addView(catRow);
         root.addView(catScroll);
 
-        if (items.isEmpty()) {
-            root.addView(makeText("لا توجد أسعار مسجلة في هذا التصنيف حالياً.", 14f, false, secondaryTextColor()));
-        } else {
+        // 3) حاوية بطاقات الأسعار القابلة للتصفية الفورية بالبحث
+        LinearLayout cardsHost = new LinearLayout(activity);
+        cardsHost.setOrientation(LinearLayout.VERTICAL);
+        root.addView(cardsHost);
+
+        Runnable renderFilteredCards = () -> {
+            cardsHost.removeAllViews();
+            String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+            List<MarketPriceItem> shown = new ArrayList<>();
             for (MarketPriceItem mp : items) {
-                MaterialCardView card = createCard(8);
+                if (q.isEmpty()
+                        || mp.item.toLowerCase(Locale.ROOT).contains(q)
+                        || mp.notes.toLowerCase(Locale.ROOT).contains(q)
+                        || getMarketCategoryLabel(mp.category).toLowerCase(Locale.ROOT).contains(q)) {
+                    shown.add(mp);
+                }
+            }
+
+            if (shown.isEmpty()) {
+                MaterialCardView emptyCard = createCard(8);
+                LinearLayout emIn = paddedVerticalLayout(18, 22);
+                emIn.setGravity(Gravity.CENTER);
+                emIn.addView(makeText("📊", 28f, true, primaryTextColor()));
+                TextView tvEm = makeText(q.isEmpty()
+                        ? "لا توجد أسعار مسجلة في هذا التصنيف حالياً."
+                        : "لا توجد سلعة مطابقة لبحثك «" + q + "»", 13.5f, false, secondaryTextColor());
+                tvEm.setGravity(Gravity.CENTER);
+                tvEm.setPadding(0, dp(6), 0, 0);
+                emIn.addView(tvEm);
+                emptyCard.addView(emIn);
+                cardsHost.addView(emptyCard);
+                return;
+            }
+
+            for (MarketPriceItem mp : shown) {
+                MaterialCardView card = new MaterialCardView(activity);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                cLp.bottomMargin = dp(10);
+                card.setLayoutParams(cLp);
+                card.setRadius(dp(20));
+                card.setCardElevation(dp(1));
+                card.setCardBackgroundColor(night ? Color.parseColor("#161F2E") : Color.WHITE);
+                card.setStrokeWidth(dp(1));
+                card.setStrokeColor(night ? Color.parseColor("#253349") : Color.parseColor("#E2ECE8"));
+
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                row.setPadding(dp(12), dp(12), dp(12), dp(12));
 
+                // صورة مصغّرة فخمة (تفتح بالعارض السينمائي عند النقر) أو أيقونة تصنيف ملونة
                 if (!mp.imageUrl.isEmpty() && isAlive()) {
+                    MaterialCardView thumbWrap = new MaterialCardView(activity);
+                    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(54), dp(54));
+                    ivLp.setMarginEnd(dp(12));
+                    thumbWrap.setLayoutParams(ivLp);
+                    thumbWrap.setRadius(dp(15));
+                    thumbWrap.setCardElevation(0f);
+                    thumbWrap.setStrokeWidth(dp(1));
+                    thumbWrap.setStrokeColor(Color.parseColor("#3310B981"));
                     ImageView iv = new ImageView(activity);
-                    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-                    ivLp.setMarginEnd(dp(10));
-                    iv.setLayoutParams(ivLp);
+                    iv.setLayoutParams(new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
                     iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    Glide.with(activity).load(mp.imageUrl).into(iv);
-                    row.addView(iv);
+                    Glide.with(activity).load(mp.imageUrl).centerCrop().into(iv);
+                    thumbWrap.addView(iv);
+                    thumbWrap.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                            activity, mp.item,
+                            mp.formattedPrice() + (mp.notes.isEmpty() ? "" : " • " + mp.notes),
+                            getMarketCategoryLabel(mp.category), mp.imageUrl, false, null, null));
+                    row.addView(thumbWrap);
+                } else {
+                    TextView iconBadge = new TextView(activity);
+                    String initial = mp.item.isEmpty() ? "₺" : mp.item.substring(0, 1);
+                    iconBadge.setText(initial);
+                    iconBadge.setTextSize(18f);
+                    iconBadge.setTypeface(null, Typeface.BOLD);
+                    iconBadge.setTextColor(night ? Color.parseColor("#6EE7B7") : Color.parseColor("#065F46"));
+                    iconBadge.setGravity(Gravity.CENTER);
+                    GradientDrawable ibBg = new GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            night
+                                    ? new int[]{Color.parseColor("#0D3B2E"), Color.parseColor("#134E4A")}
+                                    : new int[]{Color.parseColor("#D1FAE5"), Color.parseColor("#ECFDF5")});
+                    ibBg.setCornerRadius(dp(15));
+                    iconBadge.setBackground(ibBg);
+                    LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(50), dp(50));
+                    ibLp.setMarginEnd(dp(12));
+                    iconBadge.setLayoutParams(ibLp);
+                    row.addView(iconBadge);
                 }
 
+                // تفاصيل السلعة والتصنيف والملاحظات
                 LinearLayout textCol = new LinearLayout(activity);
                 textCol.setOrientation(LinearLayout.VERTICAL);
                 textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                textCol.addView(makeText(mp.item, 14.5f, true, primaryTextColor()));
+                textCol.setPadding(0, 0, dp(8), 0);
+
+                TextView tvName = makeText(mp.item, 15f, true, primaryTextColor());
+                textCol.addView(tvName);
+
                 String meta = getMarketCategoryLabel(mp.category)
                         + (mp.updatedAt.isEmpty() ? "" : " • " + formatFriendlyDate(mp.updatedAt));
-                textCol.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
+                TextView tvMeta = makeText(meta, 11f, false, secondaryTextColor());
+                tvMeta.setPadding(0, dp(2), 0, 0);
+                textCol.addView(tvMeta);
+
                 if (!mp.notes.isEmpty()) {
-                    textCol.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+                    TextView tvNote = makeText("✦ " + mp.notes, 11.5f, false,
+                            night ? Color.parseColor("#5EEAD4") : Color.parseColor("#0F766E"));
+                    tvNote.setPadding(0, dp(3), 0, 0);
+                    textCol.addView(tvNote);
                 }
                 row.addView(textCol);
 
-                TextView tvPrice = makeText(mp.formattedPrice(), 14f, true, Color.parseColor("#0F6E56"));
-                tvPrice.setPadding(dp(8), dp(4), dp(8), dp(4));
-                tvPrice.setBackground(pillBg("#E1F5EE"));
-                row.addView(tvPrice);
+                // شارة السعر الفاخرة (Emerald Fintech Price Pill)
+                LinearLayout pricePill = new LinearLayout(activity);
+                pricePill.setOrientation(LinearLayout.VERTICAL);
+                pricePill.setGravity(Gravity.CENTER);
+                pricePill.setPadding(dp(12), dp(8), dp(12), dp(8));
+                GradientDrawable pBg = new GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        night
+                                ? new int[]{Color.parseColor("#064E3B"), Color.parseColor("#0F766E")}
+                                : new int[]{Color.parseColor("#ECFDF5"), Color.parseColor("#D1FAE5")});
+                pBg.setCornerRadius(dp(16));
+                pBg.setStroke(dp(1), night ? Color.parseColor("#34D399") : Color.parseColor("#6EE7B7"));
+                pricePill.setBackground(pBg);
+
+                String rawNum = mp.price.isEmpty() ? "-" : mp.price;
+                TextView tvPriceNum = makeText(rawNum, 15.5f, true,
+                        night ? Color.WHITE : Color.parseColor("#065F46"));
+                tvPriceNum.setGravity(Gravity.CENTER);
+                pricePill.addView(tvPriceNum);
+
+                if (!mp.unit.isEmpty()) {
+                    TextView tvUnit = makeText(mp.unit, 10f, true,
+                            night ? Color.parseColor("#A7F3D0") : Color.parseColor("#047857"));
+                    tvUnit.setGravity(Gravity.CENTER);
+                    pricePill.addView(tvUnit);
+                }
+                row.addView(pricePill);
+
+                // النقر على بطاقة السعر لمشاركته فوراً
+                card.setOnClickListener(v -> {
+                    android.content.Intent sh = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    sh.setType("text/plain");
+                    sh.putExtra(android.content.Intent.EXTRA_TEXT,
+                            "📊 بورصة شبرامنت لايف اليوم:\n• " + mp.item + ": " + mp.formattedPrice()
+                                    + (mp.notes.isEmpty() ? "" : "\n(" + mp.notes + ")"));
+                    activity.startActivity(android.content.Intent.createChooser(sh, "مشاركة السعر"));
+                });
 
                 card.addView(row);
-                root.addView(card);
+                cardsHost.addView(card);
             }
-        }
+        };
+
+        etSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                renderFilteredCards.run();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        renderFilteredCards.run();
 
         holder[0] = showModernBottomSheet(
-                "بورصة وأسعار اليوم (" + items.size() + ")",
-                isOfflineCache ? "آخر أسعار محفوظة محلياً" : "أسعار السوق في شبرامنت • اسحب للأسفل للتحديث",
+                "بورصة وأسعار اليوم 📊",
+                isOfflineCache ? "آخر أسعار محفوظة محلياً • اسحب للتحديث" : "تحديث حي لأسعار شبرامنت • اضغط على أي سعر لمشاركته",
                 root,
-                "تحديث الآن",
+                "تحديث الأسعار ↻",
                 () -> {
                     if (holder[0] != null) holder[0].dismiss();
                     showMarketPricesDialog(activeCat);
@@ -1810,6 +1998,31 @@ public class ShabramantDynamicHelper {
                     showMarketPricesDialog(activeCat);
                 }
         );
+    }
+
+    private View makeLuxuryPriceCatPill(@NonNull String label, boolean selected, boolean night, @NonNull Runnable onClick) {
+        TextView tv = new TextView(activity);
+        tv.setText(label);
+        tv.setTextSize(12.5f);
+        tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setTextColor(selected ? Color.WHITE
+                : (night ? Color.parseColor("#CBD5E1") : Color.parseColor("#334155")));
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        if (selected) {
+            bg.setColor(Color.parseColor("#0F766E"));
+        } else {
+            bg.setColor(night ? Color.parseColor("#1E293B") : Color.parseColor("#F1F5F9"));
+            bg.setStroke(dp(1), night ? Color.parseColor("#334155") : Color.parseColor("#E2E8F0"));
+        }
+        tv.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(8));
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
     }
 
     // ==================== 5) نداءات التبرع بالدم (list_items -> blood_requests) ====================
@@ -2552,21 +2765,48 @@ public class ShabramantDynamicHelper {
             }
             callbacks.onHighlightsChanged(summary.toString(), "من بحث Gemini");
 
-            MaterialCardView card = createCard(10);
+            boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            mcLp.bottomMargin = dp(12);
+            card.setLayoutParams(mcLp);
+            card.setRadius(dp(20));
+            card.setCardElevation(dp(2));
+            card.setCardBackgroundColor(night ? Color.parseColor("#111B27") : Color.WHITE);
+            card.setStrokeWidth(dp(1));
+            card.setStrokeColor(Color.parseColor("#4D0F766E"));
             card.setTag(EXTRA_CARD_TAGS[0]);
-            LinearLayout inner = paddedVerticalLayout(12, 10);
-            inner.addView(createBadge("بورصة الأسعار المطابقة", "#E1F5EE", "#0F6E56"));
+
+            LinearLayout inner = paddedVerticalLayout(14, 12);
+            inner.addView(createBadge("📊 بورصة الأسعار المطابقة", "#D1FAE5", "#065F46"));
+
             for (MarketPriceItem mp : prices) {
-                String line = "• " + mp.item + ": " + mp.formattedPrice()
-                        + (mp.notes.isEmpty() ? "" : " (" + mp.notes + ")");
-                TextView tv = makeText(line, 13f, false, primaryTextColor());
-                tv.setPadding(0, dp(3), 0, 0);
-                inner.addView(tv);
+                LinearLayout pRow = new LinearLayout(activity);
+                pRow.setOrientation(LinearLayout.HORIZONTAL);
+                pRow.setGravity(Gravity.CENTER_VERTICAL);
+                pRow.setPadding(0, dp(8), 0, dp(4));
+
+                LinearLayout left = new LinearLayout(activity);
+                left.setOrientation(LinearLayout.VERTICAL);
+                left.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                left.addView(makeText(mp.item, 14f, true, primaryTextColor()));
+                if (!mp.notes.isEmpty()) {
+                    left.addView(makeText(mp.notes, 11.5f, false, secondaryTextColor()));
+                }
+                pRow.addView(left);
+
+                TextView tvP = makeText(mp.formattedPrice(), 13f, true,
+                        night ? Color.parseColor("#A7F3D0") : Color.parseColor("#065F46"));
+                tvP.setPadding(dp(10), dp(5), dp(10), dp(5));
+                tvP.setBackground(pillBg(night ? "#064E3B" : "#ECFDF5"));
+                pRow.addView(tvP);
+                inner.addView(pRow);
             }
-            MaterialButton bMore = actionBtn("فتح البورصة كاملة", "#D3E3FD", "#041E49");
+            MaterialButton bMore = actionBtn("📊 فتح بورصة الأسعار كاملة", "#0F766E", "#FFFFFF");
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
-            bLp.setMargins(0, dp(8), 0, 0);
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+            bLp.setMargins(0, dp(10), 0, 0);
             bMore.setLayoutParams(bLp);
             bMore.setOnClickListener(v -> showMarketPricesDialog());
             inner.addView(bMore);
