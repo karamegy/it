@@ -187,7 +187,7 @@ public final class ShabramantCommunityCoreHelper {
                         "الجروب العام والحالات", "تواصل عام، حالات 24س، ومشاركة المنتجات",
                         R.drawable.ic_public_group, "#0D9488", callbacks::onOpenPublicGroupModule),
                 new ModuleTile(ShabramantFeatureControls.FLAG_KARAM_AI, "كرم AI ✦",
-                        "مساعد كرم AI الذكي", "مرجع الطلاب وأصحاب الأنشطة وتوليد الصور",
+                        "كرم AI الشامل", "فيديوهات، بحث حي، صور وفيديو AI وكل المعلومات",
                         R.drawable.ic_karam_ai, "#6D28D9", callbacks::onOpenKaramAiModule),
                 new ModuleTile(ShabramantFeatureControls.FLAG_USED_MARKET, "سوق الجيران",
                         "سوق المستعمل والمقايضة", "بيع وتبديل بالصور والشات الخاص",

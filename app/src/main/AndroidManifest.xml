@@ -94,6 +94,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".KaramAiActivity"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".ShabramantMessagingService"
             android:exported="false">
