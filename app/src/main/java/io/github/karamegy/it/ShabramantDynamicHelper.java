@@ -2,6 +2,7 @@ package io.github.karamegy.it;
 
 import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -11,8 +12,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.location.Location;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -1196,13 +1199,17 @@ public class ShabramantDynamicHelper {
     }
 
     private void renderAdminReportTypesDialog(@NonNull List<SectionItem> serverItems) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
-        AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout box = paddedVerticalLayout(14, 10);
+        boolean night = isNightMode();
+        final BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
-        box.addView(makeText("أضف أنواع بلاغات جديدة (مثل: انقطاع غاز، انقطاع إنترنت، كسر ماسورة) أو أخفِ وعدّل الترتيب، لتظهر فوراً في نموذج البلاغ للمواطنين وفي لوحة الإدارة.",
+        MaterialCardView infoCard = createCard(10);
+        infoCard.setRadius(dp(16));
+        LinearLayout infoIn = paddedVerticalLayout(12, 10);
+        infoIn.addView(makeText("🛠️ أضف أنواع بلاغات جديدة (انقطاع غاز، إنترنت، كسر ماسورة...) أو عدّل الترتيب والظهور فوراً للمواطنين والإدارة.",
                 12f, false, secondaryTextColor()));
+        infoCard.addView(infoIn);
+        box.addView(infoCard);
 
         Map<String, SectionItem> serverByTitle = new LinkedHashMap<>();
         List<SectionItem> sortedServer = new ArrayList<>(serverItems);
@@ -1215,31 +1222,33 @@ public class ShabramantDynamicHelper {
         if (!sortedServer.isEmpty()) {
             TextView tvCustomHdr = makeText("الأنواع المضافة / المعدّلة (" + sortedServer.size() + ")",
                     13.5f, true, accentGreenTextColor());
-            tvCustomHdr.setPadding(0, dp(10), 0, dp(6));
+            tvCustomHdr.setPadding(dp(4), dp(8), dp(4), dp(6));
             box.addView(tvCustomHdr);
 
             for (SectionItem item : sortedServer) {
                 boolean isHidden = "hidden".equalsIgnoreCase(safeStr(item.type)) || !item.active;
                 MaterialCardView card = createCard(8);
-                LinearLayout inner = paddedVerticalLayout(12, 8);
+                card.setRadius(dp(18));
+                LinearLayout inner = paddedVerticalLayout(13, 10);
 
                 LinearLayout top = new LinearLayout(activity);
                 top.setOrientation(LinearLayout.HORIZONTAL);
                 top.setGravity(Gravity.CENTER_VERTICAL);
-                TextView tvName = makeText(item.bestHeading(), 14f, true, primaryTextColor());
+                TextView tvName = makeText(item.bestHeading(), 14.5f, true, primaryTextColor());
                 tvName.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                 top.addView(tvName);
                 top.addView(createBadge(isHidden ? "مخفي" : "ظاهر ✓",
                         isHidden ? "#FEE2E2" : "#DCFCE7",
                         isHidden ? "#991B1B" : "#166534"));
+                top.addView(createBadge("#" + item.sortOrder,
+                        night ? "#1E293B" : "#F1F5F9", night ? "#CBD5E1" : "#475569"));
                 inner.addView(top);
-                inner.addView(makeText("الترتيب: " + item.sortOrder, 11.5f, false, secondaryTextColor()));
 
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(6), 0, 0);
+                row.setPadding(0, dp(8), 0, 0);
 
-                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                MaterialButton bEdit = actionBtn("تعديل ✏️", "#D3E3FD", "#041E49");
                 bEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     showAdminReportTypeFormDialog(item, null);
@@ -1253,7 +1262,7 @@ public class ShabramantDynamicHelper {
                         item.sortOrder, isHidden, holder[0]));
                 row.addView(bToggle);
 
-                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                MaterialButton bDel = actionBtn("حذف 🗑️", "#FEE2E2", "#991B1B");
                 bDel.setOnClickListener(v -> deleteReportTypeItem(item.id, item.bestHeading(), holder[0]));
                 row.addView(bDel);
 
@@ -1272,7 +1281,7 @@ public class ShabramantDynamicHelper {
         if (!uncustomizedDefaults.isEmpty()) {
             TextView tvDefHdr = makeText("الأنواع الافتراضية الأساسية (" + uncustomizedDefaults.size() + ")",
                     13.5f, true, primaryTextColor());
-            tvDefHdr.setPadding(0, dp(10), 0, dp(6));
+            tvDefHdr.setPadding(dp(4), dp(10), dp(4), dp(6));
             box.addView(tvDefHdr);
 
             for (int i = 0; i < DEFAULT_REPORT_TYPES.length; i++) {
@@ -1281,16 +1290,17 @@ public class ShabramantDynamicHelper {
                 int defOrder = "أخرى".equals(def) ? 999 : ((i + 1) * 10);
 
                 MaterialCardView card = createCard(8);
+                card.setRadius(dp(18));
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(8), dp(12), dp(8));
+                row.setPadding(dp(14), dp(10), dp(14), dp(10));
 
                 LinearLayout col = new LinearLayout(activity);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                col.addView(makeText(def, 14f, true, primaryTextColor()));
-                col.addView(makeText("افتراضي • ترتيب: " + defOrder, 11.5f, false, secondaryTextColor()));
+                col.addView(makeText(def, 14.5f, true, primaryTextColor()));
+                col.addView(makeText("افتراضي • ترتيب: #" + defOrder, 11.5f, false, secondaryTextColor()));
                 row.addView(col);
 
                 MaterialButton bHide = actionBtn("إخفاء", "#FEF3C7", "#92400E");
@@ -1302,13 +1312,20 @@ public class ShabramantDynamicHelper {
             }
         }
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("إدارة أنواع وتصنيفات البلاغات")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("+ إضافة نوع جديد", (d, w) -> showAdminReportTypeFormDialog(null, null))
-                .create();
-        holder[0].show();
+        holder[0] = showModernBottomSheet(
+                "🛠️ إدارة أنواع وتصنيفات البلاغات",
+                "مخصّص: " + sortedServer.size() + " • افتراضي: " + uncustomizedDefaults.size(),
+                box,
+                "+ إضافة نوع جديد",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminReportTypeFormDialog(null, null);
+                },
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    sheet.dismiss();
+                    showAdminReportTypesDialog();
+                });
     }
 
     private void showAdminReportTypeFormDialog(SectionItem existing, String presetTitle) {
@@ -1357,7 +1374,7 @@ public class ShabramantDynamicHelper {
         });
     }
 
-    private void quickSaveReportType(String itemId, String title, int sortOrder, boolean visible, AlertDialog parent) {
+    private void quickSaveReportType(String itemId, String title, int sortOrder, boolean visible, DialogInterface parent) {
         JSONObject payload = new JSONObject();
         putSafe(payload, "action", "admin_save_item");
         putSafe(payload, "section", SECTION_REPORT_TYPES);
@@ -1379,15 +1396,15 @@ public class ShabramantDynamicHelper {
 
             @Override
             public void onError(@NonNull String message) {
-                if (parent != null && parent.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
-                    parent.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                if (parent instanceof AlertDialog && ((AlertDialog) parent).getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+                    ((AlertDialog) parent).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                 }
                 toast(message);
             }
         });
     }
 
-    private void deleteReportTypeItem(String id, String title, AlertDialog parent) {
+    private void deleteReportTypeItem(String id, String title, DialogInterface parent) {
         new AlertDialog.Builder(activity)
                 .setTitle("حذف: " + title)
                 .setMessage("هل تريد حذف هذا التصنيف؟ (إذا كان من الأنواع الافتراضية فسيعود لحالته الافتراضية)")
@@ -3171,26 +3188,42 @@ public class ShabramantDynamicHelper {
     }
 
     private void showAdminEmergencyNumbersDialog() {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(18, 10);
-        scroll.addView(box);
+        LinearLayout box = paddedVerticalLayout(16, 10);
+        boolean night = isNightMode();
 
-        box.addView(makeText("أرقام الطوارئ الأساسية (123، 122، 180، 121، 125) تظل ظاهرة تلقائياً دائماً.\nأضف هنا أرقاماً إضافية مثل طوارئ الغاز أو الصيانة المحلية:", 12.5f, false, secondaryTextColor()));
+        // بطاقة توضيحية علوية
+        MaterialCardView infoCard = createCard(10);
+        infoCard.setRadius(dp(16));
+        LinearLayout infoIn = paddedVerticalLayout(12, 10);
+        infoIn.addView(makeText("☎️ أرقام الطوارئ الأساسية (123، 122، 180، 121، 125) ثابتة وتظهر تلقائياً دائماً.", 12.5f, true, primaryTextColor()));
+        infoIn.addView(makeText("أضف هنا أرقاماً إضافية مخصصة لشبرامنت مثل طوارئ الغاز أو الصيانة المحلية:", 12f, false, secondaryTextColor()));
+        infoCard.addView(infoIn);
+        box.addView(infoCard);
 
-        AlertDialog[] holder = new AlertDialog[1];
+        final BottomSheetDialog[] holder = new BottomSheetDialog[1];
         List<EmergencyEntry> list = new ArrayList<>(currentConfig.emergencyNumbers);
         for (int i = 0; i < list.size(); i++) {
             final int idx = i;
             EmergencyEntry e = list.get(i);
             MaterialCardView card = createCard(8);
+            card.setRadius(dp(18));
+            card.setStrokeWidth(dp(1));
+            card.setStrokeColor(Color.parseColor(night ? "#4C1D1D" : "#FECACA"));
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(8), dp(12), dp(8));
-            TextView tv = makeText(e.label + " • " + e.number, 14f, true, primaryTextColor());
-            tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(tv);
-            MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+            LinearLayout infoCol = new LinearLayout(activity);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            infoCol.addView(makeText("🚨 " + e.label, 14.5f, true, primaryTextColor()));
+            TextView tvNum = makeText(e.number, 13f, true, Color.parseColor(night ? "#FCA5A5" : "#B91C1C"));
+            tvNum.setPadding(0, dp(2), 0, 0);
+            infoCol.addView(tvNum);
+            row.addView(infoCol);
+
+            MaterialButton bDel = actionBtn("حذف 🗑️", "#FEE2E2", "#991B1B");
             bDel.setOnClickListener(v -> {
                 List<EmergencyEntry> next = new ArrayList<>(list);
                 next.remove(idx);
@@ -3201,33 +3234,39 @@ public class ShabramantDynamicHelper {
             box.addView(card);
         }
 
+        // بطاقة إضافة رقم جديد
+        MaterialCardView addCard = createCard(10);
+        addCard.setRadius(dp(18));
+        LinearLayout addIn = paddedVerticalLayout(14, 12);
+        addIn.addView(makeText("➕ إضافة رقم طوارئ جديد", 13.5f, true, accentGreenTextColor()));
         EditText etLabel = makeInput("الاسم (مثال: طوارئ الغاز)");
         EditText etNumber = makeInput("الرقم (مثال: 129)");
         etNumber.setInputType(InputType.TYPE_CLASS_PHONE);
-        box.addView(etLabel);
-        box.addView(etNumber);
+        addIn.addView(etLabel);
+        addIn.addView(etNumber);
+        addCard.addView(addIn);
+        box.addView(addCard);
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("إدارة أرقام الطوارئ الإضافية")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("إضافة وحفظ", null)
-                .create();
-        holder[0].show();
-        holder[0].getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String lbl = etLabel.getText().toString().trim();
-            String num = etNumber.getText().toString().replaceAll("[^0-9+#*]", "");
-            if (lbl.isEmpty() || num.isEmpty()) {
-                toast("أدخل الاسم والرقم أولاً");
-                return;
-            }
-            List<EmergencyEntry> next = new ArrayList<>(list);
-            next.add(new EmergencyEntry(lbl, num));
-            saveEmergencyNumbers(next, holder[0]);
-        });
+        holder[0] = showModernBottomSheet(
+                "☎️ إدارة أرقام الطوارئ الإضافية",
+                "الأرقام المضافة: " + list.size() + " • تحديث فوري لكل المستخدمين",
+                box,
+                "+ إضافة وحفظ",
+                () -> {
+                    String lbl = etLabel.getText().toString().trim();
+                    String num = etNumber.getText().toString().replaceAll("[^0-9+#*]", "");
+                    if (lbl.isEmpty() || num.isEmpty()) {
+                        toast("أدخل الاسم والرقم أولاً");
+                        return;
+                    }
+                    List<EmergencyEntry> next = new ArrayList<>(list);
+                    next.add(new EmergencyEntry(lbl, num));
+                    saveEmergencyNumbers(next, holder[0]);
+                },
+                null);
     }
 
-    private void saveEmergencyNumbers(List<EmergencyEntry> list, AlertDialog parent) {
+    private void saveEmergencyNumbers(List<EmergencyEntry> list, DialogInterface parent) {
         JSONArray arr = new JSONArray();
         for (EmergencyEntry e : list) {
             JSONObject o = new JSONObject();
@@ -3284,21 +3323,53 @@ public class ShabramantDynamicHelper {
         List<CategoryEntry> list = "market".equals(target) ? currentConfig.marketCategories
                 : ("sections".equals(target) ? currentConfig.customSections : currentConfig.serviceCategories);
 
-        ScrollView scroll = new ScrollView(activity);
         LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
-        AlertDialog[] holder = new AlertDialog[1];
+        boolean night = isNightMode();
+        final BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
         for (CategoryEntry c : list) {
-            MaterialCardView card = createCard(8);
-            LinearLayout inner = paddedVerticalLayout(12, 8);
-            inner.addView(makeText(c.label + " (" + c.key + ")", 14f, true, primaryTextColor()));
-            inner.addView(makeText("الترتيب: " + c.sortOrder + " • " + (c.active ? "مفعّل" : "مخفي"), 12f, false, secondaryTextColor()));
+            MaterialCardView card = createCard(10);
+            card.setRadius(dp(18));
+            LinearLayout inner = paddedVerticalLayout(14, 12);
+
+            LinearLayout topRow = new LinearLayout(activity);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView tvOrder = new TextView(activity);
+            tvOrder.setText("#" + c.sortOrder);
+            tvOrder.setTextSize(12f);
+            tvOrder.setTypeface(null, Typeface.BOLD);
+            tvOrder.setGravity(Gravity.CENTER);
+            tvOrder.setTextColor(Color.parseColor(night ? "#6EE7B7" : "#0F6E56"));
+            LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            oLp.setMarginEnd(dp(10));
+            tvOrder.setLayoutParams(oLp);
+            GradientDrawable oBg = new GradientDrawable();
+            oBg.setColor(Color.parseColor(night ? "#132E27" : "#E1F5EE"));
+            oBg.setCornerRadius(dp(12));
+            tvOrder.setBackground(oBg);
+            topRow.addView(tvOrder);
+
+            LinearLayout infoCol = new LinearLayout(activity);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            infoCol.addView(makeText(c.label, 15f, true, primaryTextColor()));
+
+            LinearLayout pills = new LinearLayout(activity);
+            pills.setOrientation(LinearLayout.HORIZONTAL);
+            pills.setPadding(0, dp(4), 0, 0);
+            pills.addView(createBadge(c.active ? "مفعّل ✓" : "مخفي",
+                    c.active ? "#DCFCE7" : "#FEE2E2", c.active ? "#166534" : "#991B1B"));
+            pills.addView(createBadge(c.key, night ? "#1E293B" : "#F1F5F9", night ? "#CBD5E1" : "#334155"));
+            infoCol.addView(pills);
+            topRow.addView(infoCol);
+            inner.addView(topRow);
 
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(6), 0, 0);
-            MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+            row.setPadding(0, dp(10), 0, 0);
+            MaterialButton bEdit = actionBtn("تعديل ✏️", "#D3E3FD", "#041E49");
             bEdit.setOnClickListener(v -> {
                 if (holder[0] != null) holder[0].dismiss();
                 showCategoryFormDialog(target, c);
@@ -3306,7 +3377,7 @@ public class ShabramantDynamicHelper {
             row.addView(bEdit);
 
             if (!("services".equals(target) && "all".equals(c.key))) {
-                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                MaterialButton bDel = actionBtn("حذف 🗑️", "#FEE2E2", "#991B1B");
                 bDel.setOnClickListener(v -> deleteCategory(target, c.key, holder[0]));
                 row.addView(bDel);
             }
@@ -3315,15 +3386,22 @@ public class ShabramantDynamicHelper {
             box.addView(card);
         }
 
-        String title = "market".equals(target) ? "أقسام البورصة"
-                : ("sections".equals(target) ? "أقسام المجتمع" : "أقسام الخدمات");
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle(title + " (" + list.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("إضافة قسم", (d, w) -> showCategoryFormDialog(target, null))
-                .create();
-        holder[0].show();
+        String title = "market".equals(target) ? "📊 أقسام البورصة"
+                : ("sections".equals(target) ? "🧩 أقسام المجتمع" : "🗂️ أقسام الخدمات");
+        holder[0] = showModernBottomSheet(
+                title + " (" + list.size() + ")",
+                "إدارة الترتيب والظهور والتسميات مباشرة دون تحديث التطبيق",
+                box,
+                "+ إضافة قسم",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showCategoryFormDialog(target, null);
+                },
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    sheet.dismiss();
+                    fetchAdminConfigAndManageCategories(target);
+                });
     }
 
     private void showCategoryFormDialog(String target, CategoryEntry existing) {
@@ -3435,7 +3513,7 @@ public class ShabramantDynamicHelper {
         });
     }
 
-    private void deleteCategory(String target, String key, AlertDialog parent) {
+    private void deleteCategory(String target, String key, DialogInterface parent) {
         new AlertDialog.Builder(activity)
                 .setTitle("حذف القسم: " + key)
                 .setMessage("هل تريد حذف هذا القسم من الإعدادات؟")
@@ -3481,50 +3559,179 @@ public class ShabramantDynamicHelper {
     }
 
     private void renderAdminMarketPricesDialog(@NonNull List<MarketPriceItem> items) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
-        AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout rootBox = paddedVerticalLayout(14, 10);
+        boolean night = isNightMode();
+        final BottomSheetDialog[] holder = new BottomSheetDialog[1];
 
-        if (items.isEmpty()) {
-            box.addView(makeText("لا توجد أصناف في البورصة حالياً.", 14f, false, secondaryTextColor()));
-        } else {
+        int activeCount = 0;
+        for (MarketPriceItem m : items) {
+            if (m.active) activeCount++;
+        }
+
+        // ترويسة تنفيذية لبورصة الإدارة
+        LinearLayout hero = new LinearLayout(activity);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(16), dp(13), dp(16), dp(13));
+        GradientDrawable heroBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#064E3B"), Color.parseColor("#0F766E")});
+        heroBg.setCornerRadius(dp(18));
+        hero.setBackground(heroBg);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hLp.setMargins(0, 0, 0, dp(10));
+        hero.setLayoutParams(hLp);
+        hero.addView(makeText("📈 لوحة إدارة بورصة الأسعار", 14.5f, true, Color.WHITE));
+        TextView tvKpi = makeText("إجمالي الأصناف: " + items.size()
+                + "  •  ظاهر: " + activeCount
+                + "  •  مخفي: " + Math.max(0, items.size() - activeCount),
+                12f, false, Color.parseColor("#D1FAE5"));
+        tvKpi.setPadding(0, dp(3), 0, 0);
+        hero.addView(tvKpi);
+        rootBox.addView(hero);
+
+        // بحث فوري داخل أصناف الإدارة
+        EditText etSearch = makeInput("🔍 ابحث باسم الصنف أو التصنيف أو السعر...");
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sLp.setMargins(0, 0, 0, dp(10));
+        etSearch.setLayoutParams(sLp);
+        rootBox.addView(etSearch);
+
+        LinearLayout listBox = new LinearLayout(activity);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.addView(listBox);
+
+        Runnable renderList = () -> {
+            listBox.removeAllViews();
+            String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+            List<MarketPriceItem> filtered = new ArrayList<>();
             for (MarketPriceItem mp : items) {
-                MaterialCardView card = createCard(8);
-                LinearLayout inner = paddedVerticalLayout(12, 8);
-                inner.addView(makeText(mp.item + " — " + mp.formattedPrice(), 14f, true, primaryTextColor()));
-                inner.addView(makeText(getMarketCategoryLabel(mp.category)
-                        + " • ترتيب: " + mp.sortOrder
-                        + " • " + (mp.active ? "ظاهر" : "مخفي"), 12f, false, secondaryTextColor()));
-                if (!mp.notes.isEmpty()) inner.addView(makeText(mp.notes, 12f, false, Color.parseColor("#0F6E56")));
+                if (!q.isEmpty()) {
+                    String hay = (mp.item + " " + mp.price + " " + mp.unit + " "
+                            + getMarketCategoryLabel(mp.category) + " " + mp.notes).toLowerCase(Locale.ROOT);
+                    if (!hay.contains(q)) continue;
+                }
+                filtered.add(mp);
+            }
+            if (filtered.isEmpty()) {
+                TextView tvEmpty = makeText(
+                        items.isEmpty() ? "لا توجد أصناف في البورصة حالياً." : "لا توجد نتائج مطابقة للبحث.",
+                        13.5f, false, secondaryTextColor());
+                tvEmpty.setGravity(Gravity.CENTER);
+                tvEmpty.setPadding(dp(12), dp(24), dp(12), dp(24));
+                listBox.addView(tvEmpty);
+                return;
+            }
+            for (MarketPriceItem mp : filtered) {
+                MaterialCardView card = createCard(10);
+                card.setRadius(dp(18));
+                if (!mp.active) {
+                    card.setStrokeWidth(dp(1));
+                    card.setStrokeColor(Color.parseColor("#EF4444"));
+                }
+                LinearLayout inner = paddedVerticalLayout(13, 11);
+
+                LinearLayout topRow = new LinearLayout(activity);
+                topRow.setOrientation(LinearLayout.HORIZONTAL);
+                topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                if (!mp.imageUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                    MaterialCardView thumb = new MaterialCardView(activity);
+                    LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    thLp.setMarginEnd(dp(10));
+                    thumb.setLayoutParams(thLp);
+                    thumb.setRadius(dp(13));
+                    thumb.setCardElevation(0f);
+                    ImageView iv = new ImageView(activity);
+                    iv.setLayoutParams(new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    thumb.addView(iv);
+                    Glide.with(activity).load(mp.imageUrl).centerCrop().into(iv);
+                    thumb.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                            activity, mp.item, mp.formattedPrice(),
+                            getMarketCategoryLabel(mp.category), mp.imageUrl, false, null, null));
+                    topRow.addView(thumb);
+                }
+
+                LinearLayout infoCol = new LinearLayout(activity);
+                infoCol.setOrientation(LinearLayout.VERTICAL);
+                infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                infoCol.addView(makeText(mp.item, 15f, true, primaryTextColor()));
+
+                HorizontalScrollView bSc = new HorizontalScrollView(activity);
+                bSc.setHorizontalScrollBarEnabled(false);
+                LinearLayout badges = new LinearLayout(activity);
+                badges.setOrientation(LinearLayout.HORIZONTAL);
+                badges.setPadding(0, dp(4), 0, 0);
+                badges.addView(createBadge(getMarketCategoryLabel(mp.category),
+                        night ? "#1E293B" : "#E0F2FE", night ? "#93C5FD" : "#0369A1"));
+                badges.addView(createBadge(mp.active ? "ظاهر ✓" : "مخفي",
+                        mp.active ? "#DCFCE7" : "#FEE2E2", mp.active ? "#166534" : "#991B1B"));
+                badges.addView(createBadge("#" + mp.sortOrder,
+                        night ? "#242B35" : "#F1F5F9", night ? "#CBD5E1" : "#475569"));
+                bSc.addView(badges);
+                infoCol.addView(bSc);
+                topRow.addView(infoCol);
+
+                // شارة السعر البارزة
+                TextView tvPrice = makeText(mp.formattedPrice(), 13f, true, Color.WHITE);
+                tvPrice.setPadding(dp(10), dp(6), dp(10), dp(6));
+                GradientDrawable pBg = new GradientDrawable();
+                pBg.setColor(Color.parseColor("#0F6E56"));
+                pBg.setCornerRadius(dp(12));
+                tvPrice.setBackground(pBg);
+                topRow.addView(tvPrice);
+                inner.addView(topRow);
+
+                if (!mp.notes.isEmpty()) {
+                    TextView tvNote = makeText("📝 " + mp.notes, 12f, false, accentGreenTextColor());
+                    tvNote.setPadding(0, dp(6), 0, 0);
+                    inner.addView(tvNote);
+                }
 
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(6), 0, 0);
-                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                row.setPadding(0, dp(9), 0, 0);
+                MaterialButton bEdit = actionBtn("تعديل ✏️", "#D3E3FD", "#041E49");
                 bEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     showAdminMarketFormDialog(mp);
                 });
                 row.addView(bEdit);
 
-                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                MaterialButton bDel = actionBtn("حذف 🗑️", "#FEE2E2", "#991B1B");
                 bDel.setOnClickListener(v -> deleteMarketPrice(mp.id, holder[0]));
                 row.addView(bDel);
 
                 inner.addView(row);
                 card.addView(inner);
-                box.addView(card);
+                listBox.addView(card);
             }
-        }
+        };
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("إدارة البورصة (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("إضافة صنف", (d, w) -> showAdminMarketFormDialog(null))
-                .create();
-        holder[0].show();
+        renderList.run();
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { renderList.run(); }
+        });
+
+        holder[0] = showModernBottomSheet(
+                "📊 إدارة بورصة الأسعار (" + items.size() + ")",
+                "اسحب للأسفل للتحديث الفوري أو ابحث لتعديل أي سعر في ثوانٍ",
+                rootBox,
+                "+ إضافة صنف جديد",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminMarketFormDialog(null);
+                },
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    sheet.dismiss();
+                    showAdminMarketPricesDialog();
+                });
     }
 
     private void showAdminMarketFormDialog(MarketPriceItem existing) {
@@ -3629,7 +3836,7 @@ public class ShabramantDynamicHelper {
         });
     }
 
-    private void deleteMarketPrice(String id, AlertDialog parent) {
+    private void deleteMarketPrice(String id, DialogInterface parent) {
         new AlertDialog.Builder(activity)
                 .setTitle("حذف الصنف")
                 .setMessage("هل تريد حذف هذا الصنف من بورصة الأسعار؟")
@@ -3693,52 +3900,182 @@ public class ShabramantDynamicHelper {
     }
 
     private void renderAdminSectionItemsDialog(String section, String sectionLabel, @NonNull List<SectionItem> items) {
-        ScrollView scroll = new ScrollView(activity);
-        LinearLayout box = paddedVerticalLayout(16, 10);
-        scroll.addView(box);
-        AlertDialog[] holder = new AlertDialog[1];
-
+        LinearLayout rootBox = paddedVerticalLayout(14, 10);
+        boolean night = isNightMode();
+        final BottomSheetDialog[] holder = new BottomSheetDialog[1];
         boolean isReportsSection = "city_reports".equals(section);
-        if (items.isEmpty()) {
-            box.addView(makeText("لا توجد عناصر مسجلة في «" + sectionLabel + "».", 14f, false, secondaryTextColor()));
-        } else {
+        boolean isAdsSection = SECTION_ADS.equals(section);
+
+        int activeCount = 0;
+        int pinnedCount = 0;
+        for (SectionItem it : items) {
+            if (it.active) activeCount++;
+            if (it.pinned) pinnedCount++;
+        }
+
+        // ترويسة تنفيذية للقسم
+        LinearLayout hero = new LinearLayout(activity);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(16), dp(13), dp(16), dp(13));
+        int[] heroColors = isAdsSection
+                ? new int[]{Color.parseColor("#78350F"), Color.parseColor("#B45309")}
+                : ("blood_requests".equals(section)
+                ? new int[]{Color.parseColor("#7F1D1D"), Color.parseColor("#B91C1C")}
+                : new int[]{Color.parseColor("#0F172A"), Color.parseColor("#0F6E56")});
+        GradientDrawable heroBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, heroColors);
+        heroBg.setCornerRadius(dp(18));
+        hero.setBackground(heroBg);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hLp.setMargins(0, 0, 0, dp(10));
+        hero.setLayoutParams(hLp);
+        hero.addView(makeText("🗂️ إدارة قسم: " + sectionLabel, 14.5f, true, Color.WHITE));
+        TextView tvKpi = makeText("الإجمالي: " + items.size()
+                + "  •  مفعّل ✓: " + activeCount
+                + (pinnedCount > 0 ? ("  •  مثبّت 📌: " + pinnedCount) : ""),
+                12f, false, Color.parseColor("#E2E8F0"));
+        tvKpi.setPadding(0, dp(3), 0, 0);
+        hero.addView(tvKpi);
+        rootBox.addView(hero);
+
+        // بحث فوري داخل عناصر القسم
+        EditText etSearch = makeInput("🔍 ابحث بالعنوان أو المكان أو التفاصيل...");
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sLp.setMargins(0, 0, 0, dp(10));
+        etSearch.setLayoutParams(sLp);
+        rootBox.addView(etSearch);
+
+        LinearLayout listBox = new LinearLayout(activity);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        rootBox.addView(listBox);
+
+        Runnable renderList = () -> {
+            listBox.removeAllViews();
+            String q = etSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+            List<SectionItem> filtered = new ArrayList<>();
             for (SectionItem item : items) {
-                MaterialCardView card = createCard(8);
-                LinearLayout inner = paddedVerticalLayout(12, 8);
+                if (!q.isEmpty()) {
+                    String hay = (item.bestHeading() + " " + item.bestContent() + " "
+                            + item.bestLocation() + " " + item.type + " " + item.status).toLowerCase(Locale.ROOT);
+                    if (!hay.contains(q)) continue;
+                }
+                filtered.add(item);
+            }
+            if (filtered.isEmpty()) {
+                TextView tvEmpty = makeText(
+                        items.isEmpty()
+                                ? "لا توجد عناصر مسجلة في «" + sectionLabel + "»."
+                                : "لا توجد نتائج مطابقة للبحث.",
+                        13.5f, false, secondaryTextColor());
+                tvEmpty.setGravity(Gravity.CENTER);
+                tvEmpty.setPadding(dp(12), dp(24), dp(12), dp(24));
+                listBox.addView(tvEmpty);
+                return;
+            }
+            for (SectionItem item : filtered) {
+                MaterialCardView card = createCard(10);
+                card.setRadius(dp(18));
+                if (item.pinned) {
+                    card.setStrokeWidth(dp(2));
+                    card.setStrokeColor(Color.parseColor("#F59E0B"));
+                } else if (!item.active) {
+                    card.setStrokeWidth(dp(1));
+                    card.setStrokeColor(Color.parseColor("#EF4444"));
+                }
+                LinearLayout inner = paddedVerticalLayout(13, 11);
+
+                LinearLayout headRow = new LinearLayout(activity);
+                headRow.setOrientation(LinearLayout.HORIZONTAL);
+                headRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                if (!item.imageUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                    MaterialCardView thumb = new MaterialCardView(activity);
+                    LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                    thLp.setMarginEnd(dp(11));
+                    thumb.setLayoutParams(thLp);
+                    thumb.setRadius(dp(14));
+                    thumb.setCardElevation(0f);
+                    ImageView iv = new ImageView(activity);
+                    iv.setLayoutParams(new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    thumb.addView(iv);
+                    Glide.with(activity).load(item.imageUrl).centerCrop().into(iv);
+                    thumb.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                            activity, item.bestHeading(),
+                            item.bestLocation().isEmpty() ? sectionLabel : item.bestLocation(),
+                            item.pinned ? "مثبّت ★" : (item.active ? "مفعّل ✓" : "مخفي"),
+                            item.imageUrl, false, null, null));
+                    headRow.addView(thumb);
+                }
+
+                LinearLayout headCol = new LinearLayout(activity);
+                headCol.setOrientation(LinearLayout.VERTICAL);
+                headCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                HorizontalScrollView bSc = new HorizontalScrollView(activity);
+                bSc.setHorizontalScrollBarEnabled(false);
+                LinearLayout badges = new LinearLayout(activity);
+                badges.setOrientation(LinearLayout.HORIZONTAL);
                 if (isReportsSection) {
-                    LinearLayout badges = new LinearLayout(activity);
-                    badges.setOrientation(LinearLayout.HORIZONTAL);
                     boolean pubVis = isPubliclyVisibleReport(item);
                     badges.addView(createBadge(reportStatusLabelAr(item.status),
-                            pubVis ? reportPillBgHex(item.status) : (isNightMode() ? "#3B1D1E" : "#FEE2E2"),
-                            pubVis ? reportPillTextHex(item.status) : (isNightMode() ? "#FCA5A5" : "#991B1B")));
+                            pubVis ? reportPillBgHex(item.status) : (night ? "#3B1D1E" : "#FEE2E2"),
+                            pubVis ? reportPillTextHex(item.status) : (night ? "#FCA5A5" : "#991B1B")));
                     if (!item.type.isEmpty()) {
-                        badges.addView(createBadge(item.type, isNightMode() ? "#242B35" : "#F1F5F9", isNightMode() ? "#E6EAF0" : "#334155"));
+                        badges.addView(createBadge(item.type, night ? "#242B35" : "#F1F5F9", night ? "#E6EAF0" : "#334155"));
                     }
                     if (item.hasLocation()) {
-                        badges.addView(createBadge("GPS ✓", isNightMode() ? "#1E3A5F" : "#DBEAFE", isNightMode() ? "#93C5FD" : "#1E40AF"));
+                        badges.addView(createBadge("GPS ✓", night ? "#1E3A5F" : "#DBEAFE", night ? "#93C5FD" : "#1E40AF"));
                     }
-                    inner.addView(badges);
+                } else {
+                    badges.addView(createBadge(item.active ? "مفعّل ✓" : "مخفي",
+                            item.active ? "#DCFCE7" : "#FEE2E2", item.active ? "#166534" : "#991B1B"));
+                    if (!safeStr(item.status).isEmpty()) {
+                        badges.addView(createBadge(item.status, night ? "#1E293B" : "#E0F2FE", night ? "#93C5FD" : "#0369A1"));
+                    }
                 }
-                TextView tvHead = makeText(item.bestHeading() + (item.pinned ? " • مثبّت" : ""), 14f, true, primaryTextColor());
-                if (isReportsSection) tvHead.setPadding(0, dp(4), 0, 0);
-                inner.addView(tvHead);
-                String meta = "الحالة: " + (isReportsSection ? reportStatusLabelAr(item.status) : item.status)
-                        + " • " + (item.active ? "مفعّل" : "مخفي")
-                        + (item.expiresAt.isEmpty() ? "" : " • ينتهي: " + item.expiresAt);
-                inner.addView(makeText(meta, 11.5f, false, secondaryTextColor()));
+                if (item.pinned) {
+                    badges.addView(createBadge("مثبّت 📌", "#FEF3C7", "#92400E"));
+                }
+                bSc.addView(badges);
+                headCol.addView(bSc);
+
+                TextView tvHead = makeText(item.bestHeading(), 14.8f, true, primaryTextColor());
+                tvHead.setPadding(0, dp(4), 0, 0);
+                headCol.addView(tvHead);
+
+                headRow.addView(headCol);
+                inner.addView(headRow);
+
+                if (!item.expiresAt.isEmpty()) {
+                    TextView tvExp = makeText("⏳ ينتهي: " + item.expiresAt, 11.5f, false, secondaryTextColor());
+                    tvExp.setPadding(0, dp(5), 0, 0);
+                    inner.addView(tvExp);
+                }
                 if (!item.bestLocation().isEmpty()) {
-                    inner.addView(makeText("المكان: " + item.bestLocation(), 12f, false, secondaryTextColor()));
+                    TextView tvLoc = makeText("📍 " + item.bestLocation(), 12f, false, secondaryTextColor());
+                    tvLoc.setPadding(0, dp(3), 0, 0);
+                    inner.addView(tvLoc);
                 }
                 String content = item.bestContent();
-                if (!content.isEmpty()) inner.addView(makeText(content, 12.5f, false, primaryTextColor()));
-                if (!item.adminNote.isEmpty()) inner.addView(makeText("ملاحظة إدارية: " + item.adminNote, 12f, false, accentGreenTextColor()));
+                if (!content.isEmpty()) {
+                    TextView tvBody = makeText(content, 12.5f, false, primaryTextColor());
+                    tvBody.setPadding(0, dp(4), 0, 0);
+                    inner.addView(tvBody);
+                }
+                if (!item.adminNote.isEmpty()) {
+                    TextView tvNote = makeText("💬 ملاحظة إدارية: " + item.adminNote, 12f, false, accentGreenTextColor());
+                    tvNote.setPadding(0, dp(3), 0, 0);
+                    inner.addView(tvNote);
+                }
 
                 HorizontalScrollView hs = new HorizontalScrollView(activity);
                 hs.setHorizontalScrollBarEnabled(false);
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(6), 0, 0);
+                row.setPadding(0, dp(9), 0, 0);
 
                 if (isReportsSection) {
                     String st = safeStr(item.status).toLowerCase(Locale.ROOT);
@@ -3764,38 +4101,52 @@ public class ShabramantDynamicHelper {
                     }
                 }
 
-                if (SECTION_ADS.equals(section) && (!"approved".equalsIgnoreCase(item.status) || !item.active)) {
+                if (isAdsSection && (!"approved".equalsIgnoreCase(item.status) || !item.active)) {
                     MaterialButton bPub = actionBtn("اعتماد ونشر ✓", "#DCFCE7", "#166534");
                     bPub.setOnClickListener(v -> quickApproveSponsoredAd(item, holder[0]));
                     row.addView(bPub);
                 }
-                MaterialButton bEdit = actionBtn("تعديل", "#D3E3FD", "#041E49");
+                MaterialButton bEdit = actionBtn("تعديل ✏️", "#D3E3FD", "#041E49");
                 bEdit.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     showAdminSectionItemForm(section, sectionLabel, item);
                 });
                 row.addView(bEdit);
 
-                MaterialButton bDel = actionBtn("حذف", "#FEE2E2", "#991B1B");
+                MaterialButton bDel = actionBtn("حذف 🗑️", "#FEE2E2", "#991B1B");
                 bDel.setOnClickListener(v -> deleteSectionItem(section, sectionLabel, item.id, holder[0]));
                 row.addView(bDel);
                 hs.addView(row);
                 inner.addView(hs);
                 card.addView(inner);
-                box.addView(card);
+                listBox.addView(card);
             }
-        }
+        };
 
-        holder[0] = new AlertDialog.Builder(activity)
-                .setTitle("إدارة: " + sectionLabel + " (" + items.size() + ")")
-                .setView(scroll)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("إضافة عنصر", (d, w) -> showAdminSectionItemForm(section, sectionLabel, null))
-                .create();
-        holder[0].show();
+        renderList.run();
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { renderList.run(); }
+        });
+
+        holder[0] = showModernBottomSheet(
+                "إدارة: " + sectionLabel + " (" + items.size() + ")",
+                "اسحب للأسفل للتحديث الفوري أو ابحث وتابع العناصر مباشرة",
+                rootBox,
+                "+ إضافة عنصر",
+                () -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showAdminSectionItemForm(section, sectionLabel, null);
+                },
+                (sheet, srl) -> {
+                    srl.setRefreshing(false);
+                    sheet.dismiss();
+                    showAdminSectionItemsDialog(section, sectionLabel);
+                });
     }
 
-    private void quickApproveSponsoredAd(SectionItem item, AlertDialog parent) {
+    private void quickApproveSponsoredAd(SectionItem item, DialogInterface parent) {
         JSONObject pl = new JSONObject();
         putSafe(pl, "action", "admin_save_item"); putSafe(pl, "section", SECTION_ADS);
         if (!item.id.isEmpty()) putSafe(pl, "item_id", item.id);
@@ -3817,7 +4168,7 @@ public class ShabramantDynamicHelper {
         });
     }
 
-    private void quickUpdateReportStatus(SectionItem item, String newStatus, boolean newActive, AlertDialog parent) {
+    private void quickUpdateReportStatus(SectionItem item, String newStatus, boolean newActive, DialogInterface parent) {
         JSONObject payload = new JSONObject();
         putSafe(payload, "action", "admin_save_item");
         putSafe(payload, "section", "city_reports");
@@ -4067,7 +4418,7 @@ public class ShabramantDynamicHelper {
         });
     }
 
-    private void deleteSectionItem(String section, String sectionLabel, String id, AlertDialog parent) {
+    private void deleteSectionItem(String section, String sectionLabel, String id, DialogInterface parent) {
         new AlertDialog.Builder(activity)
                 .setTitle("حذف العنصر")
                 .setMessage("هل تريد حذف هذا العنصر نهائياً؟")

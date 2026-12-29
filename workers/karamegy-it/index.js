@@ -985,12 +985,14 @@ async function handleAdminAction(action, body, env, idToken) {
   }
   const decision = String(body?.decision || "").trim(), reason = sanitizeText(body?.reason || "", 300), now = new Date().toISOString();
   const audit = { reviewedBy: auth.user.uid, reviewedByEmail: auth.user.email || "", reviewedByName: auth.access.label || auth.user.displayName || auth.user.email || "", updatedAt: now };
+  const nextTheme = normalizeCardTheme(body?.card_theme ?? body?.cardTheme ?? "standard");
   const decisions = {
     approve: [{ status: "approved", verified: false, verifiedAt: null, verifiedBy: null, rejectReason: "", ...audit }, "تم اعتماد النشاط ونشره في الدليل بنجاح."],
     approve_verify: [{ status: "approved", verified: true, verifiedAt: now, verifiedBy: auth.user.uid, rejectReason: "", ...audit }, "تم اعتماد النشاط ومنحه شارة التوثيق بنجاح."],
     reject: [{ status: "rejected", verified: false, rejectReason: reason || "البيانات غير مكتملة، يرجى المراجعة وإعادة الإرسال.", ...audit }, "تم رفض الطلب وإبلاغ صاحب النشاط بالسبب."],
     suspend: [{ status: "suspended", verified: false, rejectReason: reason || "تم إيقاف النشاط مؤقتاً من الإدارة.", ...audit }, "تم إيقاف النشاط وإخفاؤه من الدليل العام."],
     unverify: [{ status: body?.keep_visible === false ? "pending" : "approved", verified: false, verifiedAt: null, verifiedBy: null, ...audit }, "تم سحب شارة التوثيق وقفل التحكم عن النشاط."],
+    set_theme: [{ cardTheme: nextTheme, ...audit }, nextTheme === "standard" ? "تم إعادة مظهر الكارت إلى الوضع القياسي." : "تم ترقية مظهر كارت النشاط VIP بنجاح ✨"],
   };
   const entry = decisions[decision];
   if (!entry) return jsonRes({ ok: false, reply_ar: "قرار المراجعة غير معروف." }, 400);
@@ -1367,25 +1369,29 @@ const patchDocFields = (env, idToken, col, id, fields, parser, label) => {
   const mask = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
   return fsDocRequest(`${fsBaseUrl(env)}/${col}/${encodeURIComponent(id)}?${mask}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` }, body: JSON.stringify({ fields: encodeFields(fields) }) }, label, parser);
 };
+const CARD_THEMES = new Set(["standard", "nile_nature", "golden_sunset", "aurora_cyber", "ocean_breeze", "emerald_royal", "royal_obsidian", "rose_garden"]);
+const normalizeCardTheme = (v) => { const k = normalizeSlug(v); return CARD_THEMES.has(k) ? k : "standard"; };
 function parseServiceDoc(doc) {
   if (!doc?.fields) return null;
   const fullName = String(doc.name || ""), d = Object.fromEntries(Object.entries(doc.fields).map(([k, v]) => [k, parseFirestoreValue(v)]));
   const lat = toCoord(d.lat, -90, 90), lng = toCoord(d.lng, -180, 180), okCoords = lat !== null && lng !== null && !(lat === 0 && lng === 0);
   const products = (Array.isArray(d.products) ? d.products : []).filter((p) => p && typeof p === "object" && String(p.name || "").trim()).map((p) => ({ name: String(p.name).trim(), price: toFinite(p.price), unit: String(p.unit || "").trim(), available: typeof p.available === "boolean" ? p.available : true }));
+  const extraObj = d.extra && typeof d.extra === "object" && !Array.isArray(d.extra) ? d.extra : {};
+  const cardTheme = normalizeCardTheme(d.cardTheme || d.card_theme || extraObj.cardTheme || extraObj.card_theme || "standard");
   return {
     id: fullName.includes("/") ? fullName.split("/").pop() : `fs_${Math.random().toString(36).slice(2, 9)}`,
     name: String(d.name || "").trim(), category: normalizeSlug(d.category) || "all", phone: String(d.phone || "").trim(), whatsapp: String(d.whatsapp || "").trim(),
     address: String(d.address || "").trim(), hours: String(d.hours || "").trim(), description: String(d.description || "").trim(),
     logoUrl: sanitizeHttps(d.logoUrl || ""), coverUrl: sanitizeHttps(d.coverUrl || ""), isOpen: typeof d.isOpen === "boolean" ? d.isOpen : null,
     hasDelivery: typeof d.hasDelivery === "boolean" ? d.hasDelivery : null, lat: okCoords ? lat : null, lng: okCoords ? lng : null, rating: 0, ratingCount: 0, keywords: parseStringList(d.keywords, 30, 40), products,
-    extra: d.extra && typeof d.extra === "object" && !Array.isArray(d.extra) ? d.extra : {},
+    extra: extraObj, cardTheme,
     ownerUid: String(d.ownerUid || "").trim(), ownerName: String(d.ownerName || "").trim(), ownerEmail: String(d.ownerEmail || "").trim(),
     status: String(d.status || "approved").trim(), verified: d.verified === true, verifiedAt: d.verifiedAt || null, verifiedBy: String(d.verifiedBy || "").trim(), reviewedBy: String(d.reviewedBy || "").trim(), reviewedByEmail: String(d.reviewedByEmail || "").trim(), reviewedByName: String(d.reviewedByName || "").trim(),
     rejectReason: String(d.rejectReason || "").trim(), createdAt: d.createdAt || null, updatedAt: d.updatedAt || null,
     mapsUrl: okCoords ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : "", source: "firestore",
   };
 }
-const toPublicPlace = (i) => ({ id: i.id, name: i.name, category: i.category, phone: i.phone, whatsapp: i.whatsapp, address: i.address, hours: i.hours, description: i.description, logoUrl: i.logoUrl, coverUrl: i.coverUrl, isOpen: i.isOpen, hasDelivery: i.hasDelivery, lat: i.lat, lng: i.lng, rating: i.rating, ratingCount: i.ratingCount, keywords: i.keywords, products: i.products, matchedProducts: i.matchedProducts || i.products.slice(0, 12), extra: i.extra || {}, verified: i.verified, status: i.status, mapsUrl: i.mapsUrl, source: i.source });
+const toPublicPlace = (i) => ({ id: i.id, name: i.name, category: i.category, phone: i.phone, whatsapp: i.whatsapp, address: i.address, hours: i.hours, description: i.description, logoUrl: i.logoUrl, coverUrl: i.coverUrl, isOpen: i.isOpen, hasDelivery: i.hasDelivery, lat: i.lat, lng: i.lng, rating: i.rating, ratingCount: i.ratingCount, keywords: i.keywords, products: i.products, matchedProducts: i.matchedProducts || i.products.slice(0, 12), extra: i.extra || {}, cardTheme: i.cardTheme || "standard", verified: i.verified, status: i.status, mapsUrl: i.mapsUrl, source: i.source });
 const toOwnerPlace = (i) => ({ ...toPublicPlace(i), ownerUid: i.ownerUid, ownerName: i.ownerName, ownerEmail: i.ownerEmail, verifiedAt: i.verifiedAt, rejectReason: i.rejectReason, createdAt: i.createdAt, updatedAt: i.updatedAt });
 const toAdminPlace = (i) => ({ ...toOwnerPlace(i), verifiedBy: i.verifiedBy, reviewedBy: i.reviewedBy || "", reviewedByEmail: i.reviewedByEmail || "", reviewedByName: i.reviewedByName || "" });
 function buildEditablePatch(body, cfg) {

@@ -116,6 +116,7 @@ public final class ShabramantModelsAndUtils {
         public final String source;
         public final double rating;
         public final String mapsUrl;
+        public final String cardTheme;
 
         public ServiceItem(String id, String ownerUid, String name, String category,
                            String phone, String whatsapp, String address, String description,
@@ -123,6 +124,17 @@ public final class ShabramantModelsAndUtils {
                            Boolean isOpen, boolean verified, String status, String rejectionReason,
                            String logoUrl, String coverUrl, LatLng position, String source,
                            double rating, String mapsUrl) {
+            this(id, ownerUid, name, category, phone, whatsapp, address, description,
+                    workingHours, products, delivery, isOpen, verified, status, rejectionReason,
+                    logoUrl, coverUrl, position, source, rating, mapsUrl, ShabramantCardThemes.THEME_STANDARD);
+        }
+
+        public ServiceItem(String id, String ownerUid, String name, String category,
+                           String phone, String whatsapp, String address, String description,
+                           String workingHours, List<ProductEntry> products, boolean delivery,
+                           Boolean isOpen, boolean verified, String status, String rejectionReason,
+                           String logoUrl, String coverUrl, LatLng position, String source,
+                           double rating, String mapsUrl, String cardTheme) {
             this.id = id == null ? "" : id;
             this.ownerUid = ownerUid == null ? "" : ownerUid;
             this.name = name == null ? "" : name;
@@ -144,6 +156,7 @@ public final class ShabramantModelsAndUtils {
             this.source = source == null ? "firestore" : source;
             this.rating = rating;
             this.mapsUrl = mapsUrl == null ? "" : mapsUrl;
+            this.cardTheme = ShabramantCardThemes.normalizeKey(cardTheme);
         }
     }
 
@@ -186,11 +199,20 @@ public final class ShabramantModelsAndUtils {
         Double ratingObj = getDoubleSafe(doc, "rating");
         double rating = (ratingObj != null && isFiniteCompat(ratingObj)) ? ratingObj : 0.0;
         String mapsUrl = firstNonEmpty(doc.getString("mapsUrl"), doc.getString("maps_url"));
+        String extraTheme = "";
+        Object extraRaw = doc.get("extra");
+        if (extraRaw instanceof Map) {
+            Object t = ((Map<?, ?>) extraRaw).get("cardTheme");
+            if (t == null) t = ((Map<?, ?>) extraRaw).get("card_theme");
+            if (t != null) extraTheme = String.valueOf(t);
+        }
+        String cardTheme = ShabramantCardThemes.normalizeKey(firstNonEmpty(
+                doc.getString("cardTheme"), doc.getString("card_theme"), extraTheme));
 
         return new ServiceItem(
                 doc.getId(), ownerUid, name.trim(), cat, phone, whatsapp, address,
                 description, workingHours, products, delivery, isOpen, verified,
-                status, rejectionReason, logoUrl, coverUrl, pos, "firestore", rating, mapsUrl);
+                status, rejectionReason, logoUrl, coverUrl, pos, "firestore", rating, mapsUrl, cardTheme);
     }
 
     public static List<ServiceItem> parsePlacesArray(JSONArray arr) {
@@ -226,6 +248,12 @@ public final class ShabramantModelsAndUtils {
             String coverUrl = firstNonEmpty(optCleanString(obj, "coverUrl"), optCleanString(obj, "cover_url"));
             String source = firstNonEmpty(optCleanString(obj, "source"), "firestore");
             String mapsUrl = firstNonEmpty(optCleanString(obj, "mapsUrl"), optCleanString(obj, "maps_url"));
+            JSONObject extraObj = obj.optJSONObject("extra");
+            String extraTheme = extraObj != null
+                    ? firstNonEmpty(optCleanString(extraObj, "cardTheme"), optCleanString(extraObj, "card_theme"))
+                    : "";
+            String cardTheme = ShabramantCardThemes.normalizeKey(firstNonEmpty(
+                    optCleanString(obj, "cardTheme"), optCleanString(obj, "card_theme"), extraTheme));
             Boolean isOpen = obj.isNull("isOpen") ? null : obj.optBoolean("isOpen");
             double rating = obj.optDouble("rating", 0.0);
             if (!isFiniteCompat(rating)) rating = 0.0;
@@ -241,7 +269,7 @@ public final class ShabramantModelsAndUtils {
 
             out.add(new ServiceItem(id, ownerUid, name, category, phone, whatsapp, address,
                     description, workingHours, products, delivery, isOpen, verified, status,
-                    rejectionReason, logoUrl, coverUrl, pos, source, rating, mapsUrl));
+                    rejectionReason, logoUrl, coverUrl, pos, source, rating, mapsUrl, cardTheme));
         }
         return out;
     }

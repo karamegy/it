@@ -2041,11 +2041,17 @@ public class ShabramantOwnerAdminHelper {
 
         String q = adminBizSearch.toLowerCase(Locale.ROOT);
         List<ServiceItem> filtered = new ArrayList<>();
+        int verifiedCount = 0;
+        int vipCount = 0;
         for (ServiceItem item : cachedAdminBusinesses) {
             if (!q.isEmpty()) {
                 String hay = (item.name + " " + item.phone + " " + item.address + " "
                         + callbacks.getCategoryLabel(item.category)).toLowerCase(Locale.ROOT);
                 if (!hay.contains(q)) continue;
+            }
+            if (item.verified) verifiedCount++;
+            if (ShabramantCardThemes.getTheme(ShabramantCardThemes.resolveTheme(activity, item.id, item.cardTheme)).isCustom()) {
+                vipCount++;
             }
             filtered.add(item);
         }
@@ -2057,24 +2063,148 @@ public class ShabramantOwnerAdminHelper {
             return;
         }
 
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+
+        // شريط ملخص تنفيذي سريع
+        LinearLayout kpiBar = new LinearLayout(activity);
+        kpiBar.setOrientation(LinearLayout.HORIZONTAL);
+        kpiBar.setGravity(Gravity.CENTER_VERTICAL);
+        kpiBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable kpiBg = new GradientDrawable();
+        kpiBg.setColor(Color.parseColor(night ? "#151D2B" : "#F1F5F9"));
+        kpiBg.setCornerRadius(dp(14));
+        kpiBg.setStroke(dp(1), Color.parseColor(night ? "#263244" : "#E2E8F0"));
+        kpiBar.setBackground(kpiBg);
+        LinearLayout.LayoutParams kpiLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        kpiLp.setMargins(0, 0, 0, dp(10));
+        kpiBar.setLayoutParams(kpiLp);
+
+        TextView tvKpi = new TextView(activity);
+        tvKpi.setText("النتائج: " + filtered.size()
+                + "  •  موثّق ✓: " + verifiedCount
+                + "  •  كروت VIP 👑: " + vipCount);
+        tvKpi.setTextSize(12f);
+        tvKpi.setTypeface(null, Typeface.BOLD);
+        tvKpi.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        kpiBar.addView(tvKpi);
+        box.addView(kpiBar);
+
         boolean canDelete = callbacks.isSuperAdmin() || callbacks.hasAdminPermission("delete");
         for (ServiceItem item : filtered) {
+            final String resolvedThemeKey = ShabramantCardThemes.resolveTheme(activity, item.id, item.cardTheme);
+            final ShabramantCardThemes.ThemeSpec vipTheme = ShabramantCardThemes.getTheme(resolvedThemeKey);
+            final boolean isVip = vipTheme.isCustom();
+
             MaterialCardView card = new MaterialCardView(activity);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, 0, dp(10));
+            lp.setMargins(0, 0, 0, dp(12));
             card.setLayoutParams(lp);
-            card.setRadius(dp(16));
-            card.setCardElevation(dp(1));
+            card.setRadius(dp(20));
+            card.setCardElevation(dp(isVip ? 3 : 1));
             ShabramantModelsAndUtils.applyCardTheme(activity, card);
+            if (isVip) {
+                card.setStrokeWidth(dp(2));
+                card.setStrokeColor(vipTheme.strokeColor);
+            } else if ("pending".equals(item.status)) {
+                card.setStrokeWidth(dp(1));
+                card.setStrokeColor(Color.parseColor("#F59E0B"));
+            }
 
             LinearLayout inner = new LinearLayout(activity);
             inner.setOrientation(LinearLayout.VERTICAL);
             inner.setPadding(dp(14), dp(12), dp(14), dp(12));
 
-            // صف الشارات
+            // شريط معاينة مصغّر لمظهر VIP عند تفعيله على النشاط
+            if (isVip) {
+                LinearLayout vipStrip = new LinearLayout(activity);
+                vipStrip.setOrientation(LinearLayout.HORIZONTAL);
+                vipStrip.setGravity(Gravity.CENTER_VERTICAL);
+                vipStrip.setPadding(dp(10), dp(7), dp(10), dp(7));
+                vipStrip.setBackground(ShabramantCardThemes.createScenicBackdrop(activity, vipTheme.key, 12f));
+                LinearLayout.LayoutParams vsLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                vsLp.setMargins(0, 0, 0, dp(10));
+                vipStrip.setLayoutParams(vsLp);
+
+                TextView tvVipTag = new TextView(activity);
+                tvVipTag.setText(vipTheme.badgeLabel + " • " + vipTheme.titleAr);
+                tvVipTag.setTextSize(11.5f);
+                tvVipTag.setTypeface(null, Typeface.BOLD);
+                tvVipTag.setTextColor(Color.WHITE);
+                tvVipTag.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                vipStrip.addView(tvVipTag);
+
+                TextView tvChangeVip = new TextView(activity);
+                tvChangeVip.setText("تغيير 🎨");
+                tvChangeVip.setTextSize(11f);
+                tvChangeVip.setTypeface(null, Typeface.BOLD);
+                tvChangeVip.setTextColor(vipTheme.accentColor);
+                vipStrip.addView(tvChangeVip);
+
+                vipStrip.setOnClickListener(v -> ShabramantCardThemes.showAdminThemePickerDialog(
+                        activity, item.name, callbacks.getCategoryLabel(item.category), resolvedThemeKey,
+                        picked -> sendAdminThemeUpdate(item, picked)));
+                inner.addView(vipStrip);
+            }
+
+            // صف الهوية التنفيذي: الشعار + الاسم + الشارات
+            LinearLayout headRow = new LinearLayout(activity);
+            headRow.setOrientation(LinearLayout.HORIZONTAL);
+            headRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            MaterialCardView logoWrap = new MaterialCardView(activity);
+            LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            logoLp.setMarginEnd(dp(11));
+            logoWrap.setLayoutParams(logoLp);
+            logoWrap.setRadius(dp(14));
+            logoWrap.setCardElevation(0f);
+            logoWrap.setCardBackgroundColor(Color.parseColor(night ? "#1E293B" : "#E1F5EE"));
+            if (isVip) {
+                logoWrap.setStrokeWidth(dp(2));
+                logoWrap.setStrokeColor(vipTheme.strokeColor);
+            }
+            if (!item.logoUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                ImageView ivLogo = new ImageView(activity);
+                ivLogo.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                ivLogo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                logoWrap.addView(ivLogo);
+                Glide.with(activity).load(item.logoUrl).centerCrop().into(ivLogo);
+                logoWrap.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                        activity, item.name, callbacks.getCategoryLabel(item.category),
+                        isVip ? vipTheme.badgeLabel : ShabramantModelsAndUtils.statusLabelAr(item.status),
+                        item.logoUrl, false, null, null));
+            } else {
+                TextView tvInit = new TextView(activity);
+                tvInit.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                tvInit.setGravity(Gravity.CENTER);
+                tvInit.setText(item.name.isEmpty() ? "ش" : item.name.substring(0, 1));
+                tvInit.setTypeface(null, Typeface.BOLD);
+                tvInit.setTextSize(18f);
+                tvInit.setTextColor(Color.parseColor(night ? "#6EE7B7" : "#0F6E56"));
+                logoWrap.addView(tvInit);
+            }
+            headRow.addView(logoWrap);
+
+            LinearLayout titleBox = new LinearLayout(activity);
+            titleBox.setOrientation(LinearLayout.VERTICAL);
+            titleBox.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvTitle = new TextView(activity);
+            tvTitle.setText(item.name);
+            tvTitle.setTypeface(null, Typeface.BOLD);
+            tvTitle.setTextSize(15.5f);
+            tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+            titleBox.addView(tvTitle);
+
+            HorizontalScrollView badgesScroll = new HorizontalScrollView(activity);
+            badgesScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout badges = new LinearLayout(activity);
             badges.setOrientation(LinearLayout.HORIZONTAL);
+            badges.setPadding(0, dp(4), 0, 0);
             if ("approved".equals(item.status)) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "معتمد", "#E1F5EE", "#0F6E56"));
             } else if ("pending".equals(item.status)) {
@@ -2093,32 +2223,27 @@ public class ShabramantOwnerAdminHelper {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(
                         activity, item.products.size() + " منتج", "#EDE9FE", "#5B21B6"));
             }
-            inner.addView(badges);
-
-            TextView tvTitle = new TextView(activity);
-            tvTitle.setPadding(0, dp(6), 0, 0);
-            tvTitle.setText(item.name);
-            tvTitle.setTypeface(null, Typeface.BOLD);
-            tvTitle.setTextSize(15.5f);
-            tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-            inner.addView(tvTitle);
+            badgesScroll.addView(badges);
+            titleBox.addView(badgesScroll);
+            headRow.addView(titleBox);
+            inner.addView(headRow);
 
             StringBuilder info = new StringBuilder();
-            if (!item.phone.isEmpty()) info.append("هاتف: ").append(item.phone);
+            if (!item.phone.isEmpty()) info.append("📞 ").append(item.phone);
             if (!item.address.isEmpty()) {
-                if (info.length() > 0) info.append("\n");
-                info.append(item.address);
+                if (info.length() > 0) info.append("  •  ");
+                info.append("📍 ").append(item.address);
             }
             String reviewedBy = cachedReviewedByMap.get(item.id);
             if (reviewedBy != null && !reviewedBy.isEmpty()) {
                 if (info.length() > 0) info.append("\n");
-                info.append("آخر مراجعة بواسطة: ").append(reviewedBy);
+                info.append("آخر مراجعة: ").append(reviewedBy);
             }
             if (info.length() > 0) {
                 TextView tvInfo = new TextView(activity);
-                tvInfo.setPadding(0, dp(3), 0, 0);
+                tvInfo.setPadding(0, dp(7), 0, 0);
                 tvInfo.setText(info.toString());
-                tvInfo.setTextSize(12.5f);
+                tvInfo.setTextSize(12.2f);
                 tvInfo.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
                 inner.addView(tvInfo);
             }
@@ -2137,6 +2262,17 @@ public class ShabramantOwnerAdminHelper {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(0, dp(10), 0, 0);
+
+            // زر ترقية وتخصيص مظهر الكارت VIP (مناظر طبيعية / مستقبلية / ملكية)
+            MaterialButton bTheme = ShabramantModelsAndUtils.createActionButton(
+                    activity,
+                    isVip ? "🎨 ثيم VIP" : "🎨 ترقية VIP",
+                    isVip ? "#7C3AED" : "#F59E0B",
+                    isVip ? "#FFFFFF" : "#111827");
+            bTheme.setOnClickListener(v -> ShabramantCardThemes.showAdminThemePickerDialog(
+                    activity, item.name, callbacks.getCategoryLabel(item.category), resolvedThemeKey,
+                    picked -> sendAdminThemeUpdate(item, picked)));
+            row.addView(bTheme);
 
             if (!"approved".equals(item.status)) {
                 MaterialButton bApprove = ShabramantModelsAndUtils.createActionButton(activity, "اعتماد ونشر", "#E1F5EE", "#0F6E56");
@@ -2217,6 +2353,38 @@ public class ShabramantOwnerAdminHelper {
             card.addView(inner);
             box.addView(card);
         }
+    }
+
+    private void sendAdminThemeUpdate(@NonNull ServiceItem item, @NonNull ShabramantCardThemes.ThemeSpec theme) {
+        ShabramantCardThemes.saveOptimisticOverride(activity, item.id, theme.key);
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("action", "admin_review_business");
+            payload.put("service_id", item.id);
+            payload.put("decision", "set_theme");
+            payload.put("card_theme", theme.key);
+        } catch (JSONException e) {
+            return;
+        }
+        callbacks.sendBackendRequest(payload, true, new BackendCallback() {
+            @Override
+            public void onSuccess(JSONObject json) {
+                callbacks.captureAdminFlag(json);
+                String msg = json.optString("reply_ar",
+                        theme.isCustom()
+                                ? "تم ترقية كارت «" + item.name + "» إلى: " + theme.titleAr
+                                : "تم إعادة كارت «" + item.name + "» للمظهر القياسي");
+                toast(msg);
+                callbacks.onReloadServices();
+                loadAdminDashboardStats();
+                loadAdminBusinessesTab();
+            }
+
+            @Override
+            public void onError(String message) {
+                toast(message.isEmpty() ? "تعذر حفظ مظهر الكارت VIP" : message);
+            }
+        });
     }
 
     private void promptRejectionReason(ServiceItem item) {
@@ -2382,6 +2550,7 @@ public class ShabramantOwnerAdminHelper {
             return;
         }
 
+        boolean nightRep = ShabramantModelsAndUtils.isNightMode(activity);
         for (JSONObject r : filteredReports) {
             String id = ShabramantModelsAndUtils.optCleanString(r, "id");
             String title = ShabramantModelsAndUtils.firstNonEmpty(
@@ -2394,27 +2563,15 @@ public class ShabramantOwnerAdminHelper {
             String loc = ShabramantModelsAndUtils.firstNonEmpty(
                     ShabramantModelsAndUtils.optCleanString(r, "location"),
                     ShabramantModelsAndUtils.optCleanString(r, "address"));
+            String imgUrl = ShabramantModelsAndUtils.firstNonEmpty(
+                    ShabramantModelsAndUtils.optCleanString(r, "imageUrl"),
+                    ShabramantModelsAndUtils.optCleanString(r, "image_url"));
             String status = ShabramantModelsAndUtils.firstNonEmpty(
                     ShabramantModelsAndUtils.optCleanString(r, "status"), "open");
             String adminNote = ShabramantModelsAndUtils.optCleanString(r, "adminNote");
             boolean active = r.optBoolean("active", true);
             boolean pinned = r.optBoolean("pinned", false);
 
-            MaterialCardView card = new MaterialCardView(activity);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, 0, dp(10));
-            card.setLayoutParams(lp);
-            card.setRadius(dp(16));
-            card.setCardElevation(dp(1));
-            ShabramantModelsAndUtils.applyCardTheme(activity, card);
-
-            LinearLayout inner = new LinearLayout(activity);
-            inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
-
-            LinearLayout badges = new LinearLayout(activity);
-            badges.setOrientation(LinearLayout.HORIZONTAL);
             String stLow = status.toLowerCase(Locale.ROOT);
             String stBg = "resolved".equals(stLow) ? "#DCFCE7"
                     : ("in_progress".equals(stLow) ? "#DBEAFE"
@@ -2422,30 +2579,87 @@ public class ShabramantOwnerAdminHelper {
             String stFg = "resolved".equals(stLow) ? "#166534"
                     : ("in_progress".equals(stLow) ? "#1E40AF"
                     : ("approved".equals(stLow) ? "#0F6E56" : "#92400E"));
+
+            MaterialCardView card = new MaterialCardView(activity);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, dp(12));
+            card.setLayoutParams(lp);
+            card.setRadius(dp(20));
+            card.setCardElevation(dp(1));
+            ShabramantModelsAndUtils.applyCardTheme(activity, card);
+            if (pinned) {
+                card.setStrokeWidth(dp(2));
+                card.setStrokeColor(Color.parseColor("#EF4444"));
+            } else if ("open".equals(stLow) || "pending".equals(stLow)) {
+                card.setStrokeWidth(dp(1));
+                card.setStrokeColor(Color.parseColor("#F59E0B"));
+            }
+
+            LinearLayout inner = new LinearLayout(activity);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+            LinearLayout headRow = new LinearLayout(activity);
+            headRow.setOrientation(LinearLayout.HORIZONTAL);
+            headRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            if (!imgUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                MaterialCardView thumbCard = new MaterialCardView(activity);
+                LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                thLp.setMarginEnd(dp(11));
+                thumbCard.setLayoutParams(thLp);
+                thumbCard.setRadius(dp(14));
+                thumbCard.setCardElevation(0f);
+                thumbCard.setCardBackgroundColor(Color.parseColor(nightRep ? "#1E293B" : "#F1F5F9"));
+                ImageView ivThumb = new ImageView(activity);
+                ivThumb.setLayoutParams(new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+                ivThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumbCard.addView(ivThumb);
+                Glide.with(activity).load(imgUrl).centerCrop().into(ivThumb);
+                thumbCard.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                        activity, title, loc.isEmpty() ? details : loc,
+                        ShabramantDynamicHelper.reportStatusLabelAr(status), imgUrl, false, null, null));
+                headRow.addView(thumbCard);
+            }
+
+            LinearLayout headCol = new LinearLayout(activity);
+            headCol.setOrientation(LinearLayout.VERTICAL);
+            headCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            HorizontalScrollView bSc = new HorizontalScrollView(activity);
+            bSc.setHorizontalScrollBarEnabled(false);
+            LinearLayout badges = new LinearLayout(activity);
+            badges.setOrientation(LinearLayout.HORIZONTAL);
             badges.addView(ShabramantModelsAndUtils.createBadgeView(
                     activity, ShabramantDynamicHelper.reportStatusLabelAr(status), stBg, stFg));
             if (!type.isEmpty()) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, type, "#E5E7EB", "#1F2937"));
             }
             if (pinned) {
-                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "عاجل", "#FEE2E2", "#991B1B"));
+                badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "عاجل 🔴", "#FEE2E2", "#991B1B"));
             }
             if (!active) {
                 badges.addView(ShabramantModelsAndUtils.createBadgeView(activity, "مخفي", "#F1F5F9", "#475569"));
             }
-            inner.addView(badges);
+            bSc.addView(badges);
+            headCol.addView(bSc);
 
             TextView tvTitle = new TextView(activity);
-            tvTitle.setPadding(0, dp(6), 0, 0);
+            tvTitle.setPadding(0, dp(5), 0, 0);
             tvTitle.setText(title);
             tvTitle.setTypeface(null, Typeface.BOLD);
             tvTitle.setTextSize(15f);
             tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-            inner.addView(tvTitle);
+            headCol.addView(tvTitle);
+
+            headRow.addView(headCol);
+            inner.addView(headRow);
 
             if (!details.isEmpty()) {
                 TextView tvBody = new TextView(activity);
-                tvBody.setPadding(0, dp(3), 0, 0);
+                tvBody.setPadding(0, dp(6), 0, 0);
                 tvBody.setText(details);
                 tvBody.setTextSize(12.5f);
                 tvBody.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
@@ -2453,16 +2667,16 @@ public class ShabramantOwnerAdminHelper {
             }
             if (!loc.isEmpty()) {
                 TextView tvLoc = new TextView(activity);
-                tvLoc.setPadding(0, dp(2), 0, 0);
-                tvLoc.setText("المكان: " + loc);
+                tvLoc.setPadding(0, dp(3), 0, 0);
+                tvLoc.setText("📍 " + loc);
                 tvLoc.setTextSize(12f);
                 tvLoc.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
                 inner.addView(tvLoc);
             }
             if (!adminNote.isEmpty()) {
                 TextView tvNote = new TextView(activity);
-                tvNote.setPadding(0, dp(2), 0, 0);
-                tvNote.setText("رد الإدارة: " + adminNote);
+                tvNote.setPadding(0, dp(3), 0, 0);
+                tvNote.setText("💬 رد الإدارة: " + adminNote);
                 tvNote.setTextSize(12f);
                 tvNote.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
                 inner.addView(tvNote);
@@ -2772,36 +2986,87 @@ public class ShabramantOwnerAdminHelper {
 
     private MaterialCardView createAdminHubCard(String title, String subtitle, String btnText,
                                                 String btnBgHex, String btnTextHex, Runnable onClick) {
+        boolean night = ShabramantModelsAndUtils.isNightMode(activity);
         MaterialCardView card = new MaterialCardView(activity);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(10));
+        lp.setMargins(0, 0, 0, dp(12));
         card.setLayoutParams(lp);
-        card.setRadius(dp(16));
+        card.setRadius(dp(20));
         card.setCardElevation(dp(1));
         ShabramantModelsAndUtils.applyCardTheme(activity, card);
 
         LinearLayout inner = new LinearLayout(activity);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+        inner.setPadding(dp(14), dp(13), dp(14), dp(13));
+
+        LinearLayout topRow = new LinearLayout(activity);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        // أيقونة تنفيذية ملونة حسب طبيعة البطاقة
+        String iconGlyph = "⚙️";
+        if (title.contains("إعلان")) iconGlyph = "📢";
+        else if (title.contains("بورصة") || title.contains("أسعار")) iconGlyph = "📈";
+        else if (title.contains("تنبيه")) iconGlyph = "🚨";
+        else if (title.contains("دم")) iconGlyph = "🩸";
+        else if (title.contains("طوارئ")) iconGlyph = "☎️";
+        else if (title.contains("بلاغ")) iconGlyph = "🛠️";
+        else if (title.contains("خدم")) iconGlyph = "🏪";
+        else if (title.contains("مجتمع")) iconGlyph = "👥";
+
+        TextView tvIcon = new TextView(activity);
+        tvIcon.setText(iconGlyph);
+        tvIcon.setTextSize(19f);
+        tvIcon.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        icLp.setMarginEnd(dp(12));
+        tvIcon.setLayoutParams(icLp);
+        GradientDrawable icBg = new GradientDrawable();
+        int tintColor = Color.parseColor(btnBgHex);
+        icBg.setColor(night ? Color.parseColor("#1E293B") : tintColor);
+        icBg.setCornerRadius(dp(14));
+        icBg.setStroke(dp(1), Color.parseColor(night ? "#334155" : "#18000000"));
+        tvIcon.setBackground(icBg);
+        topRow.addView(tvIcon);
+
+        LinearLayout textCol = new LinearLayout(activity);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView tvTitle = new TextView(activity);
         tvTitle.setText(title);
         tvTitle.setTextSize(15f);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-        inner.addView(tvTitle);
+        textCol.addView(tvTitle);
 
         TextView tvSub = new TextView(activity);
-        tvSub.setPadding(0, dp(4), 0, dp(10));
+        tvSub.setPadding(0, dp(3), 0, 0);
         tvSub.setText(subtitle);
-        tvSub.setTextSize(12.5f);
+        tvSub.setTextSize(12.2f);
         tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
-        inner.addView(tvSub);
+        textCol.addView(tvSub);
 
-        MaterialButton btn = ShabramantModelsAndUtils.createActionButton(activity, btnText, btnBgHex, btnTextHex);
+        topRow.addView(textCol);
+
+        TextView tvArrow = new TextView(activity);
+        tvArrow.setText("❮");
+        tvArrow.setTextSize(16f);
+        tvArrow.setTypeface(null, Typeface.BOLD);
+        tvArrow.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvArrow.setPadding(dp(6), 0, 0, 0);
+        topRow.addView(tvArrow);
+
+        inner.addView(topRow);
+
+        LinearLayout btnRow = new LinearLayout(activity);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(10), 0, 0);
+        MaterialButton btn = ShabramantModelsAndUtils.createActionButton(activity, btnText + " ❮", btnBgHex, btnTextHex);
         btn.setOnClickListener(v -> onClick.run());
-        inner.addView(btn);
+        btnRow.addView(btn);
+        inner.addView(btnRow);
 
         card.addView(inner);
         card.setOnClickListener(v -> onClick.run());
@@ -3188,19 +3453,25 @@ public class ShabramantOwnerAdminHelper {
             MaterialCardView card = new MaterialCardView(activity);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, 0, dp(10));
+            lp.setMargins(0, 0, 0, dp(12));
             card.setLayoutParams(lp);
-            card.setRadius(dp(16));
+            card.setRadius(dp(20));
             card.setCardElevation(dp(1));
             ShabramantModelsAndUtils.applyCardTheme(activity, card);
             if (hasVerReq) {
                 card.setStrokeWidth(dp(2));
                 card.setStrokeColor(Color.parseColor("#F59E0B"));
+            } else if (isBlocked) {
+                card.setStrokeWidth(dp(1));
+                card.setStrokeColor(Color.parseColor("#EF4444"));
+            } else if (u.isSuperAdmin) {
+                card.setStrokeWidth(dp(1));
+                card.setStrokeColor(Color.parseColor("#10B981"));
             }
 
             LinearLayout inner = new LinearLayout(activity);
             inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setPadding(dp(14), dp(12), dp(14), dp(12));
+            inner.setPadding(dp(14), dp(13), dp(14), dp(13));
 
             // صف الصورة + الاسم والإيميل + الشارة
             LinearLayout topRow = new LinearLayout(activity);
@@ -3208,12 +3479,16 @@ public class ShabramantOwnerAdminHelper {
             topRow.setGravity(Gravity.CENTER_VERTICAL);
 
             MaterialCardView avatarWrap = new MaterialCardView(activity);
-            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-            avLp.setMarginEnd(dp(10));
+            LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(46), dp(46));
+            avLp.setMarginEnd(dp(11));
             avatarWrap.setLayoutParams(avLp);
-            avatarWrap.setRadius(dp(21));
+            avatarWrap.setRadius(dp(23));
             avatarWrap.setCardElevation(0f);
             avatarWrap.setCardBackgroundColor(Color.parseColor(night ? "#1E3A5F" : "#D3E3FD"));
+            if (isVerAny) {
+                avatarWrap.setStrokeWidth(dp(2));
+                avatarWrap.setStrokeColor(Color.parseColor(u.isSuperAdmin ? "#10B981" : "#3B82F6"));
+            }
 
             if (!u.photoUrl.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
                 ImageView iv = new ImageView(activity);
@@ -3222,6 +3497,10 @@ public class ShabramantOwnerAdminHelper {
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 avatarWrap.addView(iv);
                 Glide.with(activity).load(u.photoUrl).circleCrop().into(iv);
+                avatarWrap.setOnClickListener(v -> ShabramantLuxuryMediaUi.showCinematicPhotoViewer(
+                        activity, u.displayName, u.email,
+                        u.isSuperAdmin ? "مدير عام ★" : (isVerAny ? "حساب موثّق ✓" : null),
+                        u.photoUrl, false, null, null));
             } else {
                 TextView tvInit = new TextView(activity);
                 tvInit.setLayoutParams(new LinearLayout.LayoutParams(
@@ -3230,7 +3509,7 @@ public class ShabramantOwnerAdminHelper {
                 String initial = u.displayName.isEmpty() ? "U" : u.displayName.substring(0, 1).toUpperCase(Locale.ROOT);
                 tvInit.setText(initial);
                 tvInit.setTypeface(null, Typeface.BOLD);
-                tvInit.setTextSize(16f);
+                tvInit.setTextSize(17f);
                 tvInit.setTextColor(Color.parseColor(night ? "#8AB4F8" : "#1A73E8"));
                 avatarWrap.addView(tvInit);
             }
