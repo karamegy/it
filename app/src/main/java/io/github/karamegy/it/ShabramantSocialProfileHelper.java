@@ -11,6 +11,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -24,8 +25,14 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.widget.ImageViewCompat;
+import androidx.core.widget.NestedScrollView;
 
 import com.bumptech.glide.Glide;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -989,15 +996,126 @@ public final class ShabramantSocialProfileHelper {
     }
 
     private void showPostCommentsDialog(JSONObject p, Runnable onUpdated) {
-        ScrollView sv = new ScrollView(activity);
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(10), dp(16), dp(8));
-        sv.addView(box);
+        if (!isAlive()) return;
+        final boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        final int sheetBg = night ? Color.parseColor("#141922") : Color.parseColor("#FFFFFF");
+        final int dividerColor = night ? Color.parseColor("#232B3A") : Color.parseColor("#E2E8F0");
+        final int bubbleBg = night ? Color.parseColor("#1C2330") : Color.parseColor("#F4F6FA");
+        final int bubbleStroke = night ? Color.parseColor("#2A3548") : Color.parseColor("#E2E8F0");
+        final int composerBarBg = night ? Color.parseColor("#10151E") : Color.parseColor("#F8FAFC");
+        final int inputBg = night ? Color.parseColor("#1C2330") : Color.parseColor("#FFFFFF");
+        final int inputStroke = night ? Color.parseColor("#2D3A4F") : Color.parseColor("#CBD5E1");
+        final int avatarCircleBg = night ? Color.parseColor("#134E4A") : Color.parseColor("#CCFBF1");
+        final int avatarLetterColor = night ? Color.parseColor("#5EEAD4") : Color.parseColor("#0F766E");
+        final int delBgColor = night ? Color.parseColor("#3F1D24") : Color.parseColor("#FEE2E2");
+        final int delTextColor = night ? Color.parseColor("#FCA5A5") : Color.parseColor("#B91C1C");
+
+        BottomSheetDialog sheet = new BottomSheetDialog(activity);
+        if (sheet.getWindow() != null) {
+            sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+
+        LinearLayout outer = new LinearLayout(activity);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        GradientDrawable topBg = new GradientDrawable();
+        topBg.setColor(sheetBg);
+        float radius = dp(22);
+        topBg.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        outer.setBackground(topBg);
+
+        // مقبض السحب العلوي
+        View handle = new View(activity);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.topMargin = dp(10);
+        hLp.bottomMargin = dp(8);
+        handle.setLayoutParams(hLp);
+        GradientDrawable hBg = new GradientDrawable();
+        hBg.setColor(night ? Color.parseColor("#334155") : Color.parseColor("#CBD5E1"));
+        hBg.setCornerRadius(dp(4));
+        handle.setBackground(hBg);
+        outer.addView(handle);
+
+        // رأس القائمة المطابق لتصميم قوائم شبرامنت لايف
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(4), dp(16), dp(12));
+
+        MaterialCardView iconBox = new MaterialCardView(activity);
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        ibLp.setMarginEnd(dp(12));
+        iconBox.setLayoutParams(ibLp);
+        iconBox.setRadius(dp(12));
+        iconBox.setCardElevation(0f);
+        iconBox.setCardBackgroundColor(Color.parseColor("#0D9488"));
+        ImageView ivIcon = new ImageView(activity);
+        ivIcon.setLayoutParams(new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        ivIcon.setImageResource(R.drawable.ic_public_group);
+        ImageViewCompat.setImageTintList(ivIcon, ColorStateList.valueOf(Color.WHITE));
+        iconBox.addView(ivIcon);
+        header.addView(iconBox);
+
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        String ownerName = p.optString("ownerName", "جار شبرامنت").trim();
+        if (ownerName.isEmpty()) ownerName = "جار شبرامنت";
+        TextView tvTitle = new TextView(activity);
+        tvTitle.setText("التعليقات على منشور " + ownerName);
+        tvTitle.setTextSize(15.5f);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        tvTitle.setMaxLines(1);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        titleCol.addView(tvTitle);
+
+        TextView tvSub = new TextView(activity);
+        tvSub.setTextSize(12f);
+        tvSub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        titleCol.addView(tvSub);
+        header.addView(titleCol);
+
+        TextView tvClose = new TextView(activity);
+        tvClose.setText("✕");
+        tvClose.setTextSize(16f);
+        tvClose.setTypeface(null, Typeface.BOLD);
+        tvClose.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        tvClose.setPadding(dp(12), dp(6), dp(8), dp(6));
+        tvClose.setOnClickListener(v -> sheet.dismiss());
+        header.addView(tvClose);
+        outer.addView(header);
+
+        // خط فاصل أنيق تحت الهيدر
+        View topDiv = new View(activity);
+        topDiv.setBackgroundColor(dividerColor);
+        outer.addView(topDiv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+
+        // حاوية قائمة التعليقات القابلة للتمرير بسلاسة مع التكيّف الذكي مع ارتفاع لوحة المفاتيح
+        final int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+        final int defaultMaxListHeight = (int) (screenH * 0.54f);
+        final int[] dynamicMaxListHeight = {defaultMaxListHeight};
+        NestedScrollView scroll = new NestedScrollView(activity) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int cap = dynamicMaxListHeight[0];
+                int parentMax = MeasureSpec.getSize(heightMeasureSpec);
+                int maxH = (parentMax > 0) ? Math.min(cap, parentMax) : cap;
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setFillViewport(true);
+        scroll.setMinimumHeight(dp(170));
 
         LinearLayout listBox = new LinearLayout(activity);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        box.addView(listBox);
+        listBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        scroll.addView(listBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        outer.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         final boolean isAdmin = callbacks.isAdmin();
         final String myUid = ShabramantCommunityCoreHelper.currentUid();
@@ -1006,43 +1124,139 @@ public final class ShabramantSocialProfileHelper {
         renderComments[0] = () -> {
             listBox.removeAllViews();
             JSONArray arr = p.optJSONArray("comments");
+            int cnt = arr == null ? 0 : arr.length();
+            if (cnt == 0) {
+                tvSub.setText("لا توجد تعليقات بعد • كن أول من يعلّق");
+            } else if (cnt == 1) {
+                tvSub.setText("تعليق واحد • الجروب العام لأهالي شبرامنت");
+            } else if (cnt == 2) {
+                tvSub.setText("تعليقان • الجروب العام لأهالي شبرامنت");
+            } else {
+                tvSub.setText(cnt + " تعليقات • الجروب العام لأهالي شبرامنت");
+            }
+
             if (arr == null || arr.length() == 0) {
-                ShabramantCommunityCoreHelper.addEmptyState(activity, listBox, "لا توجد تعليقات بعد — اكتب أول تعليق!");
+                LinearLayout emptyBox = new LinearLayout(activity);
+                emptyBox.setOrientation(LinearLayout.VERTICAL);
+                emptyBox.setGravity(Gravity.CENTER);
+                emptyBox.setPadding(dp(16), dp(30), dp(16), dp(30));
+
+                TextView tvEmoji = new TextView(activity);
+                tvEmoji.setText("💬");
+                tvEmoji.setTextSize(24f);
+                tvEmoji.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+                emLp.bottomMargin = dp(10);
+                tvEmoji.setLayoutParams(emLp);
+                GradientDrawable emBg = new GradientDrawable();
+                emBg.setShape(GradientDrawable.OVAL);
+                emBg.setColor(night ? Color.parseColor("#1E293B") : Color.parseColor("#F0FDFA"));
+                tvEmoji.setBackground(emBg);
+                emptyBox.addView(tvEmoji);
+
+                TextView tvEmptyTitle = new TextView(activity);
+                tvEmptyTitle.setText("لا توجد تعليقات بعد");
+                tvEmptyTitle.setTextSize(15f);
+                tvEmptyTitle.setTypeface(null, Typeface.BOLD);
+                tvEmptyTitle.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+                tvEmptyTitle.setGravity(Gravity.CENTER);
+                emptyBox.addView(tvEmptyTitle);
+
+                TextView tvEmptySub = new TextView(activity);
+                tvEmptySub.setText("شارك رأيك واكتب أول تعليق على هذا المنشور");
+                tvEmptySub.setTextSize(12.5f);
+                tvEmptySub.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                tvEmptySub.setGravity(Gravity.CENTER);
+                tvEmptySub.setPadding(0, dp(4), 0, 0);
+                emptyBox.addView(tvEmptySub);
+
+                listBox.addView(emptyBox);
                 return;
             }
+
             for (int i = 0; i < arr.length(); i++) {
                 final int idx = i;
                 JSONObject c = arr.optJSONObject(i);
                 if (c == null) continue;
                 String cUid = c.optString("uid");
                 boolean canDelCmt = isAdmin || (!myUid.isEmpty() && myUid.equals(cUid));
+                String cAuthor = c.optString("authorName", "جار شبرامنت").trim();
+                if (cAuthor.isEmpty()) cAuthor = "جار شبرامنت";
+                String initial = new String(Character.toChars(cAuthor.codePointAt(0)));
 
-                MaterialCardView cc = ShabramantCommunityCoreHelper.createItemCard(activity);
-                LinearLayout col = new LinearLayout(activity);
-                col.setOrientation(LinearLayout.VERTICAL);
-                col.setPadding(dp(10), dp(8), dp(10), dp(8));
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.TOP);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(10);
+                row.setLayoutParams(rLp);
+
+                // صورة حرف دائرية لصاحب التعليق
+                TextView tvAvatar = new TextView(activity);
+                tvAvatar.setText(initial);
+                tvAvatar.setTextSize(14f);
+                tvAvatar.setTypeface(null, Typeface.BOLD);
+                tvAvatar.setTextColor(avatarLetterColor);
+                tvAvatar.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+                avLp.setMarginEnd(dp(10));
+                avLp.topMargin = dp(2);
+                tvAvatar.setLayoutParams(avLp);
+                GradientDrawable avBg = new GradientDrawable();
+                avBg.setShape(GradientDrawable.OVAL);
+                avBg.setColor(avatarCircleBg);
+                tvAvatar.setBackground(avBg);
+                row.addView(tvAvatar);
+
+                // فقاعة التعليق العصرية
+                LinearLayout bubble = new LinearLayout(activity);
+                bubble.setOrientation(LinearLayout.VERTICAL);
+                bubble.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                bubble.setPadding(dp(12), dp(9), dp(12), dp(10));
+                GradientDrawable bBg = new GradientDrawable();
+                bBg.setColor(bubbleBg);
+                bBg.setCornerRadius(dp(16));
+                bBg.setStroke(Math.max(1, dp(1)), bubbleStroke);
+                bubble.setBackground(bBg);
 
                 LinearLayout topRow = new LinearLayout(activity);
                 topRow.setOrientation(LinearLayout.HORIZONTAL);
                 topRow.setGravity(Gravity.CENTER_VERTICAL);
 
+                LinearLayout metaWrap = new LinearLayout(activity);
+                metaWrap.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                mLp.setMarginEnd(dp(6));
+                metaWrap.setLayoutParams(mLp);
+
                 TextView tn = new TextView(activity);
-                tn.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                tn.setText(c.optString("authorName", "جار") + " • "
-                        + ShabramantCommunityCoreHelper.formatRelativeTimeAr(c.optLong("atMs", System.currentTimeMillis())));
-                tn.setTextSize(12f);
+                tn.setText(cAuthor);
+                tn.setTextSize(13f);
                 tn.setTypeface(null, Typeface.BOLD);
+                tn.setMaxLines(1);
+                tn.setEllipsize(TextUtils.TruncateAt.END);
                 tn.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
-                topRow.addView(tn);
+                metaWrap.addView(tn);
+
+                TextView tTime = new TextView(activity);
+                tTime.setText(ShabramantCommunityCoreHelper.formatRelativeTimeAr(c.optLong("atMs", System.currentTimeMillis())));
+                tTime.setTextSize(10.5f);
+                tTime.setTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+                metaWrap.addView(tTime);
+                topRow.addView(metaWrap);
 
                 if (canDelCmt) {
                     TextView tvDel = new TextView(activity);
                     tvDel.setText("حذف 🗑️");
                     tvDel.setTextSize(11f);
                     tvDel.setTypeface(null, Typeface.BOLD);
-                    tvDel.setTextColor(Color.parseColor("#B91C1C"));
-                    tvDel.setPadding(dp(8), dp(2), dp(8), dp(2));
-                    tvDel.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#FEE2E2"));
+                    tvDel.setTextColor(delTextColor);
+                    tvDel.setPadding(dp(9), dp(3), dp(9), dp(3));
+                    GradientDrawable delBg = new GradientDrawable();
+                    delBg.setColor(delBgColor);
+                    delBg.setCornerRadius(dp(12));
+                    tvDel.setBackground(delBg);
                     tvDel.setOnClickListener(v -> new AlertDialog.Builder(activity)
                             .setTitle("حذف التعليق")
                             .setMessage("هل تريد حذف هذا التعليق نهائياً؟")
@@ -1064,33 +1278,68 @@ public final class ShabramantSocialProfileHelper {
                             .show());
                     topRow.addView(tvDel);
                 }
-                col.addView(topRow);
+                bubble.addView(topRow);
 
                 TextView tt = new TextView(activity);
                 tt.setText(c.optString("text"));
-                tt.setTextSize(13.5f);
+                tt.setTextSize(14f);
+                tt.setLineSpacing(0f, 1.2f);
                 tt.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-                tt.setPadding(0, dp(4), 0, 0);
-                col.addView(tt);
-                cc.addView(col);
-                listBox.addView(cc);
+                tt.setPadding(0, dp(6), 0, 0);
+                bubble.addView(tt);
+
+                row.addView(bubble);
+                listBox.addView(row);
             }
         };
         renderComments[0].run();
 
-        EditText etCmt = ShabramantModelsAndUtils.createInput(activity, "اكتب تعليقك هنا...");
-        box.addView(etCmt);
+        // خط فاصل فوق شريط كتابة التعليق السفلي
+        View botDiv = new View(activity);
+        botDiv.setBackgroundColor(dividerColor);
+        outer.addView(botDiv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
-        AlertDialog dlg = new AlertDialog.Builder(activity)
-                .setTitle("التعليقات على منشور " + p.optString("ownerName"))
-                .setView(sv)
-                .setNegativeButton("إغلاق", null)
-                .setPositiveButton("إرسال التعليق ✓", null)
-                .create();
-        dlg.show();
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        // شريط كتابة وإرسال التعليق المثبت بالأسفل
+        LinearLayout composerWrap = new LinearLayout(activity);
+        composerWrap.setOrientation(LinearLayout.HORIZONTAL);
+        composerWrap.setGravity(Gravity.BOTTOM);
+        composerWrap.setBackgroundColor(composerBarBg);
+        composerWrap.setPadding(dp(12), dp(10), dp(12), dp(12));
+
+        EditText etCmt = new EditText(activity);
+        etCmt.setHint("اكتب تعليقك هنا...");
+        etCmt.setHintTextColor(ShabramantModelsAndUtils.secondaryTextColor(activity));
+        etCmt.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
+        etCmt.setTextSize(14f);
+        etCmt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        etCmt.setMaxLines(4);
+        etCmt.setMinHeight(dp(44));
+        etCmt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        etCmt.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable inBg = new GradientDrawable();
+        inBg.setColor(inputBg);
+        inBg.setCornerRadius(dp(22));
+        inBg.setStroke(Math.max(1, dp(1)), inputStroke);
+        etCmt.setBackground(inBg);
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        etCmt.setLayoutParams(etLp);
+        composerWrap.addView(etCmt);
+
+        MaterialButton btnSend = ShabramantModelsAndUtils.createActionButton(activity, "إرسال", "#0D9488", "#FFFFFF");
+        btnSend.setCornerRadius(dp(22));
+        btnSend.setTextSize(13f);
+        btnSend.setTypeface(null, Typeface.BOLD);
+        btnSend.setPadding(dp(18), 0, dp(18), 0);
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(44));
+        sendLp.setMarginStart(dp(8));
+        btnSend.setLayoutParams(sendLp);
+        btnSend.setOnClickListener(v -> {
             String txt = etCmt.getText().toString().trim();
-            if (txt.isEmpty()) { etCmt.setError("اكتب تعليقاً"); return; }
+            if (txt.isEmpty()) {
+                toast("اكتب تعليقاً أولاً");
+                return;
+            }
             ShabramantCommunityCoreHelper.requireVerifiedToPublish(
                     activity, callbacks.isSignedInWithGoogle(), callbacks.isAdmin(),
                     callbacks::onRequireGoogleSignIn,
@@ -1107,9 +1356,40 @@ public final class ShabramantSocialProfileHelper {
                         ShabramantCommunityCoreHelper.upsertDocInCloud(COL_PUBLIC_GROUP, p.optString("id"), p);
                         etCmt.setText("");
                         renderComments[0].run();
+                        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
                         onUpdated.run();
                     });
         });
+        composerWrap.addView(btnSend);
+        outer.addView(composerWrap);
+
+        ViewCompat.setOnApplyWindowInsetsListener(outer, (v, insets) -> {
+            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            int newCap = ime.bottom > 0
+                    ? Math.min(defaultMaxListHeight, Math.max(dp(110), screenH - ime.bottom - dp(240)))
+                    : defaultMaxListHeight;
+            if (dynamicMaxListHeight[0] != newCap) {
+                dynamicMaxListHeight[0] = newCap;
+                scroll.setMinimumHeight(ime.bottom > 0 ? dp(90) : dp(170));
+                scroll.requestLayout();
+            }
+            composerWrap.setPadding(dp(12), dp(10), dp(12), dp(12) + Math.max(nav.bottom, ime.bottom));
+            return insets;
+        });
+
+        sheet.setContentView(outer);
+        sheet.setOnShowListener(d -> {
+            View bottom = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bottom != null) {
+                bottom.setBackgroundColor(Color.TRANSPARENT);
+                BottomSheetBehavior<View> beh = BottomSheetBehavior.from(bottom);
+                beh.setState(BottomSheetBehavior.STATE_EXPANDED);
+                beh.setSkipCollapsed(true);
+                beh.setDraggable(false);
+            }
+        });
+        sheet.show();
     }
 
     private void showCreateGroupPostDialog(List<JSONObject> posts, Runnable onAdded) {

@@ -1710,11 +1710,20 @@ public final class ShabramantCommunityServicesHelper {
     }
 
     private void showAdminCommentsModerationDialog(@NonNull String col, @NonNull JSONObject post, @NonNull Runnable onChanged) {
-        ScrollView sv = new ScrollView(activity);
+        String ownerName = post.optString("ownerName", "عضو").trim();
+        SheetHolder h = ShabramantCommunityCoreHelper.createCommunitySheet(
+                activity,
+                "رقابة وحذف التعليقات 🛡️",
+                "تعليقات منشور " + (ownerName.isEmpty() ? "عضو" : ownerName),
+                R.drawable.ic_public_group,
+                "#5B21B6");
         LinearLayout listBox = new LinearLayout(activity);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(16), dp(10), dp(16), dp(8));
-        sv.addView(listBox);
+        h.body.addView(listBox);
+
+        final boolean night = ShabramantModelsAndUtils.isNightMode(activity);
+        final int delBgColor = night ? Color.parseColor("#3F1D24") : Color.parseColor("#FEE2E2");
+        final int delTextColor = night ? Color.parseColor("#FCA5A5") : Color.parseColor("#B91C1C");
 
         final Runnable[] render = new Runnable[1];
         render[0] = () -> {
@@ -1731,7 +1740,7 @@ public final class ShabramantCommunityServicesHelper {
                 MaterialCardView card = ShabramantCommunityCoreHelper.createItemCard(activity);
                 LinearLayout inner = new LinearLayout(activity);
                 inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setPadding(dp(12), dp(8), dp(12), dp(8));
+                inner.setPadding(dp(12), dp(10), dp(12), dp(10));
                 card.addView(inner);
 
                 LinearLayout top = new LinearLayout(activity);
@@ -1741,7 +1750,7 @@ public final class ShabramantCommunityServicesHelper {
                 tvA.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                 tvA.setText(c.optString("authorName", "عضو") + " • "
                         + ShabramantCommunityCoreHelper.formatRelativeTimeAr(c.optLong("atMs", System.currentTimeMillis())));
-                tvA.setTextSize(12f);
+                tvA.setTextSize(12.5f);
                 tvA.setTypeface(null, Typeface.BOLD);
                 tvA.setTextColor(ShabramantModelsAndUtils.accentGreenTextColor(activity));
                 top.addView(tvA);
@@ -1750,9 +1759,12 @@ public final class ShabramantCommunityServicesHelper {
                 tvDel.setText("حذف 🗑️");
                 tvDel.setTextSize(11f);
                 tvDel.setTypeface(null, Typeface.BOLD);
-                tvDel.setTextColor(Color.parseColor("#B91C1C"));
-                tvDel.setPadding(dp(8), dp(2), dp(8), dp(2));
-                tvDel.setBackground(ShabramantModelsAndUtils.createPillBackground(activity, "#FEE2E2"));
+                tvDel.setTextColor(delTextColor);
+                tvDel.setPadding(dp(9), dp(3), dp(9), dp(3));
+                android.graphics.drawable.GradientDrawable delBg = new android.graphics.drawable.GradientDrawable();
+                delBg.setColor(delBgColor);
+                delBg.setCornerRadius(dp(12));
+                tvDel.setBackground(delBg);
                 tvDel.setOnClickListener(v -> new AlertDialog.Builder(activity)
                         .setTitle("حذف التعليق")
                         .setMessage("هل تريد حذف هذا التعليق نهائياً؟")
@@ -1779,17 +1791,13 @@ public final class ShabramantCommunityServicesHelper {
                 tvBody.setText(c.optString("text"));
                 tvBody.setTextSize(13.5f);
                 tvBody.setTextColor(ShabramantModelsAndUtils.primaryTextColor(activity));
-                tvBody.setPadding(0, dp(4), 0, 0);
+                tvBody.setPadding(0, dp(5), 0, 0);
                 inner.addView(tvBody);
                 listBox.addView(card);
             }
         };
         render[0].run();
-        new AlertDialog.Builder(activity)
-                .setTitle("رقابة وحذف تعليقات المنشور 🛡️")
-                .setView(sv)
-                .setPositiveButton("إغلاق", null)
-                .show();
+        h.dialog.show();
     }
 
     private void showAdminEditCommunityItemDialog(@NonNull String col, @NonNull JSONObject o, @NonNull Runnable onSaved) {
